@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <radialGradient id="bg" cx="25%" cy="10%" r="120%"><stop offset="0" stop-color="#2dd4bf"/><stop offset=".4" stop-color="#0f766e"/><stop offset="1" stop-color="#0b2f2e"/></radialGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fef9c3"/><stop offset=".55" stop-color="#fde047"/><stop offset="1" stop-color="#f59e0b"/></linearGradient>
+    <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1.2" fill="#fff" opacity=".14"/></pattern>
+  </defs>
+  <rect width="400" height="300" fill="url(#bg)"/>
+  <rect width="400" height="300" fill="url(#dots)"/>
+  <!-- the string between two cup phones -->
+  <path d="M70 150 C 130 60, 200 230, 330 130" fill="none" stroke="#fef3c7" stroke-width="3"/>
+  <g transform="rotate(-20 60 160)"><path d="M34 140 H86 L76 196 H44 Z" fill="#f472b6"/><ellipse cx="60" cy="140" rx="26" ry="8" fill="#fbcfe8"/><ellipse cx="60" cy="140" rx="18" ry="5" fill="#9d174d"/></g>
+  <g transform="rotate(18 340 130)"><path d="M314 110 H366 L356 166 H324 Z" fill="#60a5fa"/><ellipse cx="340" cy="110" rx="26" ry="8" fill="#bfdbfe"/><ellipse cx="340" cy="110" rx="18" ry="5" fill="#1e3a8a"/></g>
+  <!-- paper pages: words, then a drawing -->
+  <g transform="rotate(-6 150 70)"><rect x="104" y="30" width="96" height="62" rx="6" fill="#fffbeb"/><rect x="116" y="48" width="70" height="7" rx="3" fill="#a16207" opacity=".6"/><rect x="116" y="63" width="52" height="7" rx="3" fill="#a16207" opacity=".6"/></g>
+  <g transform="rotate(7 255 200)"><rect x="206" y="166" width="100" height="72" rx="6" fill="#fff"/>
+    <g fill="none" stroke="#111" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="250" cy="208" rx="22" ry="14"/><circle cx="276" cy="196" r="10"/><path d="M270 188 l2 -8 5 7 M280 187 l4 -7 2 8"/><path d="M234 220 v8 M262 220 v8 M228 204 q-10 -4 -8 -14"/>
+    </g><circle cx="279" cy="195" r="1.6" fill="#111"/></g>
+  <!-- pencil -->
+  <g transform="translate(300 175) rotate(35)"><rect x="0" y="0" width="14" height="62" rx="3" fill="#facc15"/><rect x="0" y="0" width="14" height="9" rx="3" fill="#fb7185"/><rect x="0" y="8" width="14" height="4" fill="#d1d5db"/><path d="M0 62 L7 78 L14 62 Z" fill="#fde7c8"/><path d="M4.5 72 L7 78 L9.5 72 Z" fill="#111"/></g>
+  <text x="200" y="128" text-anchor="middle" font-family="system-ui, Arial, sans-serif" font-weight="900" font-size="58" fill="url(#gold)" stroke="#92400e" stroke-width="2.5">DOODLE</text>
+  <text x="200" y="178" text-anchor="middle" font-family="system-ui, Arial, sans-serif" font-weight="900" font-size="58" fill="url(#gold)" stroke="#92400e" stroke-width="2.5">PHONE</text>
+  <text x="200" y="286" text-anchor="middle" font-family="system-ui, Arial, sans-serif" font-weight="900" font-size="15" fill="#fef08a">DRAW IT · GUESS IT · PASS IT ON</text>
+</svg>
