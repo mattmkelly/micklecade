@@ -376,8 +376,117 @@
       chunks[Math.floor(b / CHK) * CHN + Math.floor(a / CHK)].dirty = true;
     }
   }
-  function rebuildTerrain() { chunks.forEach(rebuildChunk); }
-  function rebuildDirty() { for (let n = 0; n < chunks.length; n++) if (chunks[n].dirty) rebuildChunk(chunks[n]); }
+  function rebuildTerrain() { chunks.forEach(rebuildChunk); shoreDirty = true; }
+  function rebuildDirty() {
+    for (let n = 0; n < chunks.length; n++) if (chunks[n].dirty) { rebuildChunk(chunks[n]); shoreDirty = true; }
+  }
+
+  // ---------- Waves rolling in to the shore ----------
+  // A small map of how far each bit of sea is from the real shoreline (where the ground comes up
+  // out of the water -- rounded, just like the land looks), redone whenever the land changes.
+  // The sea reads it to draw lighter shallows and lines of white wave crests rolling in to the
+  // beach. River cells count as land, so waves stop at a river mouth.
+  const SH_S = 192, SH_O = -(N * T / 2 + 4), SH_W = N * T + 8, SH_MAX = 6;   // texels, world origin, world size, furthest distance kept
+  const shoreData = new Uint8Array(SH_S * SH_S * 4).fill(255);
+  const shoreTex = new THREE.DataTexture(shoreData, SH_S, SH_S, THREE.RGBAFormat);
+  shoreTex.magFilter = shoreTex.minFilter = THREE.LinearFilter;
+  shoreTex.wrapS = shoreTex.wrapT = THREE.ClampToEdgeWrapping;
+  shoreTex.needsUpdate = true;
+  const shoreDist = new Float32Array(SH_S * SH_S);
+  let shoreDirty = true, shoreT = 0;
+  function rebuildShore() {
+    const px = SH_W / SH_S, D = shoreDist, BIG = 1e6;
+    for (let r = 0; r < SH_S; r++) for (let c = 0; c < SH_S; c++) {
+      const x = SH_O + (c + 0.5) * px, z = SH_O + (r + 0.5) * px;
+      // the 2 x 2 cells round here: all sea is sea and all plain land is land, without asking
+      const gx = Math.floor(x / T + N / 2 - 0.5), gz = Math.floor(z / T + N / 2 - 0.5);
+      let nLand = 0, nRiver = 0;
+      for (let k = 0; k < 4; k++) {
+        const a = gx + (k & 1), b = gz + (k >> 1);
+        if (inb(a, b) && land[b * N + a]) { nLand++; if (kind[b * N + a] === RIVER) nRiver++; }
+      }
+      let isLand;
+      if (nRiver && nLand === 4) isLand = true;
+      else if (!nLand) isLand = false;
+      else if (nLand === 4) isLand = true;
+      else {
+        isLand = groundAt(x, z) > -0.02;
+        if (!isLand && nRiver) {           // a river mouth: the river's own cell counts as land
+          const a = Math.round(x / T + N / 2 - 0.5), b = Math.round(z / T + N / 2 - 0.5);
+          isLand = inb(a, b) && kind[b * N + a] === RIVER;
+        }
+      }
+      D[r * SH_S + c] = isLand ? 0 : BIG;
+    }
+    // two-pass chamfer distance (in texels)
+    const s2 = Math.SQRT2;
+    for (let r = 0; r < SH_S; r++) for (let c = 0; c < SH_S; c++) {
+      const n = r * SH_S + c;
+      let v = D[n];
+      if (c > 0) v = Math.min(v, D[n - 1] + 1);
+      if (r > 0) {
+        v = Math.min(v, D[n - SH_S] + 1);
+        if (c > 0) v = Math.min(v, D[n - SH_S - 1] + s2);
+        if (c < SH_S - 1) v = Math.min(v, D[n - SH_S + 1] + s2);
+      }
+      D[n] = v;
+    }
+    for (let r = SH_S - 1; r >= 0; r--) for (let c = SH_S - 1; c >= 0; c--) {
+      const n = r * SH_S + c;
+      let v = D[n];
+      if (c < SH_S - 1) v = Math.min(v, D[n + 1] + 1);
+      if (r < SH_S - 1) {
+        v = Math.min(v, D[n + SH_S] + 1);
+        if (c < SH_S - 1) v = Math.min(v, D[n + SH_S + 1] + s2);
+        if (c > 0) v = Math.min(v, D[n + SH_S - 1] + s2);
+      }
+      D[n] = v;
+      const b = Math.min(255, Math.round(v * px / SH_MAX * 255));
+      shoreData[n * 4] = shoreData[n * 4 + 1] = shoreData[n * 4 + 2] = shoreData[n * 4 + 3] = b;
+    }
+    shoreTex.needsUpdate = true;
+  }
+  // (at most four times a second while the land is moving)
+  function updateShore(dt) {
+    shoreT -= dt;
+    if (!shoreDirty || shoreT > 0) return;
+    shoreDirty = false; shoreT = 0.25;
+    rebuildShore();
+  }
+  const waveU = { uShore: { value: shoreTex }, uTime: { value: 0 }, uShallow: { value: new THREE.Color(0x8fe6e0) } };
+  waterMat.onBeforeCompile = function (sh) {
+    Object.assign(sh.uniforms, waveU);
+    sh.vertexShader = 'varying vec3 vWaveW;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vWaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    sh.fragmentShader = 'varying vec3 vWaveW;\nuniform sampler2D uShore;\nuniform float uTime;\nuniform vec3 uShallow;\n' +
+      sh.fragmentShader.replace('#include <map_fragment>', [
+        '#include <map_fragment>',
+        '  vec2 shUv = (vWaveW.xz - vec2(' + SH_O.toFixed(2) + ')) / ' + SH_W.toFixed(2) + ';',
+        '  float shD = texture2D(uShore, shUv).r * ' + SH_MAX.toFixed(1) + ';',      // world units out from the shore
+        '  float near = 1.0 - smoothstep(0.5, 5.0, shD);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, uShallow, (1.0 - smoothstep(0.0, 4.0, shD)) * 0.55);',   // lighter shallows
+        // the sea sloshes: every few seconds the waves surge in toward the beach quickly, then draw
+        // slowly back out (with only a slow drift inward overall), a little out of step along the coast
+        '  float sp = fract(uTime * 0.17 + sin(vWaveW.x * 0.07) * 0.18 + sin(vWaveW.z * 0.06) * 0.18);',
+        '  float surge = smoothstep(0.0, 0.32, sp) * (1.0 - smoothstep(0.32, 1.0, sp));',
+        // crests: bands that ride that surge, getting wider near the beach, with a lighter swell in
+        // front of each one; broken up gently so they don't look drawn on
+        '  float wv = fract(shD * 0.5 + uTime * 0.04 + surge * 0.6);',
+        '  float wide = mix(0.12, 0.3, 1.0 - smoothstep(0.0, 4.0, shD));',
+        '  float crest = smoothstep(1.0 - wide, 0.97, wv) * (1.0 - smoothstep(0.97, 1.0, wv));',
+        '  float swell = smoothstep(0.45, 1.0 - wide, wv) * (1.0 - smoothstep(0.97, 1.0, wv));',
+        '  float brk = 0.5 + 0.5 * sin(vWaveW.x * 0.45 + sin(vWaveW.z * 0.4 + uTime * 0.12) * 2.4 + vWaveW.z * 0.25);',
+        '  float fade = near * smoothstep(0.0, 0.35, shD);',
+        '  crest *= mix(0.35, 1.0, smoothstep(0.2, 0.55, brk)) * fade;',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, uShallow * 1.12, swell * fade * 0.35);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 1.0, 1.0), crest * 0.85);',
+        // and the wash: foam running up the sand as the waves surge in, sliding back as they draw out
+        '  float reach = 0.2 + 0.75 * surge;',
+        '  float wash = (1.0 - smoothstep(reach * 0.5, reach, shD)) * smoothstep(0.0, 0.08, shD);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.0), wash * 0.7);',
+        '  diffuseColor.a = max(diffuseColor.a, max(crest * 0.95, wash * 0.85));',
+      ].join('\n'));
+  };
   // start the ground of cell i easing to where it should settle
   function aimLand(i) {
     const to = groundY(i);
@@ -3667,6 +3776,8 @@
       }
     }
     rebuildDirty();
+    updateShore(dt);
+    waveU.uTime.value = clock;
 
     // holding still on a tower or a mountain keeps it growing, faster and faster
     if (stroke && REPEATS[stroke.op] && stroke.last >= 0 && (strokePointer >= 0 || keyStroke)) {
