@@ -144,6 +144,11 @@
   .hw-levels div { padding: .45em .6em; border-radius: .8em; background: rgba(0, 0, 0, .25); border-top: .22em solid var(--c);
     font-size: .76em; font-weight: 700; color: rgba(255, 255, 255, .65); line-height: 1.25; text-align: center; }
   .hw-levels b { display: block; color: #fff; font-weight: 900; font-size: 1.3em; }
+  .hw-duel { display: flex; align-items: center; gap: .8em; padding: .55em .9em; border-radius: 1em;
+    background: linear-gradient(90deg, rgba(244, 114, 182, .14), rgba(56, 189, 248, .14)); border: 1px solid rgba(255, 255, 255, .12); }
+  .hw-duel svg { width: 2.4em; height: 2.4em; flex: none; }
+  .hw-duel p { margin: 0; color: rgba(255, 255, 255, .78); font-size: .85em; font-weight: 600; line-height: 1.3; }
+  .hw-duel b { color: #fff; font-weight: 900; margin-right: .4em; }
   .hw-foot { display: flex; align-items: center; justify-content: space-between; gap: 1em;
     color: rgba(255, 255, 255, .7); font-size: .88em; font-weight: 700; }
   .hw-go {
@@ -220,6 +225,10 @@
         <div style="--c:#60a5fa"><b>2</b>Common 5-letter words</div>
         <div style="--c:#a78bfa"><b>3</b>Tricky 5-letter words</div>
         <div style="--c:#f87171"><b>HIGH</b>Hard words for big kids and up</div>
+      </div>
+      <div class="hw-duel">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="16" cy="18" r="9" fill="#f472b6"/><path d="M3 42c1-9 6-14 13-14s12 5 13 14z" fill="#f472b6"/><circle cx="32" cy="18" r="9" fill="#38bdf8"/><path d="M19 42c1-9 6-14 13-14s12 5 13 14z" fill="#38bdf8"/></svg>
+        <p><b>CHALLENGE &mdash; 2 PLAYERS</b> Make a secret word (3 to 5 letters) for a friend, then pass the game. They make one for you. Both boards sit side by side and you take turns, one guess each. Fewest guesses wins!</p>
       </div>
       <div class="hw-foot">
         <span>Fewer guesses = more points. Hoot says the word out loud after each round.</span>

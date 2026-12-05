@@ -162,6 +162,8 @@
   // top-left corner in both shapes, so the LEVELS button starts just after it.
   const LEVELS_BTN = {}, CARD = {}, BUBBLE = {}, HINT_BTN = {}, SPEAK_BTN = {}, NEXT_BTN = {}, RESULT = {};
   const OVER = {}, AGAIN_BTN = {}, MENU_BTN = {}, PLAY_BTN = {}, HOWTO_BTN = {}, GRID_AREA = {};
+  const DUEL_BTN = {}, PASS_BTN = {}, DUEL_AGAIN = {}, DUEL_MENU = {};
+  const DCOLS = [{}, {}]; // CHALLENGE: the two boards, side by side
   const HUD = {};   // chipX/chipY (level name), streakY, streakRight (tall: right-aligned), heartsX, heartGap
   const KB = {};    // keyboard area: x, y, w, keyH, rowGap
   const LV_CARDS = []; // title-screen level cards, one rect each
@@ -187,8 +189,21 @@
       const cw = 82, ch = 80, gap = 8, x0 = (W - (LEVELS.length * cw + (LEVELS.length - 1) * gap)) / 2;
       LV_CARDS.length = 0;
       LEVELS.forEach((L, i) => LV_CARDS.push({ x: x0 + i * (cw + gap), y: 96, w: cw, h: ch }));
-      box(PLAY_BTN, 100, 188, 150, 28);
-      box(HOWTO_BTN, 260, 188, 122, 28);
+      box(PLAY_BTN, 40, 188, 150, 28);
+      box(DUEL_BTN, 198, 188, 120, 28);
+      box(HOWTO_BTN, 326, 188, 114, 28);
+      box(PASS_BTN, 160, 196, 160, 32);
+      if (state === 'duel') {
+        // CHALLENGE: two boards on the left, Hoot and the keyboard on the right
+        box(DCOLS[0], 8, 30, 134, 234);
+        box(DCOLS[1], 148, 30, 134, 234);
+        box(CARD, 290, 31, 182, 62);
+        box(BUBBLE, 334, 37, 132, 50);
+        Object.assign(KB, { x: 290, y: 100, w: 182, keyH: 48, rowGap: 6 });
+        box(RESULT, 290, 98, 182, 166);
+        box(DUEL_AGAIN, 298, 226, 104, 30);
+        box(DUEL_MENU, 408, 226, 56, 30);
+      }
     } else {
       box(LEVELS_BTN, 28, 5, 62, 18);
       Object.assign(HUD, { chipX: 12, chipY: 37, streakY: 37, streakCx: 0, streakRight: W - 8, heartsX: 150, heartGap: 14 });
@@ -205,8 +220,19 @@
       box(MENU_BTN, 166, 294, 76, 30);
       LV_CARDS.length = 0;
       LEVELS.forEach((L, i) => LV_CARDS.push({ x: 18, y: 134 + i * 50, w: 234, h: 44 }));
-      box(PLAY_BTN, 20, 390, 230, 30);
-      box(HOWTO_BTN, 60, 427, 150, 24);
+      box(PLAY_BTN, 20, 386, 230, 28);
+      box(DUEL_BTN, 20, 421, 112, 26);
+      box(HOWTO_BTN, 138, 421, 112, 26);
+      box(PASS_BTN, 45, 330, 180, 34);
+      if (state === 'duel') {
+        box(CARD, 8, 30, 254, 62);
+        box(BUBBLE, 52, 36, 204, 50);
+        box(DCOLS[0], 8, 98, 125, 222);
+        box(DCOLS[1], 137, 98, 125, 222);
+        box(RESULT, 8, 322, 254, 152);
+        box(DUEL_AGAIN, 24, 434, 140, 30);
+        box(DUEL_MENU, 172, 434, 76, 30);
+      }
     }
     buildKeys();
     padCursor = null;
@@ -466,7 +492,9 @@
 
   function backToTitle() {
     if (state !== 'title') recordRun();
+    const wasDuel = state === 'duel';
     state = 'title';
+    if (wasDuel) layout();
     titleSel = levelIdx;
     titleT = 0.6;
     banner = null;
@@ -489,6 +517,201 @@
       const a = Math.random() * Math.PI * 2, s = 20 + Math.random() * 60;
       particles.push({ kind: 'spark', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.5 + Math.random() * 0.4, color: pick(['#fde047', '#ffffff', '#fcd34d']) });
     }
+  }
+
+  // ---------- CHALLENGE: two players make secret words for each other ----------
+  // Each player types a secret word (3-5 letters) for the other, passing the game between
+  // them. Then both boards sit side by side and the players take turns, one guess each, on
+  // their own board. Fewest guesses wins. duel.b[p] is the board player p guesses on, so its
+  // answer is the word the OTHER player made.
+  const DUEL_ROWS = 6, DUEL_MIN = 3, DUEL_MAX = 5;
+  const PLAYERS = [{ name: 'PLAYER 1', color: '#f472b6' }, { name: 'PLAYER 2', color: '#38bdf8' }];
+  let duel = null;
+
+  function accent() {
+    if (state === 'duel' && duel) return PLAYERS[duel.step === 'make' ? duel.maker : duel.turn].color;
+    return lv.color;
+  }
+  function newBoard() { return { answer: '', rows: [], cur: '', keyState: {}, done: false, solved: false, shakeT: 0, popT: [], winT: -1 }; }
+
+  function startDuel(rematch) {
+    const old = duel;
+    duel = {
+      wins: rematch && old ? old.wins : [0, 0],
+      ties: rematch && old ? old.ties : 0,
+      first: rematch && old ? 1 - old.first : 0, // take turns going first
+      step: 'make', maker: 0, typed: '', passTo: 0, passSub: '',
+      b: [newBoard(), newBoard()], turn: 0, revealClock: 0, revealPlayed: 0,
+      doneT: 0, outcome: null, t: 0, shakeT: 0, popT: [],
+    };
+    duel.maker = duel.first;
+    state = 'duel';
+    particles = []; popups = []; banner = null;
+    layout();
+    makePrompt();
+  }
+  function other(p) { return 1 - p; }
+  function makePrompt() {
+    const m = duel.maker;
+    owlSay(PLAYERS[other(m)].name + ', no peeking! ' + PLAYERS[m].name + ', type a secret word.', 'think');
+  }
+
+  function duelKey(ch) {
+    const d = duel, step = d.step;
+    if (step === 'pass') { if (ch === 'ENTER') duelReady(); return; }
+    if (step === 'done') { if (ch === 'ENTER' && d.doneT > 0.6) startDuel(true); return; }
+    if (step === 'make') {
+      if (ch === 'ENTER') {
+        if (d.typed.length < DUEL_MIN) {
+          d.shakeT = 0.45; sfxNope();
+          owlSay('Secret words need ' + DUEL_MIN + ' to ' + DUEL_MAX + ' letters!', 'think');
+          return;
+        }
+        d.b[other(d.maker)].answer = d.typed;
+        d.typed = '';
+        sfxHint();
+        if (d.maker === d.first) {
+          d.passTo = other(d.first);
+          d.passSub = 'Now make a secret word for ' + PLAYERS[d.first].name + '.';
+        } else {
+          d.passTo = d.first;
+          d.passSub = PLAYERS[d.first].name + ' goes first. Take turns -- fewest guesses wins!';
+        }
+        d.step = 'pass'; d.t = 0;
+        owlSay('Shh! Pass it over.', 'happy');
+      } else if (ch === 'DEL') { if (d.typed.length) { d.typed = d.typed.slice(0, -1); sfxDel(); } }
+      else if (d.typed.length < DUEL_MAX) { d.typed += ch; d.popT = d.popT || []; d.popT[d.typed.length - 1] = 0; sfxType(d.typed.length); }
+      return;
+    }
+    if (step !== 'play') return;
+    const bd = d.b[d.turn], n = bd.answer.length;
+    if (ch === 'ENTER') {
+      if (bd.cur.length < n) {
+        bd.shakeT = 0.45; sfxNope();
+        owlSay(PLAYERS[d.turn].name + ', your word needs ' + n + ' letters!', 'think');
+        return;
+      }
+      bd.rows.push({ letters: bd.cur, res: evaluate(bd.cur, bd.answer) });
+      bd.cur = '';
+      d.step = 'reveal'; d.revealClock = 0; d.revealPlayed = 0;
+    } else if (ch === 'DEL') { if (bd.cur.length) { bd.cur = bd.cur.slice(0, -1); sfxDel(); } }
+    else if (bd.cur.length < n) { bd.cur += ch; bd.popT[bd.cur.length - 1] = 0; sfxType(bd.cur.length); }
+  }
+
+  function duelReady() {
+    const d = duel;
+    if (d.t < 0.4) return;
+    sfxMove();
+    if (d.passTo !== d.first) { d.maker = d.passTo; d.step = 'make'; makePrompt(); return; }
+    d.step = 'play';
+    d.turn = d.first;
+    turnPrompt(true);
+  }
+  function turnPrompt(firstTurn) {
+    const p = duel.turn, n = duel.b[p].answer.length;
+    owlSay(firstTurn ? PLAYERS[p].name + ' first! Your word has ' + n + ' letters.' : PLAYERS[p].name + "'s turn!", 'happy');
+  }
+
+  function duelGeom(p) {
+    const c = DCOLS[p], bd = duel.b[p], n = bd.answer.length || DUEL_MAX, gap = 4;
+    const top = c.y + 22, areaW = c.w - 10, areaH = c.h - 28;
+    const s = Math.min(34, Math.floor((areaH + gap) / DUEL_ROWS) - gap, Math.floor((areaW + gap) / n) - gap);
+    const gw = n * (s + gap) - gap, gh = DUEL_ROWS * (s + gap) - gap;
+    return { s, gap, x0: c.x + (c.w - gw) / 2, y0: top + (areaH - gh) / 2 };
+  }
+
+  function finishDuelReveal() {
+    const d = duel, p = d.turn, bd = d.b[p], row = bd.rows[bd.rows.length - 1], n = bd.answer.length;
+    row.letters.split('').forEach((ch, i) => {
+      if (!bd.keyState[ch] || RANK[row.res[i]] > RANK[bd.keyState[ch]]) bd.keyState[ch] = row.res[i];
+    });
+    const g = duelGeom(p), cx = g.x0 + (n * (g.s + g.gap)) / 2, rowY = g.y0 + (bd.rows.length - 1) * (g.s + g.gap) + g.s / 2;
+    let msg = null;
+    if (row.letters === bd.answer) {
+      bd.done = true; bd.solved = true; bd.winT = 0;
+      sfxWin(); confetti(cx, rowY, 50);
+      popups.push({ x: cx, y: rowY - 16, text: bd.rows.length === 1 ? 'FIRST TRY!' : 'GOT IT!', color: PLAYERS[p].color, t: 0, size: 14 });
+      msg = PLAYERS[p].name + ' got it in ' + bd.rows.length + '!';
+    } else if (bd.rows.length >= DUEL_ROWS) {
+      bd.done = true;
+      sfxMiss();
+      msg = 'Oh no, ' + PLAYERS[p].name + ' is out of tries!';
+    }
+    // Over once nobody can change who wins: both done, or one solved in N and the other
+    // has already used N guesses without solving.
+    const a = d.b[0], b = d.b[1];
+    const decided = (a.done && b.done) ||
+      (a.solved && !b.solved && b.rows.length >= a.rows.length) ||
+      (b.solved && !a.solved && a.rows.length >= b.rows.length);
+    if (decided) { setTimeout(() => endDuel(), bd.solved ? 900 : 500); d.step = 'ending'; if (msg) owlSay(msg, bd.solved ? 'cheer' : 'sad'); return; }
+    d.step = 'play';
+    const o = other(p);
+    if (!d.b[o].done) d.turn = o;
+    if (msg) owlSay(msg + (d.turn !== p ? ' ' + PLAYERS[d.turn].name + "'s turn." : ''), bd.solved ? 'cheer' : 'sad');
+    else if (d.turn !== p) turnPrompt(false);
+    else {
+      const greens = row.res.filter((r) => r === 'correct').length;
+      owlSay(greens === n - 1 ? 'SO close! Go again, ' + PLAYERS[p].name + '!' : 'Keep going, ' + PLAYERS[p].name + '!', 'happy');
+    }
+    padCursor = null;
+  }
+
+  function endDuel() {
+    const d = duel;
+    if (!d || state !== 'duel' || d.step !== 'ending') return;
+    const sc = (bd) => (bd.solved ? bd.rows.length : 99);
+    const s0 = sc(d.b[0]), s1 = sc(d.b[1]);
+    const winner = s0 < s1 ? 0 : s1 < s0 ? 1 : -1;
+    if (winner >= 0) d.wins[winner]++; else d.ties++;
+    d.outcome = { winner, s0, s1 };
+    d.step = 'done'; d.doneT = 0;
+    if (winner >= 0) {
+      owlSay(PLAYERS[winner].name + ' WINS! Great game, both of you!', 'cheer');
+      sfxMilestone(); flash = 0.4;
+      const c = DCOLS[winner];
+      confetti(c.x + c.w / 2, c.y + 30, 110);
+      say(PLAYERS[winner].name.toLowerCase() + ' wins!');
+    } else {
+      owlSay(s0 === 99 ? 'Nobody got it this time. Try again!' : "It's a tie! You're both word wizards!", 'happy');
+      sfxWin();
+      say("it's a tie!");
+    }
+  }
+
+  function updateDuel(dt) {
+    const d = duel;
+    d.t += dt;
+    d.shakeT = Math.max(0, d.shakeT - dt);
+    if (d.popT) for (let i = 0; i < d.popT.length; i++) if (d.popT[i] != null) d.popT[i] += dt;
+    for (const bd of d.b) {
+      bd.shakeT = Math.max(0, bd.shakeT - dt);
+      for (let i = 0; i < bd.popT.length; i++) if (bd.popT[i] != null) bd.popT[i] += dt;
+      if (bd.winT >= 0) bd.winT += dt;
+    }
+    if (d.step === 'reveal') {
+      d.revealClock += dt;
+      const bd = d.b[d.turn], row = bd.rows[bd.rows.length - 1], n = bd.answer.length;
+      while (d.revealPlayed < n && d.revealClock >= d.revealPlayed * FLIP_GAP + FLIP_DUR / 2) {
+        sfxFlip(row.res[d.revealPlayed], d.revealPlayed);
+        d.revealPlayed++;
+      }
+      if (d.revealClock >= (n - 1) * FLIP_GAP + FLIP_DUR) finishDuelReveal();
+    }
+    if (d.step === 'done') d.doneT += dt;
+  }
+
+  function duelTap(x, y) {
+    const d = duel;
+    if (d.step === 'pass') { if (inRect(x, y, PASS_BTN)) duelReady(); return; }
+    if (inRect(x, y, LEVELS_BTN)) { backToTitle(); return; }
+    if (d.step === 'done') {
+      if (d.doneT < 0.6) return;
+      if (inRect(x, y, DUEL_AGAIN)) startDuel(true);
+      else if (inRect(x, y, DUEL_MENU)) backToTitle();
+      return;
+    }
+    const key = KEYS.find((k) => inRect(x, y, k));
+    if (key) pressKey(key);
   }
 
   // ---------- How to play: its own page over the game (opened from the title or the menu) ----------
@@ -515,6 +738,7 @@
   // ---------- Input ----------
   function pressKey(k) {
     k.pressT = 0.14;
+    if (state === 'duel') { duelKey(k.ch); return; }
     if (k.ch === 'ENTER') submit();
     else if (k.ch === 'DEL') backspace();
     else typeLetter(k.ch);
@@ -530,9 +754,11 @@
         }
       }
       if (inRect(x, y, PLAY_BTN)) startRun(titleSel);
+      else if (inRect(x, y, DUEL_BTN)) startDuel(false);
       else if (inRect(x, y, HOWTO_BTN)) openHowto();
       return;
     }
+    if (state === 'duel') { duelTap(x, y); return; }
     if (state === 'over') {
       if (overT < 0.6) return;
       if (inRect(x, y, AGAIN_BTN)) startRun(levelIdx);
@@ -572,6 +798,20 @@
       if (k === 'ArrowLeft' || k === 'ArrowRight') { e.preventDefault(); moveTitle(k === 'ArrowLeft' ? -1 : 1); }
       else if (k === ' ' || k === 'Enter') { e.preventDefault(); startRun(titleSel); }
       else if (k === 'h' || k === 'H' || k === '?') { e.preventDefault(); openHowto(); }
+      else if (k === 'c' || k === 'C') { e.preventDefault(); startDuel(false); }
+      return;
+    }
+    if (state === 'duel') {
+      if (e.repeat) { if (k === 'Enter' || k === 'Backspace' || /^[a-zA-Z]$/.test(k)) e.preventDefault(); return; }
+      const step = duel.step;
+      if (step === 'pass' || step === 'done') { if (k === ' ' || k === 'Enter') { e.preventDefault(); duelKey('ENTER'); } return; }
+      let ch = null;
+      if (k === 'Enter') ch = 'ENTER'; else if (k === 'Backspace') ch = 'DEL'; else if (/^[a-zA-Z]$/.test(k)) ch = k.toUpperCase();
+      if (!ch) return;
+      e.preventDefault();
+      const kk = keyFor(ch);
+      if (kk) kk.pressT = 0.14;
+      duelKey(ch);
       return;
     }
     if (state === 'over') {
@@ -624,6 +864,7 @@
       if (dx) moveTitle(dx);
       if (A || START) startRun(titleSel);
       if (Pad360.pressed(BTN.Y)) openHowto();
+      if (Pad360.pressed(BTN.X)) startDuel(false);
       if (B || Pad360.pressed(BTN.BACK)) { if (window.MickleMenu) MickleMenu.backToArcade(); }
       return;
     }
@@ -633,7 +874,24 @@
       return;
     }
     if (Pad360.pressed(BTN.BACK)) { backToTitle(); return; }
+    if (state === 'duel') {
+      const step = duel.step;
+      if (step === 'pass') { if (A || START) duelKey('ENTER'); return; }
+      if (step === 'done') { if (A || START) duelKey('ENTER'); if (B) backToTitle(); return; }
+      moveCursor(dx, dy);
+      if (A && padCursor) pressKey(padCursor);
+      if (B) { keyFor('DEL').pressT = 0.14; duelKey('DEL'); }
+      if (START) { keyFor('ENTER').pressT = 0.14; duelKey('ENTER'); }
+      return;
+    }
     if (state === 'result') { if (A || START) nextFromResult(); return; }
+    moveCursor(dx, dy);
+    if (A && padCursor) pressKey(padCursor);
+    if (B) { keyFor('DEL').pressT = 0.14; backspace(); }
+    if (START) { keyFor('ENTER').pressT = 0.14; submit(); }
+    if (Pad360.pressed(BTN.Y)) useHint();
+  }
+  function moveCursor(dx, dy) {
     if (dx || dy) {
       if (!padCursor) padCursor = keyFor('G');
       else if (dy) padCursor = nearestKeyInRow(clamp(padCursor.r + dy, 0, 2), padCursor.x + padCursor.w / 2);
@@ -643,10 +901,6 @@
       }
       sfxMove();
     }
-    if (A && padCursor) pressKey(padCursor);
-    if (B) { keyFor('DEL').pressT = 0.14; backspace(); }
-    if (START) { keyFor('ENTER').pressT = 0.14; submit(); }
-    if (Pad360.pressed(BTN.Y)) useHint();
   }
 
   // ---------- Update ----------
@@ -676,6 +930,7 @@
       }
       if (revealClock >= revealLen()) finishReveal();
     }
+    if (state === 'duel') updateDuel(dt);
     if (state === 'result') resultT += dt;
     if (state === 'over') overT += dt;
     if (winT >= 0) winT += dt;
@@ -740,7 +995,7 @@
     ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = opts.color || '#fff';
     ctx.textAlign = 'center';
-    fitFont(label, r.w - 10, opts.size || 10);
+    fitFont(label, r.w - 10 - 2 * Math.abs(opts.dx || 0), opts.size || 10);
     ctx.fillText(label, r.x + r.w / 2 + (opts.dx || 0), r.y + r.h / 2 + 1);
   }
 
@@ -766,7 +1021,7 @@
     } else if (kind === 'next') {
       rr(-h, -h, s, s, rad);
       ctx.fillStyle = 'rgba(255,255,255,0.07)'; ctx.fill();
-      ctx.strokeStyle = lv.color; ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 5); ctx.lineWidth = 1.6; ctx.stroke();
+      ctx.strokeStyle = accent(); ctx.globalAlpha = 0.55 + 0.35 * Math.sin(time * 5); ctx.lineWidth = 1.6; ctx.stroke();
       ctx.globalAlpha = 1;
     } else {
       rr(-h, -h, s, s, rad);
@@ -1067,6 +1322,13 @@
     pill({ x: -PLAY_BTN.w / 2, y: -PLAY_BTN.h / 2, w: PLAY_BTN.w, h: PLAY_BTN.h }, 'PLAY ' + L.title + '  ▶', { top: '#4ade80', bottom: '#16a34a', stroke: 'rgba(255,255,255,0.35)', size: 12 });
     ctx.restore();
 
+    pill(DUEL_BTN, 'CHALLENGE', { top: '#f472b6', bottom: '#7c3aed', stroke: 'rgba(255,255,255,0.35)', size: tall ? 10 : 11, dx: 9 });
+    // two little faces: one for each player
+    [['#f9a8d4', -4], ['#7dd3fc', 4]].forEach(([c, ox]) => {
+      ctx.fillStyle = c;
+      ctx.beginPath(); ctx.arc(DUEL_BTN.x + 15 + ox, DUEL_BTN.y + DUEL_BTN.h / 2 + 1, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(30,27,75,0.6)'; ctx.lineWidth = 1; ctx.stroke();
+    });
     pill(HOWTO_BTN, 'HOW TO PLAY', { size: 11, dx: 10, stroke: 'rgba(252,211,77,0.6)', color: '#fde68a' });
     const qx = HOWTO_BTN.x + 16, qy = HOWTO_BTN.y + HOWTO_BTN.h / 2;
     ctx.fillStyle = '#fcd34d';
@@ -1171,8 +1433,13 @@
   }
 
   function drawCard() {
+    drawOwlCard();
+    // hint button + word counter
+    drawHintRow();
+  }
+  function drawOwlCard() {
     glass(CARD.x, CARD.y, CARD.w, CARD.h, 12, 0.07);
-    drawOwl(CARD.x + 25, CARD.y + 38, 17, owl.mood);
+    drawOwl(CARD.x + 25, CARD.y + Math.min(38, CARD.h / 2 + 4), 17, owl.mood);
     // speech bubble with a little tail
     const b = BUBBLE;
     const pop = easeOutBack(clamp(owl.textT / 0.25, 0, 1));
@@ -1191,7 +1458,8 @@
     const lh = size + 3;
     lines.slice(0, 3).forEach((ln, i) => ctx.fillText(ln, b.x + 7, b.y + b.h / 2 + (i - (Math.min(lines.length, 3) - 1) / 2) * lh + 0.5));
     ctx.restore();
-    // hint button + word counter
+  }
+  function drawHintRow() {
     const left = lv.hints - hints.length;
     const can = state === 'play' && left > 0;
     ctx.globalAlpha = can ? 1 : 0.45;
@@ -1208,10 +1476,9 @@
     ctx.fillText('WORD ' + round + '  ·  TRY ' + Math.min(rows.length + 1, lv.rows) + '/' + lv.rows, CARD.x + CARD.w - 8, HINT_BTN.y + HINT_BTN.h / 2 + 1);
   }
 
-  function drawKeyboard() {
-    const ready = state === 'play' && cur.length === lv.len;
+  function drawKeyboard(ks = keyState, ready = state === 'play' && cur.length === lv.len) {
     for (const k of KEYS) {
-      const st = keyState[k.ch];
+      const st = ks[k.ch];
       const press = k.pressT > 0 ? k.pressT / 0.14 : 0;
       const y = k.y + press * 2;
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
@@ -1226,7 +1493,7 @@
       if (k.ch === 'ENTER' && ready) {
         ctx.strokeStyle = 'rgba(255,255,255,' + (0.5 + 0.4 * Math.sin(time * 6)) + ')'; ctx.lineWidth = 1.5; ctx.stroke();
       }
-      if (padCursor === k) { ctx.strokeStyle = lv.color; ctx.lineWidth = 2; rr(k.x - 1.5, y - 1.5, k.w + 3, k.h + 3, 7); ctx.stroke(); }
+      if (padCursor === k) { ctx.strokeStyle = accent(); ctx.lineWidth = 2; rr(k.x - 1.5, y - 1.5, k.w + 3, k.h + 3, 7); ctx.stroke(); }
       ctx.textAlign = 'center';
       ctx.fillStyle = st === 'absent' ? 'rgba(255,255,255,0.3)' : '#fff';
       if (k.ch === 'DEL') {
@@ -1369,6 +1636,227 @@
     ctx.globalAlpha = 1;
   }
 
+  // ---------- CHALLENGE drawing ----------
+  function drawDuel() {
+    const d = duel;
+    if (d.step === 'pass') { drawFloaters(0.05); drawPass(); return; }
+    // top bar: LEVELS, CHALLENGE, and the wins so far
+    pill(LEVELS_BTN, '‹ LEVELS', { size: 9 });
+    ctx.textAlign = 'left';
+    ctx.font = font(10, 900);
+    ctx.fillStyle = '#fff';
+    ctx.fillText('CHALLENGE', 98, 14.5);
+    ctx.textAlign = 'right';
+    const tally = [[PLAYERS[0].name.replace('PLAYER ', 'P'), PLAYERS[0].color], [' ' + d.wins[0] + ' – ' + d.wins[1] + ' ', '#fff'], [PLAYERS[1].name.replace('PLAYER ', 'P'), PLAYERS[1].color]];
+    let tx = W - 8;
+    for (let i = tally.length - 1; i >= 0; i--) {
+      ctx.font = font(i === 1 ? 14 : 11, 900);
+      ctx.fillStyle = tally[i][1];
+      ctx.fillText(tally[i][0], tx, 14.5);
+      tx -= ctx.measureText(tally[i][0]).width;
+    }
+    if (d.ties) { ctx.font = font(8, 700); ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fillText(d.ties + (d.ties === 1 ? ' TIE' : ' TIES'), tx - 8, 15); }
+
+    drawOwlCard();
+    if (d.step === 'make') drawMake();
+    else { drawDuelBoard(0); drawDuelBoard(1); }
+    if (d.step === 'make') drawKeyboard({}, d.typed.length >= DUEL_MIN);
+    else if (d.step === 'done') drawDuelDone();
+    else drawKeyboard(d.b[d.turn].keyState, d.step === 'play' && d.b[d.turn].cur.length === d.b[d.turn].answer.length);
+  }
+
+  // Making a secret word: big tiles over where the boards go.
+  function drawMake() {
+    const d = duel, m = d.maker, a = DCOLS[0], b = DCOLS[1];
+    const x = a.x, y = a.y, w = b.x + b.w - a.x, h = a.h, cx = x + w / 2;
+    glass(x, y, w, h, 14, 0.07);
+    ctx.save(); rr(x, y, w, h, 14); ctx.clip();
+    ctx.fillStyle = PLAYERS[m].color; ctx.globalAlpha = 0.9; ctx.fillRect(x, y, w, 5);
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.fillStyle = PLAYERS[m].color;
+    fitFont(PLAYERS[m].name, w - 20, 24, 900);
+    ctx.fillText(PLAYERS[m].name, cx, y + h * 0.16);
+    ctx.fillStyle = '#fff';
+    const line = 'make a secret word for ' + PLAYERS[other(m)].name;
+    fitFont(line, w - 20, 12, 700);
+    ctx.fillText(line, cx, y + h * 0.16 + 22);
+    const s = Math.min(36, Math.floor((w - 24) / DUEL_MAX) - 6), gap = 6;
+    const gw = DUEL_MAX * (s + gap) - gap;
+    const shake = d.shakeT > 0 ? Math.sin(d.shakeT * 60) * 4 * (d.shakeT / 0.45) : 0;
+    const ty = y + h * 0.48 - s / 2;
+    for (let i = 0; i < DUEL_MAX; i++) {
+      const tx = cx - gw / 2 + i * (s + gap) + shake;
+      if (i < d.typed.length) {
+        const t = d.popT[i] || 0;
+        const sc = 1 + 0.22 * Math.exp(-t * 16) * Math.cos(t * 30);
+        drawTile(tx, ty, s, d.typed[i], 'typed', 1, t < 0.5 ? sc : 1);
+      } else drawTile(tx, ty, s, '', i === d.typed.length ? 'next' : i >= DUEL_MIN ? 'ghost' : 'empty');
+    }
+    ctx.textAlign = 'center';
+    ctx.font = font(9, 700);
+    ctx.fillStyle = 'rgba(255,255,255,0.6)';
+    ctx.fillText(DUEL_MIN + ' TO ' + DUEL_MAX + ' LETTERS', cx, ty + s + 16);
+    ctx.fillStyle = d.typed.length >= DUEL_MIN ? '#4ade80' : 'rgba(255,255,255,0.4)';
+    ctx.font = font(10, 800);
+    ctx.fillText(d.typed.length >= DUEL_MIN ? 'PRESS ENTER WHEN READY' : 'TYPE YOUR WORD', cx, ty + s + 32);
+    // a little "no peeking" eye for the other player
+    const oc = PLAYERS[other(m)].color, ey = y + h - 24;
+    ctx.fillStyle = oc;
+    ctx.font = font(9, 800);
+    const peek = PLAYERS[other(m)].name + ': NO PEEKING!';
+    ctx.fillText(peek, cx + 8, ey);
+    const pw = ctx.measureText(peek).width, ex = cx - pw / 2 - 6;
+    ctx.strokeStyle = oc; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.ellipse(ex, ey, 7, 4, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(ex - 8, ey + 5); ctx.lineTo(ex + 8, ey - 5); ctx.stroke();
+  }
+
+  function drawDuelBoard(p) {
+    const d = duel, c = DCOLS[p], bd = d.b[p], n = bd.answer.length, col = PLAYERS[p].color;
+    const active = (d.step === 'play' || d.step === 'reveal') && d.turn === p;
+    const won = d.step === 'done' && d.outcome && d.outcome.winner === p;
+    glass(c.x, c.y, c.w, c.h, 12, active ? 0.1 : 0.05);
+    if (active || won) {
+      rr(c.x, c.y, c.w, c.h, 12);
+      ctx.strokeStyle = col; ctx.lineWidth = 2;
+      ctx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 5);
+      ctx.shadowColor = col; ctx.shadowBlur = 10;
+      ctx.stroke();
+      ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+    }
+    // header: name, then how it's going (or the word, once the game is over)
+    ctx.textAlign = 'left';
+    ctx.font = font(10, 900);
+    ctx.fillStyle = col;
+    ctx.fillText(PLAYERS[p].name.replace('PLAYER ', 'P'), c.x + 7, c.y + 11);
+    ctx.textAlign = 'right';
+    let status, sc = 'rgba(255,255,255,0.7)';
+    if (d.step === 'done') { status = bd.answer; sc = '#4ade80'; }
+    else if (bd.solved) { status = 'SOLVED!'; sc = '#4ade80'; }
+    else if (bd.done) { status = 'OUT OF TRIES'; sc = '#fda4af'; }
+    else if (active) { status = 'YOUR TURN'; sc = '#fff'; }
+    else status = 'TRY ' + Math.min(bd.rows.length + 1, DUEL_ROWS) + '/' + DUEL_ROWS;
+    ctx.fillStyle = sc;
+    fitFont(status, c.w - 38, d.step === 'done' ? 11 : 8, 900);
+    ctx.fillText(status, c.x + c.w - 7, c.y + 11);
+    if (active) {
+      // a bouncing arrow over the active board
+      const ay = c.y - 1 + Math.sin(time * 6) * 1.5;
+      ctx.fillStyle = col;
+      ctx.beginPath(); ctx.moveTo(c.x + c.w / 2 - 6, ay - 4); ctx.lineTo(c.x + c.w / 2 + 6, ay - 4); ctx.lineTo(c.x + c.w / 2, ay + 2); ctx.fill();
+    }
+
+    const g = duelGeom(p);
+    ctx.globalAlpha = active || d.step === 'done' || d.step === 'ending' ? 1 : 0.6;
+    const shake = bd.shakeT > 0 ? Math.sin(bd.shakeT * 60) * 4 * (bd.shakeT / 0.45) : 0;
+    for (let r = 0; r < DUEL_ROWS; r++) {
+      const y = g.y0 + r * (g.s + g.gap), row = bd.rows[r];
+      const isCur = r === bd.rows.length && active && d.step === 'play' && !bd.done;
+      const revealing = d.step === 'reveal' && active && r === bd.rows.length - 1;
+      for (let i = 0; i < n; i++) {
+        let x = g.x0 + i * (g.s + g.gap);
+        if (row) {
+          let kind = row.res[i], sy = 1, dy = 0;
+          if (revealing) {
+            const u = (d.revealClock - i * FLIP_GAP) / FLIP_DUR;
+            if (u < 0) kind = 'typed';
+            else if (u < 1) { sy = Math.max(0.02, Math.abs(Math.cos(u * Math.PI))); kind = u < 0.5 ? 'typed' : row.res[i]; dy = -Math.sin(u * Math.PI) * 3; }
+          }
+          if (bd.solved && r === bd.rows.length - 1 && bd.winT >= 0) {
+            const v = (bd.winT - i * 0.09) / 0.38;
+            if (v > 0 && v < 1) dy = -Math.sin(v * Math.PI) * 8;
+          }
+          drawTile(x, y + dy, g.s, row.letters[i], kind, sy);
+        } else if (isCur) {
+          x += shake;
+          if (i < bd.cur.length) {
+            const t = bd.popT[i] || 0;
+            const s2 = 1 + 0.22 * Math.exp(-t * 16) * Math.cos(t * 30);
+            drawTile(x, y, g.s, bd.cur[i], 'typed', 1, t < 0.5 ? s2 : 1);
+          } else drawTile(x, y, g.s, '', i === bd.cur.length ? 'next' : 'empty');
+        } else drawTile(x, y, g.s, '', 'empty');
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // The hand-off screen: hides the boards so nobody sees the word just typed.
+  function drawPass() {
+    const d = duel, p = d.passTo, col = PLAYERS[p].color;
+    const u = easeOutBack(clamp(d.t / 0.4, 0, 1));
+    const cx = W / 2, cy = tall ? 190 : 100;
+    drawOwl(cx, cy - (tall ? 90 : 56), tall ? 26 : 20, 'happy');
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(u, u);
+    ctx.textAlign = 'center';
+    ctx.font = font(12, 800);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.fillText('PASS THE GAME TO', 0, -8);
+    ctx.fillStyle = col;
+    ctx.shadowColor = col; ctx.shadowBlur = 14;
+    fitFont(PLAYERS[p].name, W - 30, tall ? 40 : 44, 900);
+    ctx.fillText(PLAYERS[p].name, 0, 26);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.font = font(11, 700);
+    ctx.fillStyle = '#fff';
+    const lines = wrap(d.passSub, W - 40);
+    lines.forEach((ln, i) => ctx.fillText(ln, cx, cy + 60 + i * 15));
+    const ready = d.t >= 0.4;
+    ctx.globalAlpha = ready ? 1 : 0.5;
+    const pulse = 1 + Math.sin(time * 4) * 0.03;
+    ctx.save();
+    ctx.translate(PASS_BTN.x + PASS_BTN.w / 2, PASS_BTN.y + PASS_BTN.h / 2);
+    ctx.scale(pulse, pulse);
+    pill({ x: -PASS_BTN.w / 2, y: -PASS_BTN.h / 2, w: PASS_BTN.w, h: PASS_BTN.h }, "I'M " + PLAYERS[p].name + '  ▶', { top: col, bottom: '#7c3aed', stroke: 'rgba(255,255,255,0.4)', size: 13 });
+    ctx.restore();
+    ctx.globalAlpha = 1;
+  }
+
+  function drawDuelDone() {
+    const d = duel, o = d.outcome;
+    const u = easeOutCubic(clamp(d.doneT / 0.35, 0, 1));
+    const x = RESULT.x, y = RESULT.y + (1 - u) * 40, w = RESULT.w, h = RESULT.h, cx = x + w / 2;
+    ctx.globalAlpha = u;
+    ctx.fillStyle = 'rgba(15, 12, 41, 0.94)';
+    rr(x, y, w, h, 14); ctx.fill();
+    ctx.strokeStyle = o.winner >= 0 ? PLAYERS[o.winner].color : 'rgba(255,255,255,0.3)';
+    ctx.lineWidth = 1.5; ctx.stroke();
+    ctx.textAlign = 'center';
+    const title = o.winner >= 0 ? PLAYERS[o.winner].name + ' WINS!' : (o.s0 === 99 ? 'NOBODY GOT IT' : "IT'S A TIE!");
+    const s = easeOutBack(clamp((d.doneT - 0.1) / 0.4, 0, 1));
+    ctx.save(); ctx.translate(cx, y + 24); ctx.scale(s, s);
+    ctx.fillStyle = o.winner >= 0 ? PLAYERS[o.winner].color : '#fde047';
+    fitFont(title, w - 20, 20, 900);
+    ctx.fillText(title, 0, 0);
+    ctx.restore();
+    const g = (v) => (v === 99 ? 'no luck' : v + (v === 1 ? ' guess' : ' guesses'));
+    ctx.font = font(9, 700);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    const line = 'P1: ' + g(o.s0) + '   ·   P2: ' + g(o.s1);
+    fitFont(line, w - 16, 9, 700);
+    ctx.fillText(line, cx, y + 46);
+    // the score so far
+    ctx.font = font(8, 800);
+    ctx.fillStyle = 'rgba(255,255,255,0.5)';
+    ctx.fillText('WINS SO FAR', cx, y + 64);
+    ctx.font = font(26, 900);
+    ctx.fillStyle = PLAYERS[0].color; ctx.textAlign = 'right'; ctx.fillText(String(d.wins[0]), cx - 12, y + 86);
+    ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.fillText('–', cx, y + 85);
+    ctx.fillStyle = PLAYERS[1].color; ctx.textAlign = 'left'; ctx.fillText(String(d.wins[1]), cx + 12, y + 86);
+    ctx.font = font(8, 800);
+    ctx.fillStyle = PLAYERS[0].color; ctx.textAlign = 'right'; ctx.fillText('P1', cx - 40, y + 87);
+    ctx.fillStyle = PLAYERS[1].color; ctx.textAlign = 'left'; ctx.fillText('P2', cx + 40, y + 87);
+    const ready = d.doneT > 0.6;
+    ctx.globalAlpha = u * (ready ? 1 : 0.5);
+    pill(DUEL_AGAIN, 'REMATCH  ▶', { top: '#4ade80', bottom: '#16a34a', stroke: 'rgba(255,255,255,0.35)', size: 12 });
+    pill(DUEL_MENU, 'LEVELS', { size: 10 });
+    ctx.globalAlpha = 1;
+  }
+
   function drawParticles() {
     for (const p of particles) {
       ctx.globalAlpha = Math.min(1, p.life * 2);
@@ -1404,6 +1892,8 @@
     drawBackground();
     if (state === 'title') {
       drawTitle();
+    } else if (state === 'duel') {
+      drawDuel();
     } else {
       drawTopBar();
       drawGrid();
@@ -1442,6 +1932,9 @@
     submit, useHint, next: () => { resultT = 1; nextFromResult(); },
     tick: (dt) => { update(dt); render(); },
     setStreak: (s) => { streak = s; },
+    duel: () => duel,
+    duelStart: () => startDuel(false),
+    duelKey: (word) => { for (const ch of word.toUpperCase()) duelKey(ch); },
     lists: () => Object.keys(LISTS).map((k) => k + ':' + LISTS[k].length).join(' '),
   };
 })();
