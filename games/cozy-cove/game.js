@@ -94,8 +94,15 @@
   function groundY(i) {
     if (!land[i]) return SEABED;
     const y = levelY(land[i]);
-    return kind[i] === RIVER ? y - RIVER_DIP : kind[i] === BEACH ? y - BEACH_DIP : y;
+    return kind[i] === RIVER ? y - riverDip(i) : kind[i] === BEACH ? y - BEACH_DIP : y;
   }
+  // A river on ground-level land is at the sea's own level, so its water IS sea level: its channel
+  // is cut deeper and it runs straight out into the sea. Higher up the water stands RIVER_DEPTH
+  // deep in a RIVER_DIP channel. (Lava isn't sea water: it always stands up in its channel and
+  // pours into the sea.)
+  const seaRiver = (i) => land[i] === 1 && vr[i] !== 1;
+  function riverDip(i) { return seaRiver(i) ? LANDH + 0.02 + RIVER_DEPTH : RIVER_DIP; }
+  function riverTop(i) { return levelY(land[i]) - riverDip(i) + RIVER_DEPTH; }
   // a neighbouring house only joins up if it stands on ground of the same height
   const houseAt = (x, z, lv) => (inb(x, z) && kind[z * N + x] === HOUSE && land[z * N + x] === lv ? hgt[z * N + x] : 0);
 
@@ -237,6 +244,28 @@
     return new THREE.BufferAttribute(a, 1);
   })();
   const terrMat = new THREE.MeshLambertMaterial({ vertexColors: true, map: washTex });
+  // Where the land meets the sea, worked out per pixel from its height so it shows just as well
+  // on a sheer cliff as on a gentle shore: a band of lapping white foam at the waterline, darker
+  // wet ground just above it, and ground under the water fading into the sea's colour. aSea is
+  // 1 near the sea and 0 inland, so a river channel cut down to sea level stays plain ground.
+  const shoreU = { uTime: { value: 0 }, uDeep: { value: new THREE.Color(0x2f9fbe) } };
+  terrMat.onBeforeCompile = function (sh) {
+    Object.assign(sh.uniforms, shoreU);
+    sh.vertexShader = 'attribute float aSea;\nvarying vec3 vShoreW;\nvarying float vSea;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n  vShoreW = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vSea = aSea;');
+    sh.fragmentShader = 'varying vec3 vShoreW;\nvarying float vSea;\nuniform float uTime;\nuniform vec3 uDeep;\n' +
+      sh.fragmentShader.replace('#include <color_fragment>', [
+        '#include <color_fragment>',
+        '  float shY = vShoreW.y;',
+        '  float lap = sin(vShoreW.x * 0.33 + uTime * 1.1) * 0.05 + sin(vShoreW.z * 0.27 + uTime * 0.8) * 0.05 - 0.02;',  // the waves' own height here
+        '  float wob = sin(vShoreW.x * 2.3 + vShoreW.z * 1.7 + uTime * 1.6) * 0.025;',
+        '  float sw = shY - lap;',                                                                // height above the water right now
+        '  diffuseColor.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.32, sw)) * step(0.0, sw) * vSea;',      // wet ground
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, uDeep, smoothstep(0.0, -0.55, sw) * 0.85 * vSea);',        // under the water
+        '  float foam = smoothstep(-0.07, -0.01, sw + wob) * (1.0 - smoothstep(0.05, 0.1, sw + wob));',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.0), foam * 0.85 * vSea);',
+      ].join('\n'));
+  };
   const chunks = [];
   for (let cb = 0; cb < CHN; cb++) for (let ca = 0; ca < CHN; ca++) {
     const pos = new Float32Array(CV * CV * 3), uv = new Float32Array(CV * CV * 2);
@@ -250,6 +279,7 @@
     geo.setAttribute('normal', new THREE.BufferAttribute(new Float32Array(CV * CV * 3), 3));
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(CV * CV * 3), 3));
     geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geo.setAttribute('aSea', new THREE.BufferAttribute(new Float32Array(CV * CV), 1));
     geo.setIndex(chunkIdx);
     const mesh = new THREE.Mesh(geo, terrMat);
     mesh.receiveShadow = true; mesh.castShadow = true;
@@ -260,8 +290,19 @@
   seabed.rotation.x = -Math.PI / 2; seabed.position.y = SEABED - 0.02;
   scene.add(seabed);
 
-  const cellH = (a, c) => (inb(a, c) ? visH[c * N + a] : SEABED);
-  const cellT = (a, c) => (inb(a, c) ? groundY(c * N + a) : SEABED);
+  // The sea floor next to a hill or a mountain rises to a shallow shelf, so a cliff steps down
+  // into shallow water instead of plunging straight to the bottom. (Plain level-1 shores keep
+  // their gentle slope down to the seabed.)
+  const SHELF = -0.24;
+  function seaFloor(a, c) {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      const x = a + dx, z = c + dz;
+      if (inb(x, z) && land[z * N + x] >= 2) return SHELF;
+    }
+    return SEABED;
+  }
+  const cellH = (a, c) => (!inb(a, c) ? seaFloor(a, c) : land[c * N + a] ? visH[c * N + a] : Math.max(visH[c * N + a], seaFloor(a, c)));
+  const cellT = (a, c) => (inb(a, c) && land[c * N + a] ? groundY(c * N + a) : seaFloor(a, c));
   const MTN0 = levelY(HILLLV - 1), MTN1 = levelY(HILLLV + 2);
   // f: 0..1 between two cell middles. m = 0: flat middles with a soft S-slope between (hills);
   // m = 1: a straight line (mountain sides). m comes from the ground's height there, so it
@@ -285,11 +326,12 @@
   const groundAtT = (x, z) => groundWith(cellT, x, z);    // where the ground will settle (rivers' falls use this)
   const TC = { deep: C(0x2f9fbe), sand: C(0xf5e3aa), grass: C(0x86cc62), grass2: C(0xb2dc74), high: C(0xcfe08a), cliff: C(0xc2a273),
     rock: C(0x9a948c), snow: C(0xf6f9fc) };
+  shoreU.uDeep.value = TC.deep;          // the shore shader follows the style's sea colour
   const terrNoise = makeNoise(31);
   const tc = new THREE.Color();
   const ROCK0 = levelY(6), ROCK1 = levelY(9), SNOW0 = levelY(11), SNOW1 = levelY(13);
   function rebuildChunk(ch) {
-    const geo = ch.geo, pos = geo.attributes.position.array, nor = geo.attributes.normal.array, colr = geo.attributes.color.array;
+    const geo = ch.geo, pos = geo.attributes.position.array, nor = geo.attributes.normal.array, colr = geo.attributes.color.array, sea = geo.attributes.aSea.array;
     const count = pos.length / 3, e = 0.12;
     for (let n = 0; n < count; n++) {
       const x = pos[n * 3], z = pos[n * 3 + 2];
@@ -305,19 +347,30 @@
       if (y > ROCK0) tc.lerp(TC.rock, mix01(y, ROCK0, ROCK1) * (0.6 + blot * 0.35));          // bare rock up high
       if (y > SNOW0) tc.lerp(TC.snow, mix01(y + (blot - 0.5) * 1.2, SNOW0, SNOW1));             // snowy peaks
       if (y < 0.44) tc.lerp(TC.sand, 1 - mix01(y, 0.2, 0.44));                                // the beach
-      if (y < 0.02) tc.lerp(TC.deep, 1 - mix01(y, -0.4, 0.02));                               // fading into deep water
       colr[n * 3] = tc.r; colr[n * 3 + 1] = tc.g; colr[n * 3 + 2] = tc.b;
+      // near the sea: any of the 2 x 2 cells round this point is water
+      const gx = Math.floor(x / T + N / 2 - 0.5), gz = Math.floor(z / T + N / 2 - 0.5);
+      // (but not round a river cell: its bed is cut down near sea level and would foam too)
+      let wet = 0, riv = 0;
+      for (let k = 0; k < 4; k++) {
+        const a = gx + (k & 1), c = gz + (k >> 1);
+        if (!inb(a, c) || !land[c * N + a]) wet = 1;
+        else if (kind[c * N + a] === RIVER) riv = 1;
+      }
+      sea[n] = wet && !riv ? 1 : 0;
     }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
+    geo.attributes.aSea.needsUpdate = true;
     geo.computeBoundingSphere();
     ch.dirty = false;
   }
-  // cell i's height reaches one cell out, so the chunks under it and its 8 neighbours redraw
+  // cell i's height reaches one cell out, so the chunks round it redraw
+  // (two cells out: a hill also lifts the sea floor round it, see seaFloor)
   function markTerrain(i) {
     const x = cx(i) + 1, z = cz(i) + 1;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+    for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
       const a = x + dx, b = z + dz;
       if (a < 0 || b < 0 || a >= TCELLS || b >= TCELLS) continue;
       chunks[Math.floor(b / CHK) * CHN + Math.floor(a / CHK)].dirty = true;
@@ -775,6 +828,32 @@
     return t;
   })();
   const fallMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: fallTex, transparent: true, opacity: 0.88, side: THREE.DoubleSide, emissive: 0x2a6f8a, emissiveIntensity: 0.25 });
+  // Lava: a river can be water or lava (tap a river with the RIVER tool to switch it). Same
+  // shape, but a glowing orange crust that creeps along slowly, and lavafalls instead of
+  // waterfalls. It shines by itself, so it glows at night.
+  function lavaCanvas(w, h, streaks) {
+    const cv = document.createElement('canvas');
+    cv.width = w; cv.height = h;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#ff7a1c'; g.fillRect(0, 0, w, h);
+    const blob = (x, y, r, c) => {                        // drawn 9 times so the picture tiles
+      for (let ox = -1; ox <= 1; ox++) for (let oy = -1; oy <= 1; oy++) {
+        g.fillStyle = c; g.beginPath(); g.ellipse(x + ox * w, y + oy * h, r, streaks ? r * 3.5 : r * (0.6 + Math.random() * 0.6), 0, 0, 6.29); g.fill();
+      }
+    };
+    for (let n = 0; n < 26; n++) blob(Math.random() * w, Math.random() * h, 3 + Math.random() * 9, 'rgba(255,214,90,0.55)');   // hot glow
+    for (let n = 0; n < (streaks ? 26 : 40); n++) blob(Math.random() * w, Math.random() * h, 4 + Math.random() * 11, 'rgba(92,26,12,' + (0.55 + Math.random() * 0.35) + ')');   // dark crust
+    for (let n = 0; n < 30; n++) blob(Math.random() * w, Math.random() * h, 1 + Math.random() * 2.5, 'rgba(255,240,150,0.9)');   // bright sparks
+    const t = new THREE.CanvasTexture(cv);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }
+  const lavaTex = lavaCanvas(128, 128, false), lavaFallTex = lavaCanvas(64, 256, true);
+  lavaTex.repeat.set(0.35, 0.35);
+  const lavaMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: lavaTex, emissive: 0xff5a14, emissiveIntensity: 0.55, emissiveMap: lavaTex, side: THREE.DoubleSide });
+  const lavaFallMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: lavaFallTex, emissive: 0xff6a1a, emissiveIntensity: 0.7, emissiveMap: lavaFallTex, side: THREE.DoubleSide });
+  const isLava = (i) => kind[i] === RIVER && vr[i] === 1;
   const fallSpots = new Map();        // cell -> where its falls land (spray comes up from there)
   // a strip of falling water: along d from a0 to a1, at heights y0 -> y1, halfw either side
   function FallBuilder() { this.p = []; this.uv = []; }
@@ -792,15 +871,96 @@
     g.computeVertexNormals();
     return g;
   };
-  // how far a river's water falls toward neighbour d: null (it doesn't), or the height it lands at
-  function riverDrop(i, d) {
+  // a piece of sloping river surface with its own texture coordinates (rapids, steep chutes)
+  FallBuilder.prototype.tri = function (a, b, c, ta, tb, tc) {
+    this.p.push(...a, ...b, ...c);
+    this.uv.push(...ta, ...tb, ...tc);
+  };
+  const isRiver = (x, z) => inb(x, z) && kind[z * N + x] === RIVER;
+  // a river cell runs on into a lower river cell next to it
+  function riverRunsOn(i) {
+    for (let d = 0; d < 4; d++) {
+      const x = cx(i) + DX[d], z = cz(i) + DZ[d];
+      if (isRiver(x, z) && land[z * N + x] < land[i]) return true;
+    }
+    return false;
+  }
+  // how far a river's water falls toward neighbour d: null (it doesn't), or the height it lands at.
+  // Water flows on into the next river cell along the river surface (see riverSurf); it only pours
+  // over the side where the river ends -- into the sea or onto lower ground.
+  function edgeDrop(i, d) {
     const x = cx(i) + DX[d], z = cz(i) + DZ[d];
-    if (!inb(x, z)) return { bot: 0 };
+    if (isRiver(x, z)) return null;
+    const seaLevel = seaRiver(i);                  // a sea-level river just flows on into the sea
+    if (!inb(x, z)) return seaLevel ? null : { bot: 0, sea: true };
     const n = z * N + x;
-    if (!land[n] || kind[n] === DOCK) return { bot: 0 };                          // out into the sea
-    if (kind[n] === RIVER) return land[n] < land[i] ? { bot: levelY(land[n]) - 0.18 } : null;
+    if (!land[n] || kind[n] === DOCK) return seaLevel ? null : { bot: 0, sea: true };   // out into the sea
     if (land[n] < land[i]) return { bot: groundY(n) + 0.04 };                     // spills onto lower ground
     return null;
+  }
+  // ...and at the end it pours out straight ahead (the side facing away from the river behind it),
+  // not off every side -- so a river running along the shore doesn't leak into the sea all the way
+  function riverDrop(i, d) {
+    if (riverRunsOn(i)) return null;
+    const dr = edgeDrop(i, d);
+    if (!dr) return null;
+    const behind = (k) => isRiver(cx(i) - DX[k], cz(i) - DZ[k]);
+    let anyAhead = false, rivers = 0;
+    for (let k = 0; k < 4; k++) {
+      if (isRiver(cx(i) + DX[k], cz(i) + DZ[k])) rivers++;
+      if (behind(k) && edgeDrop(i, k)) anyAhead = true;
+    }
+    if (!rivers) return dr;                        // a lone river cell spills wherever it can
+    if (anyAhead) return behind(d) ? dr : null;
+    return rivers === 1 ? dr : null;               // the very end, turned a corner: spill where it can
+  }
+  // The river's surface: one smooth sheet through all the river cells, so water runs flat along a
+  // hill, slides down a mountain as rapids and pours over a step as a waterfall, with no gaps or
+  // floating tiles. Only river cells count: a bank cell in the 2 x 2 round a point borrows the
+  // level of the river cell beside it, so every cell works out the same height at a shared edge.
+  const riverLv = (x, z) => riverTop(z * N + x);
+  let fieldRR = 1;                     // how "inside the river" the last riverField point was (0..1)
+  function riverField(px, pz) {
+    const gx = px / T + N / 2 - 0.5, gz = pz / T + N / 2 - 0.5;
+    const ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
+    const r00 = isRiver(ix, iz), r10 = isRiver(ix + 1, iz), r01 = isRiver(ix, iz + 1), r11 = isRiver(ix + 1, iz + 1);
+    let h00 = r00 ? riverLv(ix, iz) : NaN, h10 = r10 ? riverLv(ix + 1, iz) : NaN;
+    let h01 = r01 ? riverLv(ix, iz + 1) : NaN, h11 = r11 ? riverLv(ix + 1, iz + 1) : NaN;
+    const fill = (v, a, b, c) => (v === v ? v : a === a ? a : b === b ? b : c);
+    const g00 = fill(h00, h01, h10, h11), g10 = fill(h10, h11, h00, h01), g01 = fill(h01, h00, h11, h10), g11 = fill(h11, h10, h01, h00);
+    const lin = (g00 + (g10 - g00) * fx) * (1 - fz) + (g01 + (g11 - g01) * fx) * fz;
+    const m = mix01(lin, MTN0, MTN1);
+    const sx = shape(fx, m), sz = shape(fz, m);
+    const bl = (a, b, c, d) => (a + (b - a) * sx) * (1 - sz) + (c + (d - c) * sx) * sz;
+    fieldRR = bl(+r00, +r10, +r01, +r11);
+    return bl(g00, g10, g01, g11);
+  }
+  // ...but where the ground falls away (across a mountainside, round a corner, over a peak) the
+  // water settles down onto it instead of standing up in the air, and it thins out toward its
+  // banks so it meets the ground there instead of ending in a ledge
+  function riverBase(px, pz) {
+    const y = riverField(px, pz);
+    return Math.min(y, groundAtT(px, pz) + 0.02 + (RIVER_DEPTH - 0.02) * mix01(fieldRR, 0.5, 0.9));
+  }
+  // Where that water runs steeply downhill it's just a thin skin of rushing water hugging the
+  // rock, not a thick slab.
+  function riverSurf(px, pz) {
+    const e = 0.15, b = riverBase(px, pz);
+    const sl = Math.hypot(riverBase(px + e, pz) - riverBase(px - e, pz), riverBase(px, pz + e) - riverBase(px, pz - e)) / (2 * e);
+    return Math.min(b, groundAtT(px, pz) + RIVER_DEPTH - (RIVER_DEPTH - 0.05) * mix01(sl, 0.15, 0.6));
+  }
+  // how steeply the river itself runs here (calm water or rapids), whatever the banks are doing
+  function riverFlow(px, pz) {
+    const e = 0.15;
+    return Math.hypot(riverField(px + e, pz) - riverField(px - e, pz), riverField(px, pz + e) - riverField(px, pz - e)) / (2 * e);
+  }
+  // sample points across a cell, packed round the edges where hill steps bend
+  const RSAMP = [-1, -0.9, -0.8, -0.7, -0.35, 0, 0.35, 0.7, 0.8, 0.9, 1];
+  function riverSamples(lo, hi) {
+    const a = [lo];
+    RSAMP.forEach((s) => { if (s > lo + 0.02 && s < hi - 0.02) a.push(s); });
+    a.push(hi);
+    return a;
   }
   const isBridge = (i) => kind[i] === RIVER && hgt[i] > 0;
   function bridgeAxis(i) {             // 0: the bridge spans along x, 1: along z (across the river)
@@ -813,11 +973,42 @@
   }
   const bridgeLift = (r) => 0.08 + 0.34 * (1 - Math.min(1, r / 1.12) * Math.min(1, r / 1.12));
   function buildRiver(i, b, w, f) {
-    const x = cx(i), z = cz(i), bank = levelY(land[i]), top = -0.18;
+    const x = cx(i), z = cz(i), bank = levelY(land[i]), top = riverTop(i) - bank;
     const drops = [0, 1, 2, 3].map((d) => riverDrop(i, d));
-    const ex = drops.map((dr) => (dr ? 0.62 : HALF));
-    w.quad([ex[0], top, ex[1]], [ex[0], top, -ex[3]], [-ex[2], top, -ex[3]], [-ex[2], top, ex[1]], K.water);
-    const spots = [];
+    // the sheet reaches the cell edge (it meets the next river cell there, or tucks under the
+    // rising bank), and stops short where the water pours over a drop
+    // ...and short of a bank that drops away (a cliff, the sea), so it doesn't run down the face
+    const ex = drops.map(function (dr, d) {
+      if (dr) return 0.62;
+      const nx = x + DX[d], nz = z + DZ[d];
+      if (isRiver(nx, nz)) return HALF;
+      const sea = !inb(nx, nz) || !land[nz * N + nx] || kind[nz * N + nx] === DOCK;
+      if (sea && seaRiver(i)) return HALF;        // meets the sea at the shore
+      return sea || groundY(nz * N + nx) < groundY(i) ? 0.7 : HALF;
+    });
+    const px0 = wx(x), pz0 = wx(z);
+    const xs = riverSamples(-ex[2], ex[0]), zs = riverSamples(-ex[3], ex[1]);
+    const Y = xs.map((ax) => zs.map((az) => riverSurf(px0 + ax, pz0 + az) - bank));
+    for (let a = 0; a < xs.length - 1; a++) for (let c = 0; c < zs.length - 1; c++) {
+      const P = (p, q) => [xs[p], Y[p][q], zs[q]];
+      const p00 = P(a, c), p10 = P(a + 1, c), p01 = P(a, c + 1), p11 = P(a + 1, c + 1);
+      const gx = (p10[1] - p00[1] + p11[1] - p01[1]) / 2 / (xs[a + 1] - xs[a]);
+      const gz = (p01[1] - p00[1] + p11[1] - p01[1]) / 2 / (zs[c + 1] - zs[c]);
+      // calm water unless the river itself runs downhill here (or it pours down a really steep bit)
+      if (riverFlow(px0 + (xs[a] + xs[a + 1]) / 2, pz0 + (zs[c] + zs[c + 1]) / 2) < 0.3 && Math.hypot(gx, gz) < 0.6) { w.quad(p00, p01, p11, p10, K.water); continue; }
+      // sloping water: streaks run downhill (the texture scrolls down with height)
+      const U = (p) => [(Math.abs(gx) > Math.abs(gz) ? p[2] + pz0 : p[0] + px0) * 0.5, -(p[1] + bank) * 1.3];
+      f.tri(p00, p01, p11, U(p00), U(p01), U(p11));
+      f.tri(p00, p11, p10, U(p00), U(p11), U(p10));
+    }
+    const spots = [], lava = isLava(i);
+    // spray where the river pours down a hill step into the next river cell (embers off lava)
+    for (let d = 0; d < 4; d++) {
+      const nx = x + DX[d], nz = z + DZ[d];
+      if (!isRiver(nx, nz) || land[nz * N + nx] >= land[i]) continue;
+      const lv = riverLv(nx, nz);
+      if (bank + top - lv > 0.6 && levelY(land[i]) < MTN0) spots.push([px0 + DX[d] * 1.25, lv + 0.05, pz0 + DZ[d] * 1.25, bank + top - lv, lava ? 1 : 0]);
+    }
     drops.forEach(function (dr, d) {
       if (!dr) return;
       const px0 = wx(x), pz0 = wx(z), pts = [];
@@ -833,9 +1024,9 @@
         vlen += seg;
         if (landA < 0 && pts[k + 1][1] <= dr.bot - bank + 0.02) landA = pts[k + 1][0];
       }
-      if (bank + top - dr.bot > 0.35) {
+      if (bank + top - dr.bot > 0.35 || (lava && dr.sea)) {     // (lava into the sea always steams)
         const a = landA < 0 ? 1.4 : landA;
-        spots.push([px0 + a * DX[d], dr.bot + 0.05, pz0 + a * DZ[d], bank + top - dr.bot]);
+        spots.push([px0 + a * DX[d], dr.bot + 0.05, pz0 + a * DZ[d], bank + top - dr.bot, lava ? (dr.sea ? 2 : 1) : 0]);
       }
     });
     if (spots.length) fallSpots.set(i, spots);
@@ -923,9 +1114,9 @@
       mesh = new THREE.Mesh(b.build(wx(cx(i)), wx(cz(i))), townMat);
       mesh.userData.own = true;
       if (!g.empty()) mesh.add(new THREE.Mesh(g.build(), glowMat));
-      if (!w.empty()) mesh.add(new THREE.Mesh(w.build(wx(cx(i)), wx(cz(i))), riverMat));
+      if (!w.empty()) mesh.add(new THREE.Mesh(w.build(wx(cx(i)), wx(cz(i))), isLava(i) ? lavaMat : riverMat));
       if (!l.empty()) mesh.add(new THREE.Mesh(l.build(), lightsMat));
-      if (f.p.length) { const fm = new THREE.Mesh(f.build(), fallMat); fm.receiveShadow = true; mesh.add(fm); }
+      if (f.p.length) { const fm = new THREE.Mesh(f.build(), isLava(i) ? lavaFallMat : fallMat); fm.receiveShadow = true; mesh.add(fm); }
       if (k === SPECIAL && vr[i] % SPECIAL_N === 2) {
         const blades = new THREE.Mesh(bladeGeo, townMat);
         blades.userData.shared = true;
@@ -943,7 +1134,7 @@
     poseCell(i);
   }
   // what a cell's mesh stands on: the water for a dock, the bank for a river, else the ground
-  const cellBaseY = (i) => (kind[i] === DOCK ? 0 : kind[i] === RIVER ? visH[i] + RIVER_DIP : visH[i]);
+  const cellBaseY = (i) => (kind[i] === DOCK ? 0 : kind[i] === RIVER ? visH[i] + riverDip(i) : visH[i]);
   function poseCell(i) {
     const o = objs[i];
     if (!o) return;
@@ -1190,9 +1381,34 @@
     });
     v.from = v.to; v.t = 0;
     if (!opts.length) { v.wait = 1; return; }
+    if (v.avoidT > 0 && opts.length > 1) {             // shooed: keep off that block for a while
+      const k = opts.indexOf(v.avoid);
+      if (k >= 0) { total -= w[k]; w[k] = 0; }
+    }
     let r = Math.random() * total;
-    for (let n = 0; n < opts.length; n++) { r -= w[n]; if (r <= 0) { v.to = opts[n]; break; } }
-    if (Math.random() < 0.3) v.wait = 0.5 + Math.random() * 2.5;      // stop and look around
+    for (let n = 0; n < opts.length; n++) { if (!w[n]) continue; r -= w[n]; if (r <= 0) { v.to = opts[n]; break; } }
+    if (v.to === v.from) v.to = opts.find((n, k) => w[k]) || opts[0];
+    if (!(v.rush > 0) && Math.random() < 0.3) v.wait = 0.5 + Math.random() * 2.5;      // stop and look around
+  }
+  // Tap someone (or an animal) a second time and they hurry off the block they're on -- you
+  // probably want to build there -- and stay off it for a little while.
+  function shoo(w) {
+    if (w.type === DOG) {                // a dog goes where its person goes
+      w.jump = 0.5;
+      if (w.owner && !w.owner.bye) shoo(w.owner);
+      return;
+    }
+    const here = w.t < 0.5 ? w.from : w.to;
+    w.avoid = here; w.avoidT = 10; w.rush = 3; w.wait = 0; w.jump = 0.4;
+    if (w.to !== here) return;           // already on its way off this block: just hurry
+    const ok = (n) => (w.type === undefined ? walkable(n) : roam(w.type, n));
+    if (w.from !== here && ok(w.from)) { // still arriving: turn round and go back the way it came
+      w.to = w.from; w.from = here; w.t = 1 - w.t;
+      return;
+    }
+    const opts = (w.type === undefined ? stepsFrom(here) : roamSteps(w.type, here)).filter((n) => n !== here);
+    if (!opts.length) { w.bye = true; return; }   // nowhere to step: off home (or away) instead
+    w.from = here; w.to = opts[Math.floor(Math.random() * opts.length)]; w.t = 0;
   }
   function updateVillagers(dt) {
     const wanted = Math.min(VMAX, Math.ceil(people * outShare()));
@@ -1218,9 +1434,11 @@
       v.s = Math.max(0, Math.min(1, v.s + (v.bye ? -dt * 3 : dt * 3)));
       if (v.bye && v.s <= 0) { villagers.splice(n, 1); v.gone = true; continue; }
       if (v.jump > 0) v.jump -= dt;
+      if (v.rush > 0) v.rush -= dt;
+      if (v.avoidT > 0) v.avoidT -= dt;
       if (v.wait > 0) v.wait -= dt;
       else {
-        v.t += dt * v.speed / T;
+        v.t += dt * v.speed * (v.rush > 0 ? 2.5 : 1) / T;
         v.phase += dt * 11;
         if (v.t >= 1) nextStep(v);
       }
@@ -1389,15 +1607,18 @@
           if (isBridge(c)) a.y = Math.max(a.y, levelY(land[c]) + bridgeLift(Math.hypot(x - wx(cx(c)), z - wx(cz(c)))));
         });
       } else {
+        if (a.rush > 0) a.rush -= dt;
+        if (a.avoidT > 0) a.avoidT -= dt;
         if (a.wait > 0) a.wait -= dt;
         else {
-          a.t += dt * a.speed / T; a.phase += dt * 9; moving = true;
+          a.t += dt * a.speed * (a.rush > 0 ? 3 : 1) / T; a.phase += dt * (a.rush > 0 ? 18 : 9); moving = true;
           if (a.t >= 1) {
-            const o = roamSteps(a.type, a.to);
+            let o = roamSteps(a.type, a.to);
+            if (a.avoidT > 0 && o.length > 1) o = o.filter((n) => n !== a.avoid);     // shooed off that block
             a.from = a.to; a.t = 0;
             if (o.length) a.to = o[Math.floor(Math.random() * o.length)];
-            // mostly they graze / paddle about; cats sit for ages
-            a.wait = a.type === CAT ? (Math.random() < 0.7 ? 2 + Math.random() * 7 : 0) : Math.random() < 0.6 ? 1 + Math.random() * 4 : 0;
+            // mostly they graze / paddle about; cats sit for ages (but not right after being shooed)
+            a.wait = a.rush > 0 ? 0 : a.type === CAT ? (Math.random() < 0.7 ? 2 + Math.random() * 7 : 0) : Math.random() < 0.6 ? 1 + Math.random() * 4 : 0;
           }
         }
         const e = a.t * a.t * (3 - 2 * a.t);
@@ -1713,6 +1934,16 @@
       if (d < 70 && _v.z < 1) { g.tap(); return true; }
     }
     if (!best) return false;
+    const again = best.tapAt !== undefined && clock - best.tapAt < 10;
+    best.tapAt = clock;
+    if (again) {                         // tapped again: they scoot off the block so you can build there
+      shoo(best);
+      say(best, best.type === SHEEP ? pickLine(['BAA?!', 'BAA BAA!', 'MAAAH!']) : best.type === DUCK ? pickLine(['QUACK QUACK!', 'FLAP FLAP!']) :
+        best.type === CAT ? pickLine(['HMPH!', 'MROW!', 'FINE, FINE...']) : best.type === DOG ? pickLine(['WOOF! COME ON!', 'ARF! THIS WAY!']) :
+        pickLine(['EXCUSE ME!', 'OOPS, SORRY!', 'OUT OF YOUR WAY!', 'ON MY WAY!', 'BUILD AWAY!', 'I WILL MOVE!']));
+      pluck(9 + Math.floor(Math.random() * 3)); pluck(6 + Math.floor(Math.random() * 3), 0.1);
+      return true;
+    }
     best.wait = 1.7; best.jump = 0.5;
     const hi = STYLES[styleN % STYLES.length].hi;
     say(best, best.type === SHEEP ? 'BAA!' : best.type === DUCK ? 'QUACK!' : best.type === CAT ? pickLine(['MEOW!', 'PURRR...', 'MEW?']) :
@@ -2306,7 +2537,7 @@
   let tool = 'house';
   let colSel = -1;                 // -1 = a surprise colour for every new building
   let lastCol = 0;
-  const brush = { nature: 0, path: 0, dock: 0, special: 0, beach: 1 };
+  const brush = { nature: 0, path: 0, dock: 0, special: 0, beach: 1, river: 0 };   // river: 0 water, 1 lava
   const toolBtns = Array.from(document.querySelectorAll('#tools [data-tool]'));
   function setTool(t) {
     tool = t;
@@ -2337,7 +2568,7 @@
     if (t === 'house') return k === HOUSE ? (hgt[i] < MAXH ? 'stack' : 'max') : 'house';
     if (t === 'dig') return k !== NONE ? 'dig' : land[i] ? 'digland' : 'none';
     if (k === HOUSE) return 'nudge';
-    if (t === 'river') return k === RIVER ? 'nudge' : land[i] ? 'river' : 'noriver';
+    if (t === 'river') return k === RIVER ? 'liquid' : land[i] ? 'river' : 'noriver';
     if (t === 'beach') return k === BEACH ? 'cycle' : land[i] > 1 ? 'nobeach' : 'beach';
     if (t === 'path' && k === RIVER) return hgt[i] ? 'nudge' : 'bridge';
     if (t === 'special') return k === SPECIAL ? 'cycle' : 'special';
@@ -2439,9 +2670,9 @@
         return;
       case 'river':
         snap(i);
-        kind[i] = RIVER; hgt[i] = 0; vr[i] = 0;
-        splashSfx();
-        burst(x, levelY(land[i]), z, K.water, 8);
+        kind[i] = RIVER; hgt[i] = 0; vr[i] = brush.river;
+        if (vr[i]) { if (ac) puff(sfxBus, ac.currentTime, 0.45, 380, 0.09); } else splashSfx();
+        burst(x, levelY(land[i]), z, vr[i] ? K.orange : K.water, 8);
         break;
       case 'bridge':
         snap(i);
@@ -2502,6 +2733,27 @@
       case 'nobeach': softSfx(); toast('BEACHES GO DOWN BY THE SEA'); return;
       case 'nodock': softSfx(); toast('DOCKS GO ON THE WATER'); return;
       case 'nudge': bump(i, 0.1); softSfx(); return;
+      case 'liquid': {                   // tap a river: the whole joined-up river turns to lava (or back)
+        const from = vr[i], to = from ? 0 : 1, list = [], seen = new Set([i]), q = [i];
+        while (q.length) {
+          const c = q.pop();
+          list.push(c);
+          for (let d = 0; d < 4; d++) {
+            const nx = cx(c) + DX[d], nz = cz(c) + DZ[d], n = nz * N + nx;
+            if (inb(nx, nz) && !seen.has(n) && kind[n] === RIVER && vr[n] === from) { seen.add(n); q.push(n); }
+          }
+        }
+        list.forEach(function (c) {
+          snap(c); vr[c] = to;
+          burst(wx(cx(c)), riverTop(c) + 0.1, wx(cz(c)), to ? K.orange : K.water, 3);
+        });
+        brush.river = to;
+        if (to) { if (ac) puff(sfxBus, ac.currentTime, 0.7, 300, 0.12); tone(110, 0.5, 'sine', 0.08, 0, 70); } else splashSfx();
+        toast(to ? 'LAVA!' : 'WATER!');
+        touchMany(list);
+        recount();
+        return;
+      }
       default: return;
     }
     touch(i);
@@ -2750,6 +3002,7 @@
     waterMat.color.copy(WATER_DAY).lerp(WATER_NIGHT, k);
     riverMat.color.copy(WATER_DAY).lerp(K.white, 0.12).lerp(WATER_NIGHT, k);
     fallMat.color.setRGB(1, 1, 1).lerp(WATER_NIGHT, k * 0.6);
+    lavaMat.emissiveIntensity = 0.55 + k * 0.75; lavaFallMat.emissiveIntensity = 0.7 + k * 0.7;   // lava glows brighter after dark
     hemi.intensity = 1.5 - k * 0.6;
     hemi.color.setRGB(1, 1, 1).lerp(HEMI_NIGHT, k);
     sun.intensity = 2.2 - k * 1.3;
@@ -2766,7 +3019,7 @@
     if (k === NATURE) return levelY(land[i]) + (vr[i] % NATURE_N >= 4 ? 0.2 : 0.9);
     if (k === SPECIAL) return levelY(land[i]) + 1.5;
     if (k === DOCK) return vr[i] % DOCK_N === 2 ? 2.6 : 0.42;
-    if (k === RIVER) return levelY(land[i]) - 0.18 + (hgt[i] ? 0.4 : 0);
+    if (k === RIVER) return riverTop(i) + (hgt[i] ? 0.4 : 0);
     if (k === BEACH) return levelY(1) - BEACH_DIP + (vr[i] % BEACH_N === 1 ? 1.2 : 0.1);
     return land[i] ? levelY(land[i]) : 0;
   }
@@ -2880,7 +3133,8 @@
       const i = gz * N + gx;
       if (kind[i] === DOCK && Math.abs(x - wx(gx)) < 1.05 && Math.abs(z - wx(gz)) < 1.05) return { y: Math.max(g, 0.42), swim: false };
       if (isBridge(i)) return { y: Math.max(g, levelY(land[i]) + bridgeLift(Math.hypot(x - wx(gx), z - wx(gz)))), swim: false };
-      if (kind[i] === RIVER && g < levelY(land[i]) - 0.4) { g = levelY(land[i]) - 0.48; swim = true; }
+      if (isLava(i)) g = Math.max(g, riverTop(i));          // lava has a crust you can walk on
+      else if (kind[i] === RIVER && g < riverTop(i) - 0.22) { g = riverTop(i) - 0.3; swim = true; }
     }
     if (g < -0.12) { g = -0.3; swim = true; }
     return { y: g, swim: swim };
@@ -3393,7 +3647,10 @@
     wp.needsUpdate = true;
     waterTex.offset.set(clock * 0.004 + wox / 20, clock * 0.0025 - woz / 20);
     riverTex.offset.set(clock * 0.03, clock * 0.02);
-    fallTex.offset.y = clock * 1.1;
+    fallTex.offset.y = -clock * 1.1;            // streaks run down (texture v grows downhill)
+    lavaFallTex.offset.y = -clock * 0.3;        // lava pours slowly
+    lavaTex.offset.set(clock * 0.006, clock * 0.004);
+    shoreU.uTime.value = clock;
 
     // pops and bounces
     for (let i = 0; i < N * N; i++) {
@@ -3425,7 +3682,11 @@
     if (fallSpots.size && Math.random() < Math.min(0.9, fallSpots.size * 0.12)) {
       const keys = Array.from(fallSpots.keys()), list = fallSpots.get(keys[Math.floor(Math.random() * keys.length)]);
       const sp = list[Math.floor(Math.random() * list.length)], big = Math.min(1, sp[3] / 3);
-      spark(sp[0] + (Math.random() - 0.5) * 1.1, sp[1], sp[2] + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.8, 1 + big * 2.5, (Math.random() - 0.5) * 0.8,
+      if (sp[4] === 1) spark(sp[0] + (Math.random() - 0.5) * 1.1, sp[1], sp[2] + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 1.2, 1.5 + big * 2.5, (Math.random() - 0.5) * 1.2,
+        Math.random() < 0.5 ? K.orange : K.yellow, 0.05 + big * 0.04, 0.6, 6, 1);           // glowing embers
+      else if (sp[4] === 2) spark(sp[0] + (Math.random() - 0.5) * 1.4, sp[1], sp[2] + (Math.random() - 0.5) * 1.4, (Math.random() - 0.5) * 0.5, 1.2 + Math.random(), (Math.random() - 0.5) * 0.5,
+        K.white, 0.18 + Math.random() * 0.12, 1.4, 0.5, 2.2);                                  // steam
+      else spark(sp[0] + (Math.random() - 0.5) * 1.1, sp[1], sp[2] + (Math.random() - 0.5) * 1.1, (Math.random() - 0.5) * 0.8, 1 + big * 2.5, (Math.random() - 0.5) * 0.8,
         K.white, 0.08 + big * 0.08, 0.7, 4, 1.2);
     }
 
@@ -3482,7 +3743,7 @@
       cursorMesh.visible = true;
       const s = 1 + Math.sin(clock * 6) * 0.04;
       cursorMesh.scale.set(s, s, s);
-      cursorMesh.position.set(wx(cx(cur)), (kind[cur] === RIVER ? levelY(land[cur]) - 0.18 : land[cur] ? groundY(cur) : kind[cur] === DOCK ? 0.42 : 0.05) + 0.08, wx(cz(cur)));
+      cursorMesh.position.set(wx(cx(cur)), (kind[cur] === RIVER ? riverTop(cur) : land[cur] ? groundY(cur) : kind[cur] === DOCK ? 0.42 : 0.05) + 0.08, wx(cz(cur)));
       const cop = opFor(cur, tool);
       if (walkPick) cursorMesh.material.color.set(standable(cur) ? 0x8fff8f : land[cur] ? 0xffe08a : 0xff8a8a);
       else cursorMesh.material.color.set(cop === 'none' || cop === 'nodock' || cop === 'noriver' || cop === 'nobeach' ? 0xff8a8a : 0xffffff);
