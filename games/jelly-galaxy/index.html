@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jelly Galaxy</title>
+<link rel="icon" type="image/png" sizes="48x48" href="../../assets/favicon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
+<link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#120a2e">
+<style>
+  :root { --glass: rgba(24, 14, 60, .55); --line: rgba(255, 255, 255, .2); --muted: #b9b2e6; --hot: linear-gradient(135deg, #ff5fa8, #a855f7);
+    --go: linear-gradient(180deg, #4ade80, #16a34a); --gold: #ffd34d; --cyan: #67e8f9; }
+  html, body {
+    margin: 0; min-height: 100%; background: #07041a; display: flex; align-items: center; justify-content: center;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; overflow: hidden; touch-action: manipulation; color: #fff;
+  }
+  body { width: 100%; }
+  * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; box-sizing: border-box; }
+  #wrap {
+    display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px;
+    width: min(100%, calc((100vh - 28px) * 16 / 9 + 16px));
+    width: min(100%, calc((100dvh - 28px) * 16 / 9 + 16px));
+    min-width: min(100%, 300px); touch-action: manipulation;
+  }
+  #back { align-self: flex-start; color: var(--cyan); text-decoration: none; font-size: .8rem; letter-spacing: 1px; }
+  #hint { display: none; }
+  #topbar { display: flex; gap: 8px; flex-wrap: wrap; }
+  .howto-link {
+    font: 800 .8rem system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif !important; letter-spacing: .5px; padding: 9px 12px; cursor: pointer;
+    border: 2px solid #fcd34d !important; border-radius: 999px; color: #fcd34d !important; background: transparent;
+  }
+  #stage {
+    position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: #07041a; touch-action: none;
+    box-shadow: 0 10px 40px rgba(168, 85, 247, .35), 0 0 0 1px rgba(255, 255, 255, .08);
+  }
+  #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #jelly { image-rendering: auto; }
+  #stage.jelly-mode #space { visibility: hidden; }
+  #stage:not(.jelly-mode) #jelly { visibility: hidden; }
+  #flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle, #fff 0%, rgba(255, 240, 200, .6) 40%, rgba(255,255,255,0) 70%); opacity: 0; transition: opacity .35s; }
+  #flash.on { opacity: 1; transition: none; }
+
+  /* ---------- glass UI over the canvases ---------- */
+  #ui { position: absolute; inset: 0; z-index: 5; pointer-events: none; font-size: 14px; }
+  #ui .scr { position: absolute; inset: 0; pointer-events: none; animation: fade-in .25s ease-out; }
+  #ui button, #ui .glass, #ui .card { pointer-events: auto; }
+  @keyframes fade-in { from { opacity: 0; transform: translateY(.4em); } }
+  :where(#ui button) { font-family: inherit; color: #fff; border: none; background: none; cursor: pointer; padding: 0; }
+  #ui button:focus { outline: none; }
+  #ui .sel, #ui button:focus-visible { box-shadow: 0 0 0 .18em #fff, 0 0 1.6em .3em rgba(103, 232, 249, .7) !important; }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 1.1em;
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); box-shadow: 0 .8em 2em rgba(0, 0, 0, .35); }
+  .fast .glass { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(20, 12, 52, .84); }
+  .veil { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse 80% 70% at 50% 45%, rgba(7, 4, 26, 0) 35%, rgba(7, 4, 26, .6) 100%),
+      linear-gradient(180deg, rgba(7, 4, 26, .45) 0%, rgba(7, 4, 26, 0) 30%, rgba(7, 4, 26, 0) 60%, rgba(7, 4, 26, .65) 100%); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .4em; padding: .7em 1.3em; border-radius: .9em; font-size: 1em; font-weight: 900;
+    letter-spacing: .02em; background: rgba(24, 14, 60, .66); border: 1px solid rgba(255, 255, 255, .28); transition: transform .12s; white-space: nowrap; }
+  .btn:active { transform: scale(.95); }
+  .btn.primary { background: var(--go); border-color: rgba(255, 255, 255, .45); box-shadow: 0 .4em 1.2em rgba(40, 200, 90, .35); }
+  .btn.hot { background: var(--hot); border-color: rgba(255, 255, 255, .45); }
+  .btn.small { padding: .45em .8em; font-size: .85em; border-radius: .7em; }
+  .btn.on { background: rgba(103, 232, 249, .35); border-color: var(--cyan); }
+
+  /* title */
+  .title-wrap { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1em; }
+  .logo { text-align: center; line-height: .85; transform: rotate(-3deg); }
+  .logo .l1, .logo .l2 { display: block; font-weight: 900; letter-spacing: .02em; -webkit-text-stroke: .035em #2a0f5a;
+    -webkit-background-clip: text; background-clip: text; color: transparent; filter: drop-shadow(0 .07em 0 #2a0f5a) drop-shadow(0 .25em .5em rgba(0,0,0,.6)); }
+  .logo .l1 { font-size: 4.6em; background-image: linear-gradient(180deg, #fff0fa 0%, #ff9ad5 45%, #ff4fa8 100%); }
+  .logo .l2 { font-size: 5.4em; background-image: linear-gradient(180deg, #e0fbff 0%, #67e8f9 40%, #8b5cf6 100%); }
+  .tagline { color: var(--muted); font-weight: 800; letter-spacing: .14em; font-size: .85em; text-shadow: 0 .1em .4em #000; }
+  .menu-row { display: flex; gap: .7em; padding: .8em; flex-wrap: wrap; justify-content: center; }
+  .menu-row .btn { min-width: 9em; padding: .9em 1.3em; font-size: 1.05em; }
+  .menu-row .btn.big { font-size: 1.3em; }
+  .credit { position: absolute; bottom: .7em; left: 0; right: 0; text-align: center; color: rgba(255,255,255,.5); font-weight: 800; font-size: .7em; letter-spacing: .2em; }
+
+  /* in-game HUD */
+  .hud-top { position: absolute; top: .55em; left: 3.4em; right: .55em; display: flex; gap: .4em; align-items: center; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
+  .hud-top .sp { flex: 1; }
+  .hud-top .lbl { pointer-events: none; font-weight: 900; font-size: 1.1em; text-shadow: 0 .1em .4em #000; }
+  .tools { position: absolute; left: 50%; bottom: .5em; transform: translateX(-50%); display: flex; gap: .3em; padding: .35em; border-radius: 1.2em; }
+  .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; width: 4.4em; height: 4.4em; border-radius: .9em;
+    font-weight: 900; font-size: .9em; letter-spacing: .02em; background: rgba(255,255,255,.06); border: 1px solid transparent !important; }
+  .tool svg { width: 2.2em; height: 2.2em; }
+  .tool span { font-size: .72em; }
+  .tool.on { background: rgba(103, 232, 249, .28); border-color: var(--cyan) !important; }
+  .tool[disabled] { opacity: .3; pointer-events: none; }
+  .kinds { position: absolute; left: 50%; bottom: 6.2em; transform: translateX(-50%); display: flex; gap: .3em; padding: .3em; border-radius: 1em; }
+  .kind { display: flex; align-items: center; gap: .35em; padding: .4em .7em; border-radius: .7em; font-weight: 900; font-size: .78em; background: rgba(255,255,255,.06); }
+  .kind i { width: 1.2em; height: 1.2em; border-radius: 50%; display: inline-block; flex: none; }
+  .kind.on { background: rgba(255, 95, 168, .4); }
+  .side { position: absolute; right: .55em; bottom: .6em; display: flex; flex-direction: column; gap: .3em; }
+  .side .btn { width: 2.6em; height: 2.6em; padding: 0; font-size: 1.1em; border-radius: 50%; }
+
+  /* Pip's learn cards */
+  .toast { position: absolute; left: 50%; top: 3.4em; transform: translateX(-50%); width: min(34em, 86%); display: flex; gap: .8em; align-items: center;
+    padding: .6em .9em; pointer-events: auto; animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+  @keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+  .toast svg.pip { width: 3.6em; height: 3.6em; flex: none; }
+  .toast .tx { flex: 1; }
+  .toast b { display: block; font-size: 1.05em; font-weight: 900; color: var(--gold); margin-bottom: .1em; }
+  .toast p { margin: 0; font-weight: 700; font-size: .88em; line-height: 1.3; }
+  .toast .col { display: flex; flex-direction: column; gap: .3em; }
+
+  /* goal banner (Star School) */
+  .goal { position: absolute; left: 50%; top: .5em; transform: translateX(-50%); max-width: 62%; padding: .45em .9em; display: flex; gap: .6em; align-items: center; }
+  .goal b { color: var(--gold); font-weight: 900; font-size: .8em; letter-spacing: .1em; white-space: nowrap; }
+  .goal span { font-weight: 800; font-size: .9em; line-height: 1.2; }
+  .checks { display: flex; gap: .6em; font-weight: 900; font-size: .8em; }
+  .checks .ok { color: #4ade80; }
+
+  /* big centre cards: win, predict, ready-made, school */
+  .center { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .panel { pointer-events: auto; padding: 1em 1.4em; display: flex; flex-direction: column; gap: .7em; align-items: center; max-width: 86%; max-height: 92%; }
+  .panel h2 { margin: 0; font-size: 1.8em; font-weight: 900; text-align: center; }
+  .panel p { margin: 0; font-weight: 700; text-align: center; line-height: 1.35; max-width: 32em; }
+  .panel .row { display: flex; gap: .6em; flex-wrap: wrap; justify-content: center; }
+  .stars-earned { font-size: 2.2em; color: var(--gold); text-shadow: 0 0 .4em rgba(255, 211, 77, .7); }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: .55em; width: 100%; overflow: auto; padding: .2em; }
+  .grid.four { grid-template-columns: repeat(4, 1fr); }
+  .mcard { display: flex; flex-direction: column; align-items: flex-start; gap: .25em; padding: .6em .7em; border-radius: .9em; text-align: left;
+    background: rgba(255,255,255,.07); border: 1px solid var(--line) !important; min-height: 6.4em; }
+  .mcard .n { font-size: .7em; font-weight: 900; color: var(--muted); letter-spacing: .1em; }
+  .mcard b { font-size: .95em; font-weight: 900; line-height: 1.1; }
+  .mcard small { font-size: .7em; font-weight: 700; color: var(--muted); line-height: 1.25; }
+  .mcard .st { margin-top: auto; color: var(--gold); font-size: 1.1em; }
+  .mcard .st.no { color: rgba(255,255,255,.2); }
+  .fact-list { text-align: left; font-weight: 700; font-size: .85em; line-height: 1.35; max-height: 9em; overflow: auto; margin: 0; padding-left: 1.2em; }
+
+  /* HOW TO PLAY (overlay on the stage) */
+  #howto { position: absolute; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; padding: 3%;
+    background: rgba(7, 4, 26, .6); font-size: clamp(9px, 1.8vw, 16px); }
+  #howto[hidden] { display: none; }
+  .hw-panel { width: 94%; max-height: 100%; overflow: auto; padding: .8em 1.2em; border-radius: 1em; background: rgba(28, 16, 70, .95); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: .6em; box-shadow: 0 .5em 1.6em rgba(0,0,0,.4); }
+  .hw-panel h2 { margin: 0; text-align: center; font-size: 1.7em; font-weight: 900; color: var(--gold); }
+  .hw-steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5em; }
+  .hw { padding: .55em .7em; border-radius: .8em; }
+  .hw b { display: block; font-size: 1.05em; font-weight: 900; margin-bottom: .2em; }
+  .hw p { margin: 0; font-weight: 700; font-size: .88em; line-height: 1.3; }
+  .hw.a { background: linear-gradient(160deg, #f472b6, #a21caf); }
+  .hw.b { background: linear-gradient(160deg, #60a5fa, #4338ca); }
+  .hw.c { background: linear-gradient(160deg, #34d399, #0f766e); }
+  .hw-tips { margin: 0; padding-left: 1.1em; font-weight: 700; font-size: .84em; line-height: 1.45; color: #ddd8ff; }
+  .hw-foot { display: flex; justify-content: center; }
+  .hw-foot button { font: 900 1.1em system-ui, sans-serif; color: #fff; border: 0; border-radius: 999px; padding: .45em 1.6em; cursor: pointer;
+    background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 .2em 0 #166534; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <a id="back" href="../../launcher/index.html">&larr; BACK TO MICKLECADE</a>
+    <div id="stage">
+      <canvas id="space"></canvas>
+      <canvas id="jelly"></canvas>
+      <canvas id="over"></canvas>
+      <div id="flash"></div>
+      <div id="ui"></div>
+      <div id="howto" hidden>
+        <div class="hw-panel" role="dialog" aria-label="How to play">
+          <h2>HOW TO PLAY</h2>
+          <div class="hw-steps">
+            <div class="hw a"><b>1. MAKE A STAR</b><p>Pick STAR and tap the sky. Its gravity pulls on everything.</p></div>
+            <div class="hw b"><b>2. ADD PLANETS</b><p>Pick PLANET, press and drag to push it. The dots show where it will go. Aim for the green dot for a circle!</p></div>
+            <div class="hw c"><b>3. VISIT A PLANET</b><p>Tap a planet to zoom in to its jelly world. Dig craters, squish hills, add jellings.</p></div>
+          </div>
+          <ul class="hw-tips">
+            <li>Fling COMETS and ASTEROIDS at planets. Every crash makes a crater on the jelly world!</li>
+            <li>Just a tap (no drag) puts a planet in a circle orbit while ORBIT HELP is on.</li>
+            <li>Pinch or use + and &minus; to zoom. GRAB moves things, ZAP takes them away.</li>
+            <li>STAR SCHOOL has missions that teach how orbits really work.</li>
+            <li>Controller: stick moves the pointer, hold A and push the stick to aim, LB / RB change tools, Y visits a planet, B goes back, X pauses. Keys: 1-7 tools, Space pause, M music.</li>
+          </ul>
+          <div class="hw-foot"><button id="btn-howto-close" type="button">GOT IT!</button></div>
+        </div>
+      </div>
+    </div>
+    <div id="hint">Make a star, push planets into orbit, fling comets, and tap a planet to squish its jelly world.</div>
+    <div id="topbar">
+      <button id="btn-howto" class="howto-link" type="button">HOW TO PLAY</button>
+      <button id="btn-music" class="howto-link" type="button">MUSIC: ON</button>
+      <button id="btn-read" class="howto-link" type="button">READ ALOUD: OFF</button>
+    </div>
+  </div>
+  <script src="../../shared/fullscreen.js"></script>
+  <script src="../../shared/gamepad.js"></script>
+  <script src="../../shared/hires.js"></script>
+  <script src="../../shared/voice.js"></script>
+  <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0"></script>
+  <script src="audio.js?v=1"></script>
+  <script src="physics.js?v=3"></script>
+  <script src="jelly.js?v=4"></script>
+  <script src="game.js?v=3"></script>
+</body>
+</html>

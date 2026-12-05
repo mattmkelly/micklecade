@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 600" width="800" height="600">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0d0628"/><stop offset="1" stop-color="#231052"/></linearGradient>
+    <radialGradient id="neb" cx=".75" cy=".25" r=".6"><stop offset="0" stop-color="#a046ff" stop-opacity=".45"/><stop offset="1" stop-color="#a046ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="neb2" cx=".15" cy=".8" r=".5"><stop offset="0" stop-color="#28b4ff" stop-opacity=".3"/><stop offset="1" stop-color="#28b4ff" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sunGlow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6c0"/><stop offset=".25" stop-color="#ffd34d" stop-opacity=".9"/><stop offset="1" stop-color="#ffb020" stop-opacity="0"/></radialGradient>
+    <radialGradient id="sun" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#ffd34d"/><stop offset="1" stop-color="#ff9f1a"/></radialGradient>
+    <radialGradient id="jelly" cx=".36" cy=".3" r=".8"><stop offset="0" stop-color="#e6ffe0"/><stop offset=".35" stop-color="#7be37a"/><stop offset=".85" stop-color="#2f8a4a"/><stop offset="1" stop-color="#1d5a33"/></radialGradient>
+    <radialGradient id="halo" cx=".5" cy=".5" r=".5"><stop offset=".7" stop-color="#b8ffb0" stop-opacity=".5"/><stop offset="1" stop-color="#b8ffb0" stop-opacity="0"/></radialGradient>
+    <radialGradient id="crater" cx=".55" cy=".6" r=".6"><stop offset="0" stop-color="#ffb24d"/><stop offset=".35" stop-color="#7a4a2a"/><stop offset="1" stop-color="#2d6b3c"/></radialGradient>
+    <radialGradient id="ocean" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#bfe6ff"/><stop offset=".5" stop-color="#4aa8ff"/><stop offset="1" stop-color="#1b4fa8"/></radialGradient>
+    <radialGradient id="lava" cx=".35" cy=".3" r=".75"><stop offset="0" stop-color="#ffd0a0"/><stop offset=".5" stop-color="#ff6b3d"/><stop offset="1" stop-color="#8a2410"/></radialGradient>
+    <linearGradient id="l1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff0fa"/><stop offset=".45" stop-color="#ff9ad5"/><stop offset="1" stop-color="#ff4fa8"/></linearGradient>
+    <linearGradient id="l2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e0fbff"/><stop offset=".4" stop-color="#67e8f9"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
+    <linearGradient id="tail" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#cfefff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
+  </defs>
+  <rect width="800" height="600" fill="url(#sky)"/>
+  <rect width="800" height="600" fill="url(#neb)"/>
+  <rect width="800" height="600" fill="url(#neb2)"/>
+  <g fill="#fff">
+    <circle cx="60" cy="50" r="2"/><circle cx="140" cy="120" r="1.5"/><circle cx="250" cy="40" r="2.2"/><circle cx="330" cy="150" r="1.4"/>
+    <circle cx="470" cy="60" r="1.8"/><circle cx="560" cy="30" r="1.3"/><circle cx="700" cy="90" r="2.4"/><circle cx="760" cy="200" r="1.5"/>
+    <circle cx="40" cy="260" r="1.6"/><circle cx="110" cy="420" r="2"/><circle cx="60" cy="560" r="1.5"/><circle cx="740" cy="380" r="1.7"/>
+    <circle cx="690" cy="540" r="2.2"/><circle cx="520" cy="560" r="1.4"/><circle cx="430" cy="250" r="1.2"/><circle cx="190" cy="300" r="1.3"/>
+  </g>
+  <!-- orbit paths -->
+  <g fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width="3" stroke-dasharray="2 12" stroke-linecap="round">
+    <ellipse cx="150" cy="150" rx="150" ry="90" transform="rotate(-12 150 150)"/>
+    <ellipse cx="150" cy="150" rx="260" ry="170" transform="rotate(-12 150 150)"/>
+  </g>
+  <!-- the star -->
+  <circle cx="150" cy="150" r="140" fill="url(#sunGlow)"/>
+  <circle cx="150" cy="150" r="52" fill="url(#sun)"/>
+  <circle cx="293" cy="118" r="20" fill="url(#lava)"/>
+  <circle cx="405" cy="88" r="26" fill="url(#ocean)"/>
+  <!-- a comet heading for the jelly planet -->
+  <path d="M760 40 L620 175" stroke="url(#tail)" stroke-width="16" stroke-linecap="round" transform="rotate(180 690 107)" opacity=".8"/>
+  <circle cx="625" cy="172" r="11" fill="#fff"/>
+  <!-- the jelly planet -->
+  <circle cx="520" cy="350" r="190" fill="url(#halo)"/>
+  <circle cx="520" cy="350" r="150" fill="url(#jelly)"/>
+  <ellipse cx="555" cy="330" rx="55" ry="45" fill="url(#crater)" transform="rotate(-15 555 330)"/>
+  <ellipse cx="555" cy="330" rx="55" ry="45" fill="none" stroke="#d6ffd0" stroke-width="7" stroke-opacity=".8" transform="rotate(-15 555 330)"/>
+  <ellipse cx="430" cy="420" rx="22" ry="17" fill="#2a6a3a" opacity=".8"/>
+  <path d="M440 240 Q470 200 505 238" fill="#a8f0a0"/>
+  <ellipse cx="455" cy="270" rx="46" ry="22" fill="#ffffff" opacity=".35" transform="rotate(-30 455 270)"/>
+  <!-- jellings -->
+  <g transform="translate(470 228) rotate(-28)">
+    <path d="M-22 10 Q-22 -20 0 -20 Q22 -20 22 10Z" fill="#ff7ab8"/>
+    <ellipse cx="-8" cy="-4" rx="6" ry="7" fill="#fff"/><ellipse cx="8" cy="-4" rx="6" ry="7" fill="#fff"/>
+    <circle cx="-7" cy="-3" r="3.2" fill="#1a1030"/><circle cx="9" cy="-3" r="3.2" fill="#1a1030"/>
+    <path d="M-5 5 Q0 9 5 5" stroke="#1a1030" stroke-width="2" fill="none" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(640 270) rotate(38)">
+    <path d="M-18 8 Q-18 -16 0 -16 Q18 -16 18 8Z" fill="#ffd34d"/>
+    <ellipse cx="-6" cy="-3" rx="5" ry="6" fill="#fff"/><ellipse cx="6" cy="-3" rx="5" ry="6" fill="#fff"/>
+    <circle cx="-5" cy="-2" r="2.6" fill="#1a1030"/><circle cx="7" cy="-2" r="2.6" fill="#1a1030"/>
+  </g>
+  <g transform="translate(395 330) rotate(-80)">
+    <path d="M-16 7 Q-16 -14 0 -14 Q16 -14 16 7Z" fill="#8fb0ff"/>
+    <ellipse cx="-5" cy="-3" rx="4.5" ry="5.5" fill="#fff"/><ellipse cx="5" cy="-3" rx="4.5" ry="5.5" fill="#fff"/>
+    <circle cx="-4" cy="-2" r="2.3" fill="#1a1030"/><circle cx="6" cy="-2" r="2.3" fill="#1a1030"/>
+  </g>
+  <!-- title -->
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" font-weight="900" text-anchor="middle" stroke="#2a0f5a" stroke-linejoin="round" paint-order="stroke">
+    <text x="250" y="478" font-size="96" fill="url(#l1)" stroke-width="12" transform="rotate(-4 250 478)">JELLY</text>
+    <text x="270" y="572" font-size="110" fill="url(#l2)" stroke-width="12" transform="rotate(-4 270 572)">GALAXY</text>
+  </g>
+</svg>
