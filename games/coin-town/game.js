@@ -345,8 +345,8 @@
     const answers = q.choices.map((c, k) => `<button class="ans nav${c.startsWith('<svg') ? ' pic' : q.small || c.length > 14 ? ' small' : ''}" data-act="ans" data-k="${k}"><span class="k">${k + 1}</span>${c}</button>`).join('');
     show(panel('school', `${t.icon} ${t.name}`, `<div class="dots">${dots}</div>${speakBtn()}`, `<div class="qs">
       <div class="qmain"><div class="qside"><div class="bubble" id="bub"></div>${pennySVG()}</div>
-        <div class="qcard rise"><div class="qtag">PRACTICE ${cur.n + 1} OF ${PRACTICE_N}</div><button class="pill nav" data-act="hint" style="position:absolute;right:.6em;top:.5em;font-size:.9em">💡 HINT</button>
-          <div class="qtext ${tcls}">${q.q}</div>${q.vis ? `<div class="qvis">${q.vis}</div>` : ''}</div></div>
+        <div class="qcard rise"><div class="qtop"><div class="qtag">PRACTICE ${cur.n + 1} OF ${PRACTICE_N}</div><button class="pill nav qhint" data-act="hint">💡 HINT</button></div>
+          <div class="qbody"><div class="qtext ${tcls}">${q.q}</div>${q.vis ? `<div class="qvis">${q.vis}</div>` : ''}</div></div></div>
       <div class="answers" style="--n:${q.choices.length}">${answers}</div></div>`, 'SCHOOL', 'school'), '.ans');
     say(q.q);
   }
