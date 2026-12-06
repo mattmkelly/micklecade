@@ -16,7 +16,9 @@
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
   const save = load(SAVE_KEY) || {};
   save.stars = save.stars || {};
-  if (typeof save.voice !== 'boolean') save.voice = true;
+  // the read-aloud voice is OFF until a kid turns it on (save.speak; an older save.voice was on by default and is ignored)
+  save.speak = save.speak === true;
+  delete save.voice;
   function store() { put(SAVE_KEY, save); }
 
   const ROOM_BY = {}, LESSON_BY = {};
@@ -55,7 +57,7 @@
   const click = () => blip(660, 0.06);
   function fanfare() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.18, 'triangle', 0.07), i * 110)); }
   function say(text) {
-    if (!save.voice || !window.MickleVoice || !MickleVoice.can) return;
+    if (!save.speak || !window.MickleVoice || !MickleVoice.can) return;
     try { MickleVoice.cancel(); MickleVoice.speak(text.replace(/\bCOPY\b/g, 'copy').replace(/\b([A-Z]{2,})\b/g, (w) => w.toLowerCase()), { rate: 0.95 }); } catch (e) { /* */ }
   }
   function hush() { try { if (window.MickleVoice) MickleVoice.cancel(); } catch (e) { /* */ } }
@@ -600,7 +602,7 @@
     const w = wip[id];
     show('lesson', '<div class="lesson" style="--rc:' + r.color + '">' +
       '<div class="head"><h2>' + esc(les.name) + '</h2><span class="sub">' + esc(r.name) + ' · LESSON ' + (les.idx + 1) + '</span>' +
-        '<button class="chip nav' + (save.voice ? ' on' : '') + '" data-act="voice">' + (save.voice ? '🔊 VOICE' : '🔇 VOICE') + '</button>' +
+        '<button class="chip nav' + (save.speak ? ' on' : '') + '" data-act="voice">' + (save.speak ? '🔊 VOICE' : '🔇 VOICE') + '</button>' +
         '<button class="chip nav" data-act="room" data-id="' + r.id + '">LESSONS</button></div>' +
       '<div class="teach glass"><div class="board"><canvas width="800" height="600"></canvas><span class="word">' + esc(les.word) + '</span><button class="replay nav" data-act="replay">↻ SHOW ME AGAIN</button></div>' +
         '<div class="say"></div><div class="dots"></div>' +
@@ -804,7 +806,7 @@
         break;
       case 'prev': setStep(lessonState.i - 1); break;
       case 'replay': lessonState.t = 0; say(lessonState.les.steps[lessonState.i].say); break;
-      case 'voice': save.voice = !save.voice; store(); b.textContent = save.voice ? '🔊 VOICE' : '🔇 VOICE'; b.classList.toggle('on', save.voice); if (save.voice && lessonState) say(lessonState.les.steps[lessonState.i].say); else hush(); break;
+      case 'voice': save.speak = !save.speak; store(); b.textContent = save.speak ? '🔊 VOICE' : '🔇 VOICE'; b.classList.toggle('on', save.speak); if (save.speak && lessonState) say(lessonState.les.steps[lessonState.i].say); else hush(); break;
       // paper tools
       case 'tool': tools.tool = v; refreshTools(toolOpts()); break;
       case 'size': tools.size = +v; refreshTools(toolOpts()); break;
