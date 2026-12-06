@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <!-- dusk sky, in the same family as the DREAMSCAPE, DREAMREEL and DREAMCANVAS covers -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#140b33"/><stop offset="0.5" stop-color="#36205f"/>
+      <stop offset="0.82" stop-color="#874081"/><stop offset="1" stop-color="#d9687a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd7a8" stop-opacity="0.55"/><stop offset="0.6" stop-color="#c25fd0" stop-opacity="0.15"/>
+      <stop offset="1" stop-color="#c25fd0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="plate" cx="0.5" cy="0.35" r="0.6">
+      <stop offset="0" stop-color="#fff6ee"/><stop offset="1" stop-color="#e9c9c6"/>
+    </radialGradient>
+    <radialGradient id="body" cx="0.36" cy="0.3" r="0.75">
+      <stop offset="0" stop-color="#d8f59a"/><stop offset="0.5" stop-color="#8fd14f"/><stop offset="1" stop-color="#4e8f22"/>
+    </radialGradient>
+    <radialGradient id="orange" cx="0.35" cy="0.3" r="0.7">
+      <stop offset="0" stop-color="#ffd2a1"/><stop offset="0.55" stop-color="#ff8c2a"/><stop offset="1" stop-color="#c25500"/>
+    </radialGradient>
+    <radialGradient id="blue" cx="0.35" cy="0.3" r="0.7">
+      <stop offset="0" stop-color="#c8d9ff"/><stop offset="0.55" stop-color="#3a6ff0"/><stop offset="1" stop-color="#1c3a9a"/>
+    </radialGradient>
+    <radialGradient id="pink" cx="0.35" cy="0.3" r="0.7">
+      <stop offset="0" stop-color="#ffd6ec"/><stop offset="0.55" stop-color="#ff8fc7"/><stop offset="1" stop-color="#c2408a"/>
+    </radialGradient>
+    <radialGradient id="eye" cx="0.4" cy="0.35" r="0.7">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#d8d4e8"/>
+    </radialGradient>
+    <radialGradient id="horn" cx="0.35" cy="0.3" r="0.8">
+      <stop offset="0" stop-color="#fffaf0"/><stop offset="1" stop-color="#d6c39a"/>
+    </radialGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#sky)"/>
+  <circle cx="200" cy="170" r="190" fill="url(#glow)"/>
+  <g fill="#fff">
+    <circle cx="40" cy="40" r="1.6"/><circle cx="90" cy="22" r="1.1"/><circle cx="330" cy="30" r="1.5"/><circle cx="370" cy="70" r="1.1"/>
+    <circle cx="300" cy="60" r="0.9"/><circle cx="60" cy="90" r="1"/><circle cx="150" cy="18" r="0.9"/>
+  </g>
+  <!-- the clay board -->
+  <ellipse cx="200" cy="262" rx="170" ry="34" fill="url(#plate)"/>
+  <ellipse cx="200" cy="256" rx="96" ry="13" fill="#2e1640" opacity="0.22"/>
+  <!-- melting blobs on the left: two balls oozing together -->
+  <circle cx="62" cy="226" r="26" fill="url(#orange)"/>
+  <circle cx="96" cy="236" r="17" fill="url(#orange)"/>
+  <path d="M74 214 Q86 222 96 220 L100 252 Q84 252 70 248z" fill="#ff8c2a"/>
+  <!-- a donut and a pink blob on the right -->
+  <ellipse cx="338" cy="236" rx="30" ry="18" fill="url(#blue)"/>
+  <ellipse cx="338" cy="231" rx="11" ry="5" fill="#16205a"/>
+  <circle cx="306" cy="246" r="13" fill="url(#pink)"/>
+  <!-- the monster -->
+  <path d="M168 238 q-4 20 8 22 h18 q6 -4 0 -22z" fill="#6aa83a"/>
+  <path d="M212 238 q-4 20 8 22 h18 q6 -4 0 -22z" fill="#6aa83a"/>
+  <path d="M138 176 q-38 4 -42 34 q8 8 18 -2 q8 -18 30 -16z" fill="url(#body)"/>
+  <path d="M262 176 q38 4 42 34 q-8 8 -18 -2 q-8 -18 -30 -16z" fill="url(#body)"/>
+  <path d="M158 96 l-10 -42 l28 30z" fill="url(#horn)"/>
+  <path d="M242 96 l10 -42 l-28 30z" fill="url(#horn)"/>
+  <ellipse cx="200" cy="168" rx="72" ry="80" fill="url(#body)"/>
+  <ellipse cx="176" cy="142" rx="21" ry="22" fill="url(#eye)"/>
+  <ellipse cx="226" cy="142" rx="21" ry="22" fill="url(#eye)"/>
+  <circle cx="180" cy="146" r="10" fill="#1d1626"/><circle cx="230" cy="146" r="10" fill="#1d1626"/>
+  <circle cx="184" cy="142" r="3.2" fill="#fff"/><circle cx="234" cy="142" r="3.2" fill="#fff"/>
+  <path d="M170 186 q30 30 60 0 q-30 12 -60 0z" fill="#5a1428"/>
+  <path d="M184 189 h9 v8 h-9z M207 189 h9 v8 h-9z" fill="#fff"/>
+  <ellipse cx="174" cy="120" rx="22" ry="10" fill="#fff" opacity="0.28" transform="rotate(-25 174 120)"/>
+</svg>
