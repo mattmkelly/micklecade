@@ -248,6 +248,8 @@
   // on a sheer cliff as on a gentle shore: a band of lapping white foam at the waterline, darker
   // wet ground just above it, and ground under the water fading into the sea's colour. aSea is
   // 1 near the sea and 0 inland, so a river channel cut down to sea level stays plain ground.
+  // the waves' timing at a point (same in the sea and on the sand, so the run-up matches each crest)
+  const WAVE_PH = (v) => 'uTime * 0.22 + sin(' + v + '.x * 0.07) * 0.18 + sin(' + v + '.z * 0.06) * 0.18';
   const shoreU = { uTime: { value: 0 }, uDeep: { value: new THREE.Color(0x2f9fbe) } };
   terrMat.onBeforeCompile = function (sh) {
     Object.assign(sh.uniforms, shoreU);
@@ -258,6 +260,9 @@
         '#include <color_fragment>',
         '  float shY = vShoreW.y;',
         '  float lap = sin(vShoreW.x * 0.33 + uTime * 1.1) * 0.05 + sin(vShoreW.z * 0.27 + uTime * 0.8) * 0.05 - 0.02;',  // the waves' own height here
+        "  float wph = " + WAVE_PH('vShoreW') + ";",
+        '  float wt = fract(wph + 0.03);',
+        '  lap += 0.09 * smoothstep(0.0, 0.14, wt) * (1.0 - smoothstep(0.14, 0.85, wt));',   // run-up as each wave lands
         '  float wob = sin(vShoreW.x * 2.3 + vShoreW.z * 1.7 + uTime * 1.6) * 0.025;',
         '  float sw = shY - lap;',                                                                // height above the water right now
         '  diffuseColor.rgb *= 1.0 - 0.22 * (1.0 - smoothstep(0.0, 0.32, sw)) * step(0.0, sw) * vSea;',      // wet ground
@@ -465,25 +470,27 @@
         '  float shD = texture2D(uShore, shUv).r * ' + SH_MAX.toFixed(1) + ';',      // world units out from the shore
         '  float near = 1.0 - smoothstep(0.5, 5.0, shD);',
         '  diffuseColor.rgb = mix(diffuseColor.rgb, uShallow, (1.0 - smoothstep(0.0, 4.0, shD)) * 0.55);',   // lighter shallows
-        // the sea sloshes: every few seconds the waves surge in toward the beach quickly, then draw
-        // slowly back out (with only a slow drift inward overall), a little out of step along the coast
-        '  float sp = fract(uTime * 0.17 + sin(vWaveW.x * 0.07) * 0.18 + sin(vWaveW.z * 0.06) * 0.18);',
-        '  float surge = smoothstep(0.0, 0.32, sp) * (1.0 - smoothstep(0.32, 1.0, sp));',
-        // crests: bands that ride that surge, getting wider near the beach, with a lighter swell in
-        // front of each one; broken up gently so they don't look drawn on
-        '  float wv = fract(shD * 0.5 + uTime * 0.04 + surge * 0.6);',
-        '  float wide = mix(0.12, 0.3, 1.0 - smoothstep(0.0, 4.0, shD));',
+        // a steady set of waves rolling in, one after another, a little out of step along the coast
+        "  float wph = " + WAVE_PH('vWaveW') + ";",
+        '  float wv = fract(shD * 0.45 + wph);',                          // crests every ~2 units, always moving in
+        '  float brkz = 1.0 - smoothstep(0.25, 1.6, shD);',               // where they topple over
+        '  float wide = mix(0.1, 0.22, 1.0 - smoothstep(0.0, 4.0, shD)) + brkz * 0.12;',
         '  float crest = smoothstep(1.0 - wide, 0.97, wv) * (1.0 - smoothstep(0.97, 1.0, wv));',
         '  float swell = smoothstep(0.45, 1.0 - wide, wv) * (1.0 - smoothstep(0.97, 1.0, wv));',
+        '  float trail = (1.0 - smoothstep(0.0, 0.2, wv)) * brkz;',      // churned foam left behind a broken wave
         '  float brk = 0.5 + 0.5 * sin(vWaveW.x * 0.45 + sin(vWaveW.z * 0.4 + uTime * 0.12) * 2.4 + vWaveW.z * 0.25);',
-        '  float fade = near * smoothstep(0.0, 0.35, shD);',
-        '  crest *= mix(0.35, 1.0, smoothstep(0.2, 0.55, brk)) * fade;',
+        '  float fade = near * smoothstep(0.0, 0.2, shD);',
+        '  crest = max(crest * mix(0.3, 1.0, smoothstep(0.2, 0.55, brk)) * mix(0.75, 1.0, brkz), trail * 0.55 * smoothstep(0.15, 0.7, brk)) * fade;',
         '  diffuseColor.rgb = mix(diffuseColor.rgb, uShallow * 1.12, swell * fade * 0.35);',
         '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.98, 1.0, 1.0), crest * 0.85);',
-        // and the wash: foam running up the sand as the waves surge in, sliding back as they draw out
-        '  float reach = 0.2 + 0.75 * surge;',
-        '  float wash = (1.0 - smoothstep(reach * 0.5, reach, shD)) * smoothstep(0.0, 0.08, shD);',
-        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.0), wash * 0.7);',
+        // each wave that reaches the beach crashes into a sheet of white water that rushes up,
+        // then thins into lacy foam and slides back before the next one lands
+        '  float wt = fract(wph + 0.03);',
+        '  float wup = smoothstep(0.0, 0.14, wt), wback = smoothstep(0.14, 0.85, wt);',
+        '  float reach = 0.15 + 1.1 * wup * (1.0 - wback * 0.85);',
+        '  float lace = smoothstep(0.35, 0.75, 0.5 + 0.5 * sin(vWaveW.x * 1.7 + vWaveW.z * 1.3 + shD * 6.0 + wt * 9.0));',
+        '  float wash = (1.0 - smoothstep(reach * 0.55, reach, shD)) * smoothstep(0.0, 0.05, shD) * mix(1.0, 0.25 + 0.6 * lace, wback);',
+        '  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.97, 1.0, 1.0), wash * 0.75);',
         '  diffuseColor.a = max(diffuseColor.a, max(crest * 0.95, wash * 0.85));',
       ].join('\n'));
   };
