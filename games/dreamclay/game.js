@@ -130,7 +130,14 @@
   function colOf(g) { if (g.follow) { const b = bodyG(); if (b) return b.color; } return g.color; }
   function resolveCol(c, base) { return c === 'main' ? hexRGB(base) : c === 'dark' ? hexRGB(darken(base)) : hexRGB(c || base); }
   function live(g) { return g.kind !== 'ghost' && g.dying == null; }
-  function mirrored(g) { return g.mirror && Math.abs(g.pivot[0]) > 0.05; }
+  // the mirror line runs down the middle of the body and travels and turns with it (the world middle in Sculpt)
+  function mframe() { const b = bodyG(); return b ? { o: b.pivot, q: b.bq || ID } : { o: [0, 0, 0], q: ID }; }
+  const toL = (F, p) => Q.rot(Q.conj(F.q), V.sub(p, F.o));
+  const toW = (F, l) => V.add(F.o, Q.rot(F.q, l));
+  const flipPt = (F, p) => { const l = toL(F, p); return toW(F, [-l[0], l[1], l[2]]); };
+  const flipDir = (F, d) => { const l = Q.rot(Q.conj(F.q), d); return Q.rot(F.q, [-l[0], l[1], l[2]]); };
+  function flipQ(F, q) { const l = Q.mul(Q.conj(F.q), q); return Q.norm(Q.mul(F.q, [l[0], -l[1], -l[2], l[3]])); }
+  function mirrored(g, F) { return g.mirror && Math.abs(toL(F || mframe(), g.pivot)[0]) > 0.05; }
   function slots(g) { return g.shapes.length * (mirrored(g) ? 2 : 1); }
   function usedSlots() { return ST.groups.reduce((n, g) => n + (g.kind === 'ghost' ? 0 : slots(g)), 0); }
 
@@ -146,12 +153,14 @@
   function rotateGroup(g, q, about) {
     const rt = (v) => V.add(about, Q.rot(q, V.sub(v, about)));
     g.pivot = rt(g.pivot); g.n = Q.rot(q, g.n);
+    if (g.kind === 'body') g.bq = Q.norm(Q.mul(q, g.bq || ID));
     g.shapes.forEach((s) => { s.p = rt(s.p); if (s.ec) s.ec = rt(s.ec); s.q = Q.norm(Q.mul(q, s.q)); });
   }
-  function reflectShapeData(s) {
+  function reflectShapeData(s, F) {
+    F = F || mframe();
     const o = Object.assign({}, s);
-    o.p = [-s.p[0], s.p[1], s.p[2]]; o.q = [s.q[0], -s.q[1], -s.q[2], s.q[3]];
-    if (s.ec) o.ec = [-s.ec[0], s.ec[1], s.ec[2]];
+    o.p = flipPt(F, s.p); o.q = flipQ(F, s.q);
+    if (s.ec) o.ec = flipPt(F, s.ec);
     return o;
   }
   function copyShapes(list) { return list.map((s) => Object.assign({}, s, { p: s.p.slice(), s: s.s.slice(), q: s.q.slice(), ec: s.ec ? s.ec.slice() : undefined })); }
@@ -221,7 +230,7 @@
   function buildList(t, o) {
     o = o || {};
     const out = [];
-    const anim = t != null;
+    const anim = t != null, MF = mframe();
     const T = anim && ST.alive && ST.mode === 'monster' ? lookTarget(t) : null;
     const bb = (T && ST.screen === 'studio') ? 0.035 * Math.sin(t * 2.6) : 0;
     const BOB = bb ? { f: 1, sq: [1 - bb * 0.5, 1 + bb, 1 - bb * 0.5], rot: null, off: null, about: [0, FLOOR, 0] } : null;
@@ -231,14 +240,14 @@
       if (!anim && g.kind === 'ghost') continue;
       const A = anim ? groupAnim(g, t) : null;
       if (A && A.f < 0.03) continue;
-      const base = colOf(g), mir = mirrored(g), sel = g.id === ST.sel;
+      const base = colOf(g), mir = mirrored(g, MF), sel = g.id === ST.sel;
       for (let side = 0; side < (mir ? 2 : 1); side++) {
         for (const sh of g.shapes) {
           let r = { p: sh.p, q: sh.q, s: sh.s, k: sh.k, ec: sh.ec };
-          if (T && sh.role === 'pupil' && sh.ec) { const L = lookPupil(sh, side ? [-T[0], T[1], T[2]] : T); r.p = L.p; r.q = L.q; }
+          if (T && sh.role === 'pupil' && sh.ec) { const L = lookPupil(sh, side ? flipPt(MF, T) : T); r.p = L.p; r.q = L.q; }
           if (anim && ST.alive && sh.role === 'spin') r.q = Q.mul(Q.axis([0, 1, 0], t * 9), r.q);
           r = xf(r, A);
-          if (side) r = reflectShapeData(r);
+          if (side) r = reflectShapeData(r, MF);
           if (BOB) r = xf(r, BOB);
           out.push({ t: sh.t, p: r.p, s: r.s, q: r.q, k: r.k, col: resolveCol(sh.c, base), carve: sh.carve, round: sh.round, sel, gid: g.id });
         }
@@ -253,7 +262,7 @@
     return {
       v: 1, mode: ST.mode, look: ST.look, bg: ST.bg,
       groups: ST.groups.filter((g) => g.kind !== 'ghost').map((g) => ({
-        id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n,
+        id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n, bq: g.bq,
         shapes: g.shapes.map((s) => {
           const o = { t: s.t, p: s.p, s: s.s, q: s.q, c: s.c, k: s.k };
           if (s.carve) o.carve = true; if (s.round) o.round = s.round; if (s.role) o.role = s.role; if (s.ec) o.ec = s.ec;
@@ -344,14 +353,15 @@
   }
   function partFromDef(def, hit) {
     let at = hit.p.slice(), n = (hit.n || [0, 0, 1]).slice();
-    const left = def.pair && at[0] < -0.08;
-    if (left) { at[0] = -at[0]; n[0] = -n[0]; }   // build it on the right, then flip, so both sides look the same
+    const F = mframe(), lx = toL(F, at)[0];
+    const left = def.pair && lx < -0.08, at0 = at.slice(), n0 = n.slice();
+    if (left) { at = flipPt(F, at); n = flipDir(F, n); }   // build it on the right, then flip, so both sides look the same
     const R = frameFor(def, n);
     const pc = partColor(def);
-    const g = newGroup({ kind: 'part', part: def.cat + '/' + def.id, cat: def.cat, mirror: !!def.pair && Math.abs(at[0]) > 0.08,
+    const g = newGroup({ kind: 'part', part: def.cat + '/' + def.id, cat: def.cat, mirror: !!def.pair && Math.abs(lx) > 0.08,
       color: pc.color, follow: pc.follow, pivot: at, n });
     g.shapes = partShapes(def, at, R);
-    if (left) { g.shapes = g.shapes.map(reflectShapeData); g.pivot = [-at[0], at[1], at[2]]; g.n = [-n[0], n[1], n[2]]; }
+    if (left) { g.shapes = g.shapes.map((s) => reflectShapeData(s, F)); g.pivot = at0; g.n = n0; }
     return g;
   }
   function makeFromKey(key, hit) {
@@ -384,7 +394,7 @@
     const body = bodyG(), c = body ? body.pivot : [0, 0, 0];
     const same = ST.groups.filter((g) => g.cat === a && live(g)).length;
     const J = [[0, 0], [0, 0.32], [0, -0.26], [0.3, 0.16], [-0.24, 0.22], [0.12, -0.4]], j = J[same % J.length];
-    const dir = V.norm(V.add(V.norm(def.spot || cat.spot || [0, 0, 1]), [j[0], j[1], 0]));
+    const dir = Q.rot(body && body.bq || ID, V.norm(V.add(V.norm(def.spot || cat.spot || [0, 0, 1]), [j[0], j[1], 0])));
     const h = E.march(staticScene(), V.add(c, V.mul(dir, 7)), V.mul(dir, -1));
     return h ? { p: h.p, n: h.n } : { p: V.add(c, dir), n: dir };
   }
@@ -405,7 +415,7 @@
       ST.groups.splice(ST.groups.indexOf(b) + 1, 0, ghost);
     }
     b.part = 'body/' + def.id;
-    b.shapes = partShapes(def, b.pivot, ID);
+    b.shapes = partShapes(def, b.pivot, b.bq || ID);
     b.born = quiet ? null : t;
     // the parts slide onto the new body's skin
     const sc = staticScene({ only: [b.id] });
@@ -828,7 +838,7 @@
     else if (a === 'scoop') { pushUndo(); g.shapes[0].carve = !g.shapes[0].carve; if (g.shapes[0].carve) g.shapes[0].k = Math.min(g.shapes[0].k, 0.08); changed(); renderSide(); }
     else if (a === 'mirror') {
       pushUndo(); g.mirror = !g.mirror;
-      if (g.mirror && Math.abs(g.pivot[0]) < 0.06) { const b0 = E.basis(ST.cam); moveGroup(g, V.mul(b0.r, 0.5)); }
+      if (g.mirror && Math.abs(toL(mframe(), g.pivot)[0]) < 0.06) { const b0 = E.basis(ST.cam); moveGroup(g, V.mul(b0.r, 0.5)); }
       if (!fitsNow()) { g.mirror = false; ST.undo.pop(); }
       changed(); renderSide();
     } else if (a === 'copy') {
