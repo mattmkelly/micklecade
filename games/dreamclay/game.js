@@ -1049,7 +1049,24 @@
       renderSide(); updateTop();
     });
   }
-  function fitCamFor(w, h) { return Object.assign({}, ST.cam, { target: ST.cam.target.slice() }); }
+  // saved pictures: keep the angle you chose, but center and fill the frame with your clay
+  function fitCamFor(w, h, sc) {
+    const cam = Object.assign({}, ST.cam, { target: ST.cam.target.slice() });
+    const L = sc && sc.list ? sc.list.filter((r) => !r.carve) : [];
+    if (!L.length) return cam;
+    const b = E.basis(cam), lo = [1e9, 1e9], hi = [-1e9, -1e9];
+    let c = [0, 0, 0];
+    L.forEach((r) => { c = V.add(c, r.p); });
+    c = V.mul(c, 1 / L.length);
+    L.forEach((r) => {
+      const rr = E.boundOf(r.t, r.s) * 0.85, d = V.sub(r.p, c), x = V.dot(d, b.r), y = V.dot(d, b.u);
+      lo[0] = Math.min(lo[0], x - rr); hi[0] = Math.max(hi[0], x + rr); lo[1] = Math.min(lo[1], y - rr); hi[1] = Math.max(hi[1], y + rr);
+    });
+    cam.target = V.add(c, V.add(V.mul(b.r, (lo[0] + hi[0]) / 2), V.mul(b.u, (lo[1] + hi[1]) / 2)));
+    const hw = (hi[0] - lo[0]) / 2, hh = (hi[1] - lo[1]) / 2, asp = w / h;
+    cam.dist = Math.max(2.2, (cam.focal || 2.2) * Math.max(hh, hw / asp) / 0.9 + Math.min(hw, hh) * 0.45);
+    return cam;
+  }
   // ALIVE takes the monster out of the studio into its own sunny meadow (panels tuck away)
   const MEADOW = { bg1: '#8cc8ff', bg2: '#d9f0c8', plate: '#ffffff' };
   function aliveScene() { return ST.alive && ST.mode === 'monster' && ST.screen === 'studio'; }
@@ -1061,7 +1078,7 @@
   function picture(w, h) {
     const keepSel = ST.sel; ST.sel = -1;
     const sc = staticScene(); ST.sel = keepSel;
-    const c = E.snapshot(sc, fitCamFor(w, h), viewOpts(now(), true), w, h);
+    const c = E.snapshot(sc, fitCamFor(w, h, sc), viewOpts(now(), true), w, h);
     redraw = true;
     return c;
   }
