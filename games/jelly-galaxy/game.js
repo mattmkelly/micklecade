@@ -639,13 +639,14 @@
   function startCine() {
     if (S.follow || S.followPick) { S.follow = null; S.followPick = false; }
     S.edit = null; S.aim = null; S.paused = false;
-    S.cine = { shot: makeShot(null), fade: 0 };
+    S.cine = { shot: makeShot(null), fade: 0, speed0: S.speed };
+    S.speed = 0.5;                       // movies always run in slow motion (speed goes back on stop)
     fadeEl.classList.add('on'); setTimeout(() => fadeEl.classList.remove('on'), 60);
     AU.sfx('zoom'); renderScreen();
   }
   function stopCine() {
     if (!S.cine) return;
-    S.cine = null; fadeEl.classList.remove('on');
+    S.speed = S.cine.speed0; S.cine = null; fadeEl.classList.remove('on');
     S.cam.pitch = Math.max(0.5, Math.min(TOP, S.cam.pitch)); S.pitchGoal = TILT;
     renderScreen();
   }
@@ -891,12 +892,12 @@
     if (s === 'space') { S.demo = false; S.mission = null; if (S.screen === 'title' || S.screen === 'ready' || !S.bodies.length) newSandbox(); }
     if (s === 'school') { S.mission = null; startDemo(); }
     if (s !== 'won') closeJellyView();
-    S.edit = null; if (s !== 'won' && s !== 'mission' && s !== 'space') { S.follow = null; S.followPick = false; if (S.cine) { S.cine = null; fadeEl.classList.remove('on'); } }
+    S.edit = null; if (s !== 'won' && s !== 'mission' && s !== 'space') { S.follow = null; S.followPick = false; if (S.cine) { S.speed = S.cine.speed0; S.cine = null; fadeEl.classList.remove('on'); } }
     S.screen = s;
     renderScreen();
   }
   function newSandbox(preset) {
-    S.edit = null; S.follow = null; S.followPick = false; S.cine = null; fadeEl.classList.remove('on');
+    S.edit = null; S.follow = null; S.followPick = false; if (S.cine) S.speed = S.cine.speed0; S.cine = null; fadeEl.classList.remove('on');
     S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
@@ -930,7 +931,7 @@
   function startMission(i) {
     const def = MISSIONS[i];
     closeJellyView();
-    S.mission = { def, i, won: false, guess: null }; S.edit = null; S.follow = null; S.followPick = false; S.cine = null; fadeEl.classList.remove('on');
+    S.mission = { def, i, won: false, guess: null }; S.edit = null; S.follow = null; S.followPick = false; if (S.cine) S.speed = S.cine.speed0; S.cine = null; fadeEl.classList.remove('on');
     S.demo = false; S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
     S.jellyChecks = {};
     def.setup();
