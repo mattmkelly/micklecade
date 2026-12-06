@@ -8,6 +8,9 @@
   const screen = document.getElementById('screen');
   const SAVE_KEY = 'dreamCanvas.save', CUR_KEY = 'dreamCanvas.current', GAL_KEY = 'dreamCanvas.gallery';
   const GAL_MAX = 8;
+  // a drawing sent over from DreamDraw (games/dreamdraw), waiting to be painted
+  const INK_KEY = 'dreamCanvas.ink';
+  function pendingInk() { const o = load(INK_KEY); return o && o.img ? o : null; }
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -215,9 +218,11 @@
     show('title', '<div class="title-scr">' +
       '<div class="title-art">' + easelSVG() + (thumb ? '<img src="' + thumb + '" alt="">' : '') + '</div>' +
       '<div class="title-col"><div class="logo">DREAM<br>CANVAS</div><div class="tagline">Watercolor, oil, acrylic, spray, markers &amp; crayons</div>' +
+      (pendingInk() ? '<button class="go gold nav" data-act="new">PAINT YOUR DRAWING<small>from DreamDraw</small></button>' : '') +
       (hasPicture || saved ? '<button class="go nav" data-act="continue">KEEP PAINTING<small>back to your picture</small></button>' : '') +
       '<button class="go blue nav" data-act="new">NEW PICTURE<small>pick paper, canvas, board or wall</small></button>' +
-      '<button class="go purple nav" data-act="gallery">MY PICTURES</button>' +
+      '<div class="row2"><button class="go purple nav" data-act="gallery">MY PICTURES</button>' +
+      '<button class="go ghost nav" data-act="lessons">LEARN TO DRAW</button></div>' +
       '</div></div>');
     if (!hasPicture && saved) {
       // show the saved picture on the easel while it loads
@@ -239,7 +244,7 @@
   // --- choose a ground
   function goPick() {
     endPaint();
-    show('pick', '<div class="pick-scr"><div class="pick-head"><h2>WHAT WILL YOU PAINT ON?</h2><button class="chip nav" data-act="title">BACK</button></div>' +
+    show('pick', '<div class="pick-scr"><div class="pick-head"><h2>' + (pendingInk() ? 'PICK A PAPER FOR YOUR DRAWING' : 'WHAT WILL YOU PAINT ON?') + '</h2><button class="chip nav" data-act="title">BACK</button></div>' +
       '<div class="grounds">' + P.GROUNDS.map((g) => '<button class="gcard nav" data-act="ground" data-id="' + g.id + '"><canvas width="240" height="160"></canvas><b>' +
         esc(g.name) + '</b><span>' + esc(g.sub) + '</span></button>').join('') + '</div></div>');
     const cards = [...screen.querySelectorAll('.gcard')];
@@ -256,6 +261,13 @@
     P.newPainting(id);
     hasPicture = true; save.unsaved = false; save.ground = id; store();
     goStudio();
+    const ink = pendingInk();
+    if (ink) {
+      P.inkImage(ink.img, (ok) => {
+        try { localStorage.removeItem(INK_KEY); } catch (e) { /* */ }
+        if (ok) { save.unsaved = true; P.render(); toast('Your drawing is on the paper. Now paint it!', 3500); autosaveSoon(800); }
+      });
+    }
     const g = P.ground();
     if (g.id === 'black' && med().clear) tellOnce('black', 'Watercolor and markers are see-through, so they hide on black paper. Try crayon, spray or acrylic!');
     autosaveSoon(500);
@@ -389,6 +401,7 @@
         return;
       case 'new': click(); askNew(); return;
       case 'gallery': click(); goGallery(); return;
+      case 'lessons': click(); autosave(true); location.replace('../dreamdraw/index.html'); return;
       case 'title': click(); goTitle(); return;
       case 'ground': blip(520, 0.1); setTimeout(() => blip(780, 0.12), 80); startNew(b.dataset.id); return;
       case 'medium':
@@ -691,6 +704,12 @@
   // ---------------------------------------------------------------- start
   fit();
   goTitle();
+  // sent here from DreamDraw with a drawing: go straight to picking a paper (offer to keep an unsaved picture first)
+  if (/[?&]ink=1/.test(location.search) && pendingInk()) {
+    const saved = load(CUR_KEY);
+    if (saved && saved.unsaved) P.restore(saved, (ok) => { hasPicture = !!ok; save.unsaved = true; goTitle(); askNew(); });
+    else goPick();
+  }
   requestAnimationFrame(loop);
 
   window.DreamCanvasDebug = { P, ST, save, act, goStudio, goTitle, goPick, startNew, autosave, gallery };

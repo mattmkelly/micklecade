@@ -1138,6 +1138,27 @@
     load(o.col, (d) => { for (let i = 0; i < N; i++) { S.col[i * 3] = d[i * 4] / 255; S.col[i * 3 + 1] = d[i * 4 + 1] / 255; S.col[i * 3 + 2] = d[i * 4 + 2] / 255; } });
     load(o.imp, (d) => { for (let i = 0; i < N; i++) { S.imp[i] = d[i * 4] / 180; S.top[i] = Math.round(d[i * 4 + 1] / 40); } });
   }
+  // a line drawing from DreamDraw goes onto the fresh picture as dry ink: watercolour and markers glaze over it,
+  // opaque paint covers it (the lines keep their own colours; see-through parts of the image leave the ground alone)
+  function inkImage(url, done) {
+    const im = new Image();
+    im.onload = () => {
+      const c = document.createElement('canvas'); c.width = PW; c.height = PH;
+      const x = c.getContext('2d'); x.drawImage(im, 0, 0, PW, PH);
+      const d = x.getImageData(0, 0, PW, PH).data;
+      for (let i = 0; i < N; i++) {
+        const a = d[i * 4 + 3] / 255; if (a <= 0) continue;
+        const o = i * 3;
+        S.col[o] += (d[i * 4] / 255 - S.col[o]) * a;
+        S.col[o + 1] += (d[i * 4 + 1] / 255 - S.col[o + 1]) * a;
+        S.col[o + 2] += (d[i * 4 + 2] / 255 - S.col[o + 2]) * a;
+      }
+      S.dirty = { x0: 0, y0: 0, x1: PW - 1, y1: PH - 1 }; S.changed = true;
+      if (done) done(true);
+    };
+    im.onerror = () => { if (done) done(false); };
+    im.src = url;
+  }
   // the finished look (lighting and all) as an image
   function snapshotURL(type, q, scale) {
     render(true);
@@ -1154,7 +1175,7 @@
     washRect, washing: () => !!S.wash,
     undo, canUndo, dryAll, wetness, pick,
     setTilt: (v) => { S.tilt = !!v; }, tilt: () => S.tilt,
-    preview, serialize, restore, snapshotURL,
+    preview, serialize, restore, snapshotURL, inkImage,
     changed: () => !!S.changed, clearChanged: () => { S.changed = false; },
     _S: S
   };

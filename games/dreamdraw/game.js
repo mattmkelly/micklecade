@@ -1,0 +1,912 @@
+// DreamDraw: learn to draw, step by step. Four rooms of lessons (lessons.js, window.DrawLessons):
+// SHAPE ZOO (build things out of simple shapes), 3D WORKSHOP (shading, shadow, overlap, size, horizon),
+// THINKING STUDIO (forms, perspective, light, gesture) and MOTION LAB (flipbook animation).
+// The teacher board on the left animates each step; the kid draws it on the paper on the right.
+// Finished drawings go to the sketchbook, or over to DreamCanvas to be painted (localStorage 'dreamCanvas.ink').
+(function () {
+  'use strict';
+  const L = window.DrawLessons;
+  const stage = document.getElementById('stage');
+  const screen = document.getElementById('screen');
+  const SAVE_KEY = 'dreamDraw.save', BOOK_KEY = 'dreamDraw.book', FREE_KEY = 'dreamDraw.free', FLIP_KEY = 'dreamDraw.flip';
+  const INK_KEY = 'dreamCanvas.ink';
+  const BOOK_MAX = 12, FRAMES_MAX = 24;
+
+  function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
+  function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  const save = load(SAVE_KEY) || {};
+  save.stars = save.stars || {};
+  if (typeof save.voice !== 'boolean') save.voice = true;
+  function store() { put(SAVE_KEY, save); }
+
+  const ROOM_BY = {}, LESSON_BY = {};
+  L.rooms.forEach((r) => { ROOM_BY[r.id] = r; r.lessons.forEach((l, i) => { LESSON_BY[l.id] = l; l.room = r; l.idx = i; }); });
+
+  // ---------------------------------------------------------------- sizing
+  function fit() {
+    const tall = window.innerHeight > window.innerWidth * 1.05;
+    document.documentElement.classList.toggle('tall', tall);
+    const r = stage.getBoundingClientRect();
+    stage.style.fontSize = ((tall ? r.width : r.height) / 30) + 'px';
+    if (pad) pad.fit();
+  }
+  window.addEventListener('resize', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
+
+  // ---------------------------------------------------------------- little helpers
+  let toastEl = null, toastT = 0;
+  function toast(msg, ms) {
+    if (!toastEl) { toastEl = document.createElement('div'); toastEl.className = 'toast hide'; stage.appendChild(toastEl); }
+    toastEl.textContent = msg; toastEl.classList.remove('hide');
+    clearTimeout(toastT); toastT = setTimeout(() => toastEl.classList.add('hide'), ms || 3000);
+  }
+  function esc(s) { return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+  let actx = null;
+  function blip(f, d, type, vol) {
+    try {
+      if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+      if (actx.state === 'suspended') actx.resume();
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'triangle'; o.frequency.value = f;
+      g.gain.setValueAtTime(vol || 0.06, actx.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, actx.currentTime + (d || 0.1));
+      o.connect(g); g.connect(actx.destination); o.start(); o.stop(actx.currentTime + (d || 0.1) + 0.02);
+    } catch (e) { /* no audio */ }
+  }
+  const click = () => blip(660, 0.06);
+  function fanfare() { [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.18, 'triangle', 0.07), i * 110)); }
+  function say(text) {
+    if (!save.voice || !window.MickleVoice || !MickleVoice.can) return;
+    try { MickleVoice.cancel(); MickleVoice.speak(text.replace(/\bCOPY\b/g, 'copy').replace(/\b([A-Z]{2,})\b/g, (w) => w.toLowerCase()), { rate: 0.95 }); } catch (e) { /* */ }
+  }
+  function hush() { try { if (window.MickleVoice) MickleVoice.cancel(); } catch (e) { /* */ } }
+  function hexRGB(h) {
+    if (h.length === 4) h = '#' + h[1] + h[1] + h[2] + h[2] + h[3] + h[3];
+    return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  }
+  function mix(hex, to, t) {
+    const a = hexRGB(hex), b = to === 'w' ? [255, 255, 255] : [24, 12, 40];
+    return 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',') + ')';
+  }
+
+  // ================================================================ the drawing-step renderer
+  // Ops (see lessons.js) compile into items: strokes (lines + dots, animated by length) and paints (fills, shading).
+  const INK = '#2a2238', HI = '#e11d48', GUIDE = '#5fa8ee';
+  function crPts(p, closed) {
+    const n = p.length / 2, out = [];
+    if (n < 3 && !closed) return p.slice();
+    const P = (i) => { i = closed ? (i + n) % n : Math.max(0, Math.min(n - 1, i)); return [p[i * 2], p[i * 2 + 1]]; };
+    const segs = closed ? n : n - 1;
+    for (let i = 0; i < segs; i++) {
+      const p0 = P(i - 1), p1 = P(i), p2 = P(i + 1), p3 = P(i + 2);
+      const steps = Math.max(4, Math.ceil(Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) / 6));
+      for (let k = 0; k < steps; k++) {
+        const t = k / steps, t2 = t * t, t3 = t2 * t;
+        for (let c = 0; c < 2; c++) {
+          out.push(0.5 * ((2 * p1[c]) + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3));
+        }
+      }
+    }
+    const e = closed ? P(0) : P(n - 1); out.push(e[0], e[1]);
+    return out;
+  }
+  function ellPts(cx, cy, rx, ry, a0, a1, rot) {
+    const out = [], n = Math.max(8, Math.ceil(Math.abs(a1 - a0) / 4)), cr = Math.cos((rot || 0) * Math.PI / 180), sr = Math.sin((rot || 0) * Math.PI / 180);
+    for (let k = 0; k <= n; k++) {
+      const a = (a0 + (a1 - a0) * k / n) * Math.PI / 180, x = Math.cos(a) * rx, y = Math.sin(a) * ry;
+      out.push(cx + x * cr - y * sr, cy + x * sr + y * cr);
+    }
+    return out;
+  }
+  function geom(op) {
+    const t = op[0], a = op;
+    switch (t) {
+      case 'c': return { polys: [ellPts(a[1], a[2], a[3], a[3], -90, 270)], closed: true };
+      case 'e': return { polys: [ellPts(a[1], a[2], a[3], a[4], -90, 270, a[5])], closed: true };
+      case 'a': return { polys: [ellPts(a[1], a[2], a[3], a[3], a[4], a[5])] };
+      case 'ea': return { polys: [ellPts(a[1], a[2], a[3], a[4], a[5], a[6], a[7])] };
+      case 'l': return { polys: [a.slice(1)] };
+      case 'p': { const p = a.slice(1); return { polys: [p.concat([p[0], p[1]])], closed: true }; }
+      case 's': return { polys: [crPts(a.slice(1), false)] };
+      case 'sp': return { polys: [crPts(a.slice(1), true)], closed: true };
+      case 'r': { const [x, y, w, h] = a.slice(1); return { polys: [[x, y, x + w, y, x + w, y + h, x, y + h, x, y]], closed: true }; }
+      case 'rr': {
+        const [x, y, w, h, r] = a.slice(1);
+        const p = [].concat(ellPts(x + w - r, y + r, r, r, -90, 0), ellPts(x + w - r, y + h - r, r, r, 0, 90), ellPts(x + r, y + h - r, r, r, 90, 180), ellPts(x + r, y + r, r, r, 180, 270));
+        return { polys: [p.concat([p[0], p[1]])], closed: true };
+      }
+      case 'm': return { polys: a[1].map((q) => q.slice()) };
+      case 'd': return { dot: [a[1], a[2], a[3] || 4] };
+    }
+    return { polys: [] };
+  }
+  function polyLen(p) { let s = 0; for (let i = 2; i < p.length; i += 2) s += Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]); return s; }
+  function pathOf(ctx, g) {
+    ctx.beginPath();
+    if (g.dot) { ctx.arc(g.dot[0], g.dot[1], g.dot[2], 0, Math.PI * 2); return; }
+    g.polys.forEach((p) => { ctx.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]); ctx.closePath(); });
+  }
+  function compileOp(op, st, out) {
+    const t = op[0];
+    if (t === 'G') return compileOp(op[1], Object.assign({}, st, { guide: true }), out);
+    if (t === 'K') return compileOp(op[2], Object.assign({}, st, { color: op[1] }), out);
+    if (t === 'F' || t === 'T') {
+      const g = geom(op[2]), col = t === 'F' ? op[1] : 'rgba(30,18,50,' + op[1] + ')';
+      out.push({ k: 'paint', z: op[3] != null ? op[3] : (t === 'F' ? 0 : 1), step: st.step, draw: (c) => { pathOf(c, g); c.fillStyle = col; c.fill(); } });
+      return;
+    }
+    if (t === 'SH') {
+      const sop = op[1];
+      out.push({ k: 'paint', z: -10, step: st.step, draw: (c) => {
+        if (sop[0] === 'e') {
+          c.save(); c.translate(sop[1], sop[2]); c.rotate((sop[5] || 0) * Math.PI / 180); c.scale(sop[3], sop[4]);
+          const gr = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+          gr.addColorStop(0, 'rgba(30,18,50,.5)'); gr.addColorStop(0.55, 'rgba(30,18,50,.32)'); gr.addColorStop(1, 'rgba(30,18,50,0)');
+          c.fillStyle = gr; c.beginPath(); c.arc(0, 0, 1, 0, Math.PI * 2); c.fill(); c.restore();
+        } else { pathOf(c, geom(sop)); c.fillStyle = 'rgba(30,18,50,.24)'; c.fill(); }
+      } });
+      return;
+    }
+    if (t === 'SPH') {
+      const [cx, cy, r, ang, col, mode, z] = op.slice(1);
+      out.push({ k: 'paint', z: z != null ? z : 1, step: st.step, draw: (c) => {
+        const a = ang * Math.PI / 180, hx = cx + Math.cos(a) * r * 0.42, hy = cy + Math.sin(a) * r * 0.42;
+        const gr = c.createRadialGradient(hx, hy, 0, hx, hy, r * 1.45);
+        if (col) {
+          gr.addColorStop(0, mix(col, 'w', 0.85)); gr.addColorStop(0.12, mix(col, 'w', 0.45)); gr.addColorStop(0.45, col);
+          if (mode === 'full') { gr.addColorStop(0.7, mix(col, 'k', 0.55)); gr.addColorStop(0.86, mix(col, 'k', 0.32)); gr.addColorStop(1, mix(col, 'k', 0.4)); }
+          else { gr.addColorStop(0.8, mix(col, 'k', 0.4)); gr.addColorStop(1, mix(col, 'k', 0.55)); }
+        } else if (mode === 'full') {
+          gr.addColorStop(0, 'rgba(30,18,50,0)'); gr.addColorStop(0.16, 'rgba(30,18,50,.03)'); gr.addColorStop(0.5, 'rgba(30,18,50,.2)');
+          gr.addColorStop(0.7, 'rgba(30,18,50,.6)'); gr.addColorStop(0.86, 'rgba(30,18,50,.4)'); gr.addColorStop(1, 'rgba(30,18,50,.45)');
+        } else {
+          gr.addColorStop(0, 'rgba(30,18,50,0)'); gr.addColorStop(0.2, 'rgba(30,18,50,.04)'); gr.addColorStop(0.7, 'rgba(30,18,50,.3)'); gr.addColorStop(1, 'rgba(30,18,50,.48)');
+        }
+        c.save(); c.beginPath(); c.arc(cx, cy, r, 0, Math.PI * 2); c.clip();
+        if (col) { c.fillStyle = '#fff'; c.fill(); }
+        c.fillStyle = gr; c.fillRect(cx - r, cy - r, r * 2, r * 2); c.restore();
+      } });
+      return;
+    }
+    if (t === 'CYL') {
+      const [x0, x1, yt, yb, ry, col, z] = op.slice(1), rx = (x1 - x0) / 2, cx = (x0 + x1) / 2;
+      out.push({ k: 'paint', z: z != null ? z : 1, step: st.step, draw: (c) => {
+        c.save(); c.beginPath(); c.moveTo(x0, yt); c.lineTo(x0, yb); c.ellipse(cx, yb, rx, ry, 0, Math.PI, 0, true); c.lineTo(x1, yt); c.ellipse(cx, yt, rx, ry, 0, 0, Math.PI, true); c.closePath();
+        const gr = c.createLinearGradient(x0, 0, x1, 0);
+        if (col) { gr.addColorStop(0, mix(col, 'k', 0.1)); gr.addColorStop(0.3, mix(col, 'w', 0.5)); gr.addColorStop(0.55, col); gr.addColorStop(0.85, mix(col, 'k', 0.45)); gr.addColorStop(1, mix(col, 'k', 0.3)); c.fillStyle = '#fff'; c.fill(); }
+        else { gr.addColorStop(0, 'rgba(30,18,50,.12)'); gr.addColorStop(0.3, 'rgba(30,18,50,0)'); gr.addColorStop(0.6, 'rgba(30,18,50,.12)'); gr.addColorStop(0.88, 'rgba(30,18,50,.48)'); gr.addColorStop(1, 'rgba(30,18,50,.32)'); }
+        c.fillStyle = gr; c.fill(); c.restore();
+      } });
+      return;
+    }
+    const g = geom(op);
+    if (g.dot) out.push({ k: 'dot', g, len: 16, step: st.step, guide: st.guide, color: st.color });
+    else out.push({ k: 'stroke', g, len: g.polys.reduce((s, p) => s + polyLen(p), 0), step: st.step, guide: st.guide, color: st.color, closed: g.closed });
+  }
+  // compile a list of steps (or frames) once
+  function compileSteps(steps) {
+    return steps.map((s, i) => { const out = []; (s.d || s).forEach((op) => compileOp(op, { step: i }, out)); return out; });
+  }
+  function lessonItems(les) {
+    if (!les._c) {
+      if (les.flip) les._c = compileSteps(les.frames);
+      else {
+        les._c = compileSteps(les.steps);
+        les._erase = les.steps.map((s, i) => (s.erase ? i : -1)).filter((i) => i >= 0);
+      }
+    }
+    return les._c;
+  }
+  // is a guide from step s still showing at step i?
+  function guideShows(les, s, i) { return !(les._erase || []).some((e) => e > s && e <= i); }
+
+  function strokePartial(c, p, budget) {
+    c.moveTo(p[0], p[1]);
+    let tip = [p[0], p[1]];
+    for (let i = 2; i < p.length; i += 2) {
+      const d = Math.hypot(p[i] - p[i - 2], p[i + 1] - p[i - 1]);
+      if (budget >= d) { c.lineTo(p[i], p[i + 1]); budget -= d; tip = [p[i], p[i + 1]]; continue; }
+      const f = budget / d; tip = [p[i - 2] + (p[i] - p[i - 2]) * f, p[i - 1] + (p[i + 1] - p[i - 1]) * f];
+      c.lineTo(tip[0], tip[1]); return { left: 0, tip };
+    }
+    return { left: budget, tip };
+  }
+  function drawStrokeItem(c, it, color, lw, budget) {
+    if (it.k === 'dot') {
+      const d = it.g.dot, s = budget == null ? 1 : Math.min(1, budget / it.len);
+      if (s <= 0) return { left: budget, tip: null };
+      c.beginPath(); c.arc(d[0], d[1], d[2] * (s < 1 ? 0.4 + 0.6 * s : 1), 0, Math.PI * 2); c.fillStyle = color; c.fill();
+      return { left: budget == null ? null : Math.max(0, budget - it.len), tip: [d[0], d[1]] };
+    }
+    c.beginPath(); c.strokeStyle = color; c.lineWidth = lw;
+    let left = budget, tip = null;
+    for (const p of it.g.polys) {
+      if (left == null) { c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); continue; }
+      if (left <= 0) break;
+      const r = strokePartial(c, p, left); left = r.left; tip = r.tip;
+    }
+    c.stroke();
+    return { left, tip };
+  }
+  // the speed the board "pen" draws at, in board units per second
+  function penSpeed(items) { const tot = items.reduce((s, it) => s + (it.k === 'paint' ? 0 : it.len), 0); return { tot, v: Math.max(240, tot / 3.2) }; }
+
+  // Draws a lesson at step i on a 400x300 context. o: { t (seconds into this step's animation), faint (trace), final }
+  function drawLesson(c, les, i, o) {
+    o = o || {};
+    const C = lessonItems(les);
+    const t = o.t == null ? 1e9 : o.t;
+    const cur = C[i] || [];
+    const sp = penSpeed(cur), strokeDur = o.strokeDur != null ? o.strokeDur : sp.tot / sp.v;
+    const fade = Math.max(0, Math.min(1, (t - strokeDur) / 0.5));
+    // erasing: guides fade away during an erase step
+    const eraseNow = les.steps[i] && les.steps[i].erase;
+    const eraseA = eraseNow ? Math.max(0, 1 - t / 0.9) : 0;
+    const paints = [];
+    for (let s = 0; s <= i; s++) C[s].forEach((it) => { if (it.k === 'paint') paints.push(it); });
+    paints.sort((a, b) => a.z - b.z);
+    paints.forEach((it) => { c.globalAlpha = (it.step === i ? fade : 1) * (o.alpha || 1); it.draw(c); });
+    c.globalAlpha = o.alpha || 1;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (let s = 0; s <= i; s++) {
+      for (const it of C[s]) {
+        if (it.k === 'paint') continue;
+        if (it.guide && !guideShows(les, s, i)) {
+          if (eraseNow && guideShows(les, s, i - 1) && eraseA > 0) { c.globalAlpha = eraseA * (o.alpha || 1); drawStrokeItem(c, it, GUIDE, 1.8); c.globalAlpha = o.alpha || 1; }
+          continue;
+        }
+        const col = it.guide ? GUIDE : (it.color || (s === i && !o.final && !o.faint ? HI : INK));
+        drawStrokeItem(c, it, col, it.guide ? 1.8 : 3);
+      }
+    }
+    c.globalAlpha = 1;
+    return null;
+  }
+  // the animated version: previous steps done, this step drawn by a pen
+  function drawLessonAnim(c, les, i, t) {
+    const C = lessonItems(les), cur = C[i] || [];
+    // draw everything except this step's strokes, then this step's strokes partially
+    const sp = penSpeed(cur);
+    let budget = t * sp.v;
+    const strokes = cur.filter((it) => it.k !== 'paint');
+    // all earlier stuff (and this step's paints, which fade in after the strokes)
+    const saved = C[i]; C[i] = cur.filter((it) => it.k === 'paint');
+    drawLesson(c, les, i, { t, strokeDur: sp.tot / sp.v });
+    C[i] = saved;
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    let tip = null;
+    for (const it of strokes) {
+      if (budget <= 0) break;
+      const col = it.guide ? GUIDE : (it.color || HI);
+      const r = drawStrokeItem(c, it, col, it.guide ? 1.8 : 3, budget);
+      budget = r.left; if (r.tip) tip = r.tip;
+    }
+    if (tip && budget <= 0) drawPencil(c, tip[0], tip[1]);
+    return budget > 0;
+  }
+  function drawPencil(c, x, y) {
+    c.save(); c.translate(x, y); c.rotate(-0.6);
+    c.fillStyle = '#facc15'; c.strokeStyle = '#78350f'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(0, 0); c.lineTo(7, -4); c.lineTo(40, -4); c.lineTo(40, 4); c.lineTo(7, 4); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#fde7c7'; c.beginPath(); c.moveTo(0, 0); c.lineTo(7, -4); c.lineTo(7, 4); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#2a2238'; c.beginPath(); c.moveTo(0, 0); c.lineTo(2.6, -1.5); c.lineTo(2.6, 1.5); c.closePath(); c.fill();
+    c.fillStyle = '#f9a8d4'; c.fillRect(40, -4, 6, 8); c.strokeRect(40, -4, 6, 8);
+    c.restore();
+  }
+  // flipbook lessons: frame k strong, the frames before it as faint ghosts (shows the spacing)
+  function drawFlipFrame(c, les, k, o) {
+    o = o || {};
+    const C = lessonItems(les);
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    if (o.ghosts) for (let g = 0; g < k; g++) drawItems(c, C[g], { alpha: 0.16, color: '#7c3aed' });
+    if (o.t != null) {
+      const sp = penSpeed(C[k]); let budget = o.t * sp.v, tip = null;
+      C[k].filter((it) => it.k === 'paint').forEach((it) => { c.globalAlpha = Math.min(1, Math.max(0, (o.t - sp.tot / sp.v) / 0.4)); it.draw(c); });
+      c.globalAlpha = 1;
+      for (const it of C[k]) { if (it.k === 'paint' || budget <= 0) continue; const r = drawStrokeItem(c, it, it.color || HI, 3, budget); budget = r.left; if (r.tip) tip = r.tip; }
+      if (tip && budget <= 0) drawPencil(c, tip[0], tip[1]);
+      return budget > 0;
+    }
+    drawItems(c, C[k], { alpha: o.alpha || 1, color: o.color });
+    return true;
+  }
+  function drawItems(c, items, o) {
+    const ps = items.filter((it) => it.k === 'paint').sort((a, b) => a.z - b.z);
+    c.globalAlpha = o.alpha; ps.forEach((it) => it.draw(c));
+    items.forEach((it) => { if (it.k !== 'paint') drawStrokeItem(c, it, o.color || it.color || INK, 3); });
+    c.globalAlpha = 1;
+  }
+  function drawGrid(c, w, h, col) {
+    c.save(); c.strokeStyle = col || 'rgba(95,168,238,.45)'; c.lineWidth = 1; c.setLineDash([4, 4]);
+    c.beginPath();
+    for (let k = 1; k < 4; k++) { c.moveTo(w * k / 4, 0); c.lineTo(w * k / 4, h); }
+    for (let k = 1; k < 3; k++) { c.moveTo(0, h * k / 3); c.lineTo(w, h * k / 3); }
+    c.stroke(); c.restore();
+  }
+  // a finished lesson picture on any canvas (cards, title)
+  function thumb(cv, les) {
+    const c = cv.getContext('2d'), s = cv.width / 400;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fffdf7'; c.fillRect(0, 0, cv.width, cv.height);
+    c.setTransform(s, 0, 0, s, 0, 0);
+    if (les.flip) {
+      const n = les.frames.length;
+      for (let k = 0; k < n - 1; k++) drawFlipFrame(c, les, k, { alpha: 0.22, color: '#7c3aed' });
+      drawFlipFrame(c, les, n - 1, {});
+    } else drawLesson(c, les, les.steps.length - 1, { final: true });
+    c.setTransform(1, 0, 0, 1, 0, 0);
+  }
+  function makeCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+
+  // ================================================================ the drawing paper
+  const PW = 960, PH = 720, BS = PW / 400;     // paper pixels, and paper pixels per board unit
+  const COLORS = ['#2a2238', '#7c8494', '#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#f472b6', '#92400e'];
+  const SIZES = { pencil: [3, 6, 11], marker: [9, 17, 30], eraser: [16, 32, 64] };
+  const tools = { tool: 'pencil', color: 0, size: 1, grid: !!save.grid };
+
+  function renderStrokes(c, strokes, tint) {
+    c.lineCap = 'round'; c.lineJoin = 'round';
+    for (const s of strokes) {
+      if (s.t === 'clear') { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); continue; }
+      c.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
+      const col = s.t === 'eraser' ? '#000' : (tint || s.c), p = s.p;
+      if (p.length <= 2) { c.beginPath(); c.arc(p[0], p[1], s.w / 2, 0, Math.PI * 2); c.fillStyle = col; c.fill(); continue; }
+      c.beginPath(); c.strokeStyle = col; c.lineWidth = s.w; c.moveTo(p[0], p[1]);
+      for (let i = 2; i < p.length - 2; i += 2) c.quadraticCurveTo(p[i], p[i + 1], (p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2);
+      c.lineTo(p[p.length - 2], p[p.length - 1]); c.stroke();
+    }
+    c.globalCompositeOperation = 'source-over';
+  }
+
+  // One paper: an ink canvas over an "under" canvas (trace guide, grid, onion skin).
+  // opts.frames = flipbook mode. opts.onChange() after every stroke.
+  let pad = null;
+  function makePad(box, opts) {
+    const paper = document.createElement('div'); paper.className = 'paper';
+    const under = makeCanvas(PW, PH), ink = makeCanvas(PW, PH); ink.className = 'ink';
+    paper.appendChild(under); paper.appendChild(ink); box.appendChild(paper);
+    const uc = under.getContext('2d'), ic = ink.getContext('2d');
+    const P = {
+      paper, ink, frames: opts.frames || [opts.strokes || []], cur: 0, trace: false, onion: true, playing: false, fps: opts.fps || 8,
+      used: { trace: false, color: false, play: false }, guide: null, onChange: opts.onChange || (() => {}),
+      strokes() { return this.frames[this.cur]; },
+      fit() {
+        const r = box.getBoundingClientRect();
+        let w = r.width, h = w * 3 / 4;
+        if (h > r.height) { h = r.height; w = h * 4 / 3; }
+        paper.style.width = Math.floor(w) + 'px'; paper.style.height = Math.floor(h) + 'px';
+      },
+      redraw() { ic.clearRect(0, 0, PW, PH); renderStrokes(ic, this.strokes()); this.drawUnder(); },
+      drawUnder() {
+        uc.clearRect(0, 0, PW, PH);
+        if (this.playing) return;
+        if (tools.grid) drawGrid(uc, PW, PH, 'rgba(95,168,238,.5)');
+        if (this.onion && this.frames.length > 1 && this.cur > 0) {
+          const o = onionCanvas(); const oc = o.getContext('2d');
+          oc.clearRect(0, 0, PW, PH); renderStrokes(oc, this.frames[this.cur - 1], '#e11d48');
+          uc.globalAlpha = 0.28; uc.drawImage(o, 0, 0); uc.globalAlpha = 1;
+        }
+        if (this.trace && this.guide) { uc.save(); uc.setTransform(BS, 0, 0, BS, 0, 0); this.guide(uc); uc.restore(); }
+      },
+      undo() {
+        const s = this.strokes(); if (!s.length) return false;
+        s.pop(); this.redraw(); this.onChange(); return true;
+      },
+      clear() { const s = this.strokes(); if (!s.length || s[s.length - 1].t === 'clear') return; s.push({ t: 'clear' }); this.redraw(); this.onChange(); },
+      empty() { const s = this.strokes(); let n = 0; for (const k of s) { if (k.t === 'clear') n = 0; else if (k.t !== 'eraser') n++; } return n === 0; },
+      // the drawing alone (no guide), on white or see-through
+      image(w, h, white, frame) {
+        const c = makeCanvas(w, h), x = c.getContext('2d');
+        if (white) { x.fillStyle = '#fffdf7'; x.fillRect(0, 0, w, h); }
+        const t = makeCanvas(PW, PH), tx = t.getContext('2d'); renderStrokes(tx, this.frames[frame == null ? this.cur : frame]);
+        x.imageSmoothingQuality = 'high'; x.drawImage(t, 0, 0, w, h);
+        return c;
+      },
+      setFrame(k) { this.cur = Math.max(0, Math.min(this.frames.length - 1, k)); this.redraw(); }
+    };
+    let onion = null;
+    function onionCanvas() { if (!onion) onion = makeCanvas(PW, PH); return onion; }
+
+    // drawing
+    let live = null, pid = null;
+    function toPaper(e) { const r = ink.getBoundingClientRect(); return [(e.clientX - r.left) * PW / r.width, (e.clientY - r.top) * PH / r.height]; }
+    function seg(s) {
+      const p = s.p, n = p.length;
+      ic.lineCap = 'round'; ic.lineJoin = 'round';
+      ic.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
+      ic.strokeStyle = s.t === 'eraser' ? '#000' : s.c; ic.lineWidth = s.w;
+      ic.beginPath();
+      if (n === 4) { ic.moveTo(p[0], p[1]); ic.lineTo((p[0] + p[2]) / 2, (p[1] + p[3]) / 2); }
+      else { ic.moveTo((p[n - 6] + p[n - 4]) / 2, (p[n - 5] + p[n - 3]) / 2); ic.quadraticCurveTo(p[n - 4], p[n - 3], (p[n - 4] + p[n - 2]) / 2, (p[n - 3] + p[n - 1]) / 2); }
+      ic.stroke(); ic.globalCompositeOperation = 'source-over';
+    }
+    ink.addEventListener('pointerdown', (e) => {
+      if (live || P.playing) { if (P.playing && opts.onTapWhilePlaying) opts.onTapWhilePlaying(); return; }
+      e.preventDefault();
+      pid = e.pointerId; try { ink.setPointerCapture(pid); } catch (er) { /* */ }
+      const [x, y] = toPaper(e);
+      const t = tools.tool, w = SIZES[t][tools.size] * (e.pointerType === 'pen' && e.pressure > 0 ? 0.5 + e.pressure : 1);
+      live = { t, c: t === 'eraser' ? null : COLORS[tools.color], w: Math.round(w * 10) / 10, p: [Math.round(x), Math.round(y)] };
+      if (t !== 'eraser' && tools.color > 1) P.used.color = true;
+      P.strokes().push(live);
+      ic.globalCompositeOperation = t === 'eraser' ? 'destination-out' : 'source-over';
+      ic.beginPath(); ic.arc(x, y, live.w / 2, 0, Math.PI * 2); ic.fillStyle = live.c || '#000'; ic.fill(); ic.globalCompositeOperation = 'source-over';
+    });
+    ink.addEventListener('pointermove', (e) => {
+      if (!live || e.pointerId !== pid) return;
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ev of (evs.length ? evs : [e])) {
+        const [x, y] = toPaper(ev), p = live.p;
+        if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) < 2) continue;
+        p.push(Math.round(x), Math.round(y)); seg(live);
+      }
+    });
+    function up(e) {
+      if (!live || e.pointerId !== pid) return;
+      const p = live.p;
+      if (p.length > 2) { ic.lineCap = 'round'; ic.globalCompositeOperation = live.t === 'eraser' ? 'destination-out' : 'source-over'; ic.strokeStyle = live.c || '#000'; ic.lineWidth = live.w; ic.beginPath(); const n = p.length; ic.moveTo((p[n - 4] + p[n - 2]) / 2, (p[n - 3] + p[n - 1]) / 2); ic.lineTo(p[n - 2], p[n - 1]); ic.stroke(); ic.globalCompositeOperation = 'source-over'; }
+      live = null; pid = null;
+      P.onChange();
+    }
+    ink.addEventListener('pointerup', up); ink.addEventListener('pointercancel', up);
+    requestAnimationFrame(() => { P.fit(); P.redraw(); });
+    return P;
+  }
+
+  function toolsHTML(o) {
+    o = o || {};
+    const szDot = (k) => [0.45, 0.75, 1.15][k];
+    return '<div class="tools">' +
+      [['pencil', '✏️', 'PENCIL'], ['marker', '🖍️', 'MARKER'], ['eraser', '🧽', 'ERASER']].map((t) =>
+        '<button class="tbtn nav' + (tools.tool === t[0] ? ' on' : '') + '" data-act="tool" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
+      '<span class="tsep"></span>' +
+      [0, 1, 2].map((k) => '<button class="szb nav' + (tools.size === k ? ' on' : '') + '" data-act="size" data-v="' + k + '"><b style="width:' + szDot(k) + 'em;height:' + szDot(k) + 'em"></b></button>').join('') +
+      '<span class="tsep"></span>' +
+      COLORS.map((c, k) => '<button class="sw nav' + (tools.color === k ? ' on' : '') + '" data-act="color" data-v="' + k + '" style="background:' + c + '"></button>').join('') +
+      '<span class="tsep"></span>' +
+      '<button class="tbtn nav" data-act="undo"><i>↶</i>UNDO</button>' +
+      '<button class="tbtn nav" data-act="clear"><i>🗑️</i>CLEAR</button>' +
+      (o.trace ? '<button class="tbtn nav' + (pad && pad.trace ? ' on' : '') + '" data-act="trace"><i>👻</i>TRACE</button>' : '') +
+      '<button class="tbtn nav' + (tools.grid ? ' on' : '') + '" data-act="grid"><i>#</i>GRID</button>' +
+      (o.flip ? '<button class="tbtn nav' + (pad && pad.onion ? ' on' : '') + '" data-act="onion"><i>🧅</i>ONION</button>' : '') +
+      '</div>';
+  }
+  function stripHTML() {
+    return '<div class="strip"></div>';
+  }
+  function renderStrip() {
+    const el = screen.querySelector('.strip'); if (!el || !pad) return;
+    const want = lessonState && lessonState.les.flip ? lessonState.les.steps[lessonState.i].frame : -1;
+    el.innerHTML = '<button class="tbtn nav" data-act="fnew"><i>➕</i>NEW</button>' +
+      '<button class="tbtn nav" data-act="fcopy"><i>⧉</i>COPY</button>' +
+      '<button class="tbtn nav" data-act="fdel"><i>✖</i>DELETE</button>' +
+      '<button class="tbtn nav' + (pad.playing ? ' on' : '') + '" data-act="play"><i>' + (pad.playing ? '⏹' : '▶') + '</i>' + (pad.playing ? 'STOP' : 'PLAY') + '</button>' +
+      '<button class="tbtn nav" data-act="speed"><i>' + ({ 4: '🐢', 8: '🚶', 12: '🐇' }[pad.fps] || '🚶') + '</i>' + ({ 4: 'SLOW', 8: 'MEDIUM', 12: 'FAST' }[pad.fps] || 'MEDIUM') + '</button><span class="tsep"></span>' +
+      pad.frames.map((f, k) => '<button class="frame nav' + (k === pad.cur ? ' on' : '') + (k === want && k !== pad.cur ? ' want' : '') + '" data-act="frame" data-v="' + k + '"><canvas width="96" height="72"></canvas><span>' + (k + 1) + '</span></button>').join('');
+    el.querySelectorAll('.frame canvas').forEach((cv, k) => { const x = cv.getContext('2d'); x.drawImage(pad.image(96, 72, false, k), 0, 0); });
+    const on = el.querySelector('.frame.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function updateThumb() {
+    const el = screen.querySelector('.strip .frame.on canvas'); if (!el || !pad) return;
+    const x = el.getContext('2d'); x.clearRect(0, 0, 96, 72); x.drawImage(pad.image(96, 72, false), 0, 0);
+  }
+  function refreshTools(o) { const el = screen.querySelector('.tools'); if (el) el.outerHTML = toolsHTML(o); }
+
+  // flipbook playback
+  let playT = 0, playK = 0, playCache = null;
+  function startPlay() {
+    if (!pad || pad.frames.length < 2) { toast('Make at least 2 frames, then PLAY!'); return; }
+    pad.playing = true; pad.used.play = true; playT = 0; playK = 0;
+    playCache = pad.frames.map((f, k) => pad.image(PW, PH, false, k));
+    pad.drawUnder(); renderStrip();
+  }
+  function stopPlay() { if (!pad || !pad.playing) return; pad.playing = false; playCache = null; pad.redraw(); renderStrip(); }
+  function playTick(dt) {
+    if (!pad || !pad.playing || !playCache) return;
+    playT += dt;
+    const k = Math.floor(playT * pad.fps) % playCache.length;
+    if (k === playK && playT > dt) return;
+    playK = k;
+    const c = pad.ink.getContext('2d'); c.clearRect(0, 0, PW, PH); c.drawImage(playCache[k], 0, 0);
+  }
+
+  // ================================================================ screens
+  const cur = { name: '' };
+  let sheet = null, raf = 0, boardAnim = null, titleAnim = null;
+  function show(name, html) {
+    cur.name = name; hush();
+    stopPlay(); pad = null; boardAnim = null; titleAnim = null;
+    screen.innerHTML = html; closeSheet(); focusEl = null;
+  }
+  function starsOf(id) { return save.stars[id] || 0; }
+  function starCount(bits) { return (bits & 1) + ((bits >> 1) & 1) + ((bits >> 2) & 1); }
+  function roomStars(r) { return r.lessons.reduce((s, l) => s + starCount(starsOf(l.id)), 0); }
+
+  // --- title
+  function goTitle() {
+    show('title', '<div class="title-scr">' +
+      '<div class="title-art"><canvas width="600" height="600"></canvas></div>' +
+      '<div class="title-col"><div class="logo">DREAM<br>DRAW</div><div class="tagline">Learn to draw, step by step</div>' +
+      '<button class="go nav" data-act="rooms">DRAWING LESSONS<small>4 rooms, from little artists to big ones</small></button>' +
+      '<div class="row2"><button class="go blue nav" data-act="free">FREE DRAW</button><button class="go pink nav" data-act="flipfree">FLIPBOOK</button></div>' +
+      '<div class="row2"><button class="go purple nav" data-act="book">MY SKETCHBOOK</button><button class="go gold nav" data-act="canvas">DREAMCANVAS</button></div>' +
+      '</div></div>');
+    // the easel on the title draws Shape Zoo pictures step by step, forever
+    const cv = screen.querySelector('.title-art canvas');
+    const pool = ROOM_BY.zoo.lessons;
+    titleAnim = { cv, les: pool[(Math.random() * pool.length) | 0], i: 0, t: 0, hold: 0, pool };
+    navFirst();
+  }
+  function titleTick(dt) {
+    const a = titleAnim; if (!a) return;
+    const c = a.cv.getContext('2d'), W = 600;
+    a.t += dt;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, W, W);
+    // easel
+    c.strokeStyle = '#c08a52'; c.lineWidth = 22; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(300, 30); c.lineTo(120, 590); c.moveTo(300, 30); c.lineTo(480, 590); c.moveTo(300, 30); c.lineTo(300, 560); c.stroke();
+    c.fillStyle = '#fffdf7'; c.shadowColor = 'rgba(0,0,0,.4)'; c.shadowBlur = 24; c.shadowOffsetY = 8;
+    c.fillRect(60, 60, 480, 360); c.shadowColor = 'transparent';
+    c.fillStyle = '#c08a52'; c.fillRect(40, 418, 520, 26);
+    c.save(); c.translate(60, 60); c.scale(1.2, 1.2);
+    const done = drawLessonAnim(c, a.les, a.i, a.t);
+    c.restore();
+    if (done) {
+      a.hold += dt;
+      if (a.hold > (a.i === a.les.steps.length - 1 ? 2.6 : 0.5)) {
+        a.hold = 0; a.t = 0; a.i++;
+        if (a.i >= a.les.steps.length) { let n; do { n = a.pool[(Math.random() * a.pool.length) | 0]; } while (n === a.les && a.pool.length > 1); a.les = n; a.i = 0; }
+      }
+    }
+  }
+
+  // --- rooms
+  const ROOM_PIC = { zoo: 'cat', workshop: 'caterpillar', studio: 'bean', motion: 'squash' };
+  function goRooms() {
+    show('rooms', '<div class="rooms-scr"><div class="head"><h2>PICK A ROOM</h2><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="rooms">' + L.rooms.map((r) => '<button class="room nav" data-act="room" data-id="' + r.id + '" style="--rc:' + r.color + '"><canvas width="320" height="240"></canvas>' +
+        '<div class="age">' + r.age + '</div><b>' + esc(r.name) + '</b><span>' + esc(r.blurb) + '</span><div class="stars">★ ' + roomStars(r) + ' / ' + (r.lessons.length * 3) + '</div></button>').join('') + '</div>' +
+      '<div class="grownups"><b>FOR GROWN-UPS:</b> Shape Zoo builds pictures from a small alphabet of shapes, like the classic kids’ drawing books by Ed Emberley. ' +
+      '3D Workshop is a draw-along in the spirit of Mark Kistler, with words like shading, shadow, overlap and size. Thinking Studio breaks things into forms, perspective and light, ' +
+      'as in How to Think When You Draw by the Etherington brothers. Motion Lab teaches flipbook animation. Their books are wonderful next steps.</div></div>');
+    screen.querySelectorAll('.room canvas').forEach((cv, k) => thumb(cv, LESSON_BY[ROOM_PIC[L.rooms[k].id]]));
+    navFirst();
+  }
+
+  // --- lessons in a room
+  let lastRoom = 'zoo';
+  function goRoom(id) {
+    const r = ROOM_BY[id] || ROOM_BY.zoo; lastRoom = r.id;
+    const next = r.lessons.find((l) => !(starsOf(l.id) & 1));
+    show('list', '<div class="list-scr" style="--rc:' + r.color + '"><div class="head"><h2>' + esc(r.name) + '</h2><span class="sub">' + r.age + ' · ★ ' + roomStars(r) + '</span><button class="chip nav" data-act="rooms">BACK</button></div>' +
+      '<div class="lessons">' + r.lessons.map((l, k) => {
+        const b = starsOf(l.id);
+        return '<button class="lcard nav' + (l === next ? ' next' : '') + '" data-act="lesson" data-id="' + l.id + '"><canvas width="240" height="180"></canvas><span class="num">' + (k + 1) + '</span>' +
+          '<span class="st">' + [1, 2, 4].map((m) => (b & m ? '★' : '<i>★</i>')).join('') + '</span><b>' + esc(l.name) + '</b><span class="w">' + esc(l.word) + '</span></button>';
+      }).join('') + '</div></div>');
+    const cards = [...screen.querySelectorAll('.lcard canvas')];
+    let k = 0;
+    (function nextThumb() { if (cur.name !== 'list' || k >= cards.length) return; thumb(cards[k], r.lessons[k]); k++; requestAnimationFrame(nextThumb); })();
+    navFirst();
+    if (next) { const el = screen.querySelector('.lcard.next'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }
+  }
+
+  // --- a lesson
+  let lessonState = null;
+  const wip = {};      // drawings in progress this visit, by lesson id
+  function goLesson(id, fresh) {
+    const les = LESSON_BY[id]; if (!les) return;
+    lessonItems(les);
+    const r = les.room;
+    if (fresh || !wip[id]) wip[id] = { frames: [[]], i: 0, used: { trace: false, color: false, play: false } };
+    const w = wip[id];
+    show('lesson', '<div class="lesson" style="--rc:' + r.color + '">' +
+      '<div class="head"><h2>' + esc(les.name) + '</h2><span class="sub">' + esc(r.name) + ' · LESSON ' + (les.idx + 1) + '</span>' +
+        '<button class="chip nav' + (save.voice ? ' on' : '') + '" data-act="voice">' + (save.voice ? '🔊 VOICE' : '🔇 VOICE') + '</button>' +
+        '<button class="chip nav" data-act="room" data-id="' + r.id + '">LESSONS</button></div>' +
+      '<div class="teach glass"><div class="board"><canvas width="800" height="600"></canvas><span class="word">' + esc(les.word) + '</span><button class="replay nav" data-act="replay">↻ SHOW ME AGAIN</button></div>' +
+        '<div class="say"></div><div class="dots"></div>' +
+        '<div class="stepnav"><button class="go ghost nav" data-act="prev">◀</button><button class="go next nav" data-act="next">NEXT ▶</button></div></div>' +
+      '<div class="work"><div class="paperbox"></div>' + (les.flip ? stripHTML() : '') + toolsHTML({ trace: true, flip: les.flip }) + '</div></div>');
+    pad = makePad(screen.querySelector('.paperbox'), { frames: w.frames, fps: les.fps || 8, onChange: () => { if (les.flip) updateThumb(); }, onTapWhilePlaying: stopPlay });
+    pad.used = w.used;
+    lessonState = { les, i: w.i, t: 0, w };
+    boardAnim = { cv: screen.querySelector('.board canvas') };
+    setStep(w.i, true);
+    if (les.flip) renderStrip();
+  }
+  function setStep(i, quiet) {
+    const s = lessonState, les = s.les;
+    s.i = Math.max(0, Math.min(les.steps.length - 1, i)); s.w.i = s.i; s.t = 0;
+    const st = les.steps[s.i], last = s.i === les.steps.length - 1;
+    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say);
+    screen.querySelector('.dots').innerHTML = les.steps.map((x, k) => '<i class="' + (k === s.i ? 'on' : k < s.i ? 'done' : '') + '"></i>').join('');
+    const nb = screen.querySelector('[data-act="next"]');
+    nb.textContent = last ? 'I DID IT! ★' : 'NEXT ▶'; nb.classList.toggle('gold', last);
+    screen.querySelector('[data-act="prev"]').classList.toggle('dim', s.i === 0);
+    // the trace guide shows the lesson up to this step (flipbooks: the frame you are on)
+    pad.guide = (c) => {
+      c.globalAlpha = 1;
+      if (les.flip) { const k = Math.min(pad.cur, les.frames.length - 1); drawFlipFrame(c, les, k, { alpha: 0.25, color: '#7c8494' }); }
+      else drawLesson(c, les, s.i, { faint: true, alpha: 0.25 });
+    };
+    if (les.flip && !st.play) {
+      const k = st.frame;
+      while (pad.frames.length <= k && pad.frames.length < FRAMES_MAX) pad.frames.push([]);
+      stopPlay(); pad.setFrame(k); renderStrip();
+    } else pad.drawUnder();
+    if (st.play && les.flip) s.playT = 0;
+    say(st.say);
+  }
+  function boardTick(dt) {
+    if (!boardAnim || !lessonState) return;
+    const s = lessonState, les = s.les, c = boardAnim.cv.getContext('2d');
+    s.t += dt;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fffdf7'; c.fillRect(0, 0, 800, 600);
+    c.setTransform(2, 0, 0, 2, 0, 0);
+    if (tools.grid) drawGrid(c, 400, 300);
+    const st = les.steps[s.i];
+    if (les.flip) {
+      if (st.play) {
+        const k = Math.floor(s.t * (les.fps || 8)) % les.frames.length;
+        drawFlipFrame(c, les, k, {});
+        c.fillStyle = 'rgba(46,26,71,.75)'; c.font = '900 16px system-ui, sans-serif'; c.fillText('▶ PLAYING  ' + (k + 1) + '/' + les.frames.length, 10, 290);
+      } else {
+        drawFlipFrame(c, les, st.frame, { ghosts: true, t: s.t });
+        c.fillStyle = 'rgba(124,58,237,.85)'; c.font = '900 16px system-ui, sans-serif'; c.fillText('FRAME ' + (st.frame + 1), 10, 290);
+      }
+    } else drawLessonAnim(c, les, s.i, s.t);
+  }
+  function finishLesson() {
+    const s = lessonState, les = s.les;
+    if (les.flip ? pad.frames.every((f) => !f.some((k) => k.t !== 'clear')) : pad.empty()) { toast('Draw it on the paper first!'); return; }
+    stopPlay();
+    const got = 1 | (pad.used.trace ? 0 : 2) | ((les.flip ? pad.used.play : pad.used.color) ? 4 : 0);
+    const before = starsOf(les.id);
+    save.stars[les.id] = before | got; store();
+    fanfare();
+    const img = pad.image(480, 360, true, les.flip ? 0 : null).toDataURL('image/png');
+    const next = les.room.lessons[les.idx + 1];
+    openSheet('<h2>YOU DID IT!</h2><img src="' + img + '" alt="">' +
+      '<div class="bigstars">' +
+        '<div class="got"><b>★</b>FINISHED</div>' +
+        '<div class="' + (got & 2 ? 'got' : '') + '"><b>★</b>' + (got & 2 ? 'NO TRACING' : 'TRY IT WITHOUT TRACE') + '</div>' +
+        '<div class="' + (got & 4 ? 'got' : '') + '"><b>★</b>' + (les.flip ? (got & 4 ? 'PLAYED IT' : 'PRESS PLAY') : (got & 4 ? 'ADDED COLOR' : 'ADD SOME COLOR')) + '</div></div>' +
+      '<div class="btns">' +
+        (les.flip ? '' : '<button class="go purple nav" data-act="tobook">SAVE TO SKETCHBOOK</button><button class="go gold nav" data-act="paintit">PAINT IT 🎨</button>') +
+        (next ? '<button class="go nav" data-act="lesson" data-id="' + next.id + '" data-fresh="1">NEXT LESSON ▶</button>' : '<button class="go nav" data-act="room" data-id="' + les.room.id + '">ALL LESSONS</button>') +
+        '<button class="go ghost nav" data-act="closesheet">KEEP DRAWING</button></div>');
+    say(les.flip ? 'You made an animation! Great job.' : 'You did it! Great drawing.');
+  }
+
+  // --- free draw + free flipbook
+  function goFree() {
+    const saved = load(FREE_KEY);
+    show('free', '<div class="lesson free">' +
+      '<div class="head"><h2>FREE DRAW</h2><button class="chip nav" data-act="newfree">NEW PAGE</button><button class="chip nav" data-act="tobook">★ SAVE</button>' +
+        '<button class="chip nav" data-act="paintit">🎨 PAINT IT</button><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="work"><div class="paperbox"></div>' + toolsHTML({}) + '</div></div>');
+    pad = makePad(screen.querySelector('.paperbox'), { strokes: Array.isArray(saved) ? saved : [], onChange: () => freeSaveSoon() });
+    lessonState = null;
+  }
+  let freeT = 0;
+  function freeSaveSoon() {
+    clearTimeout(freeT);
+    freeT = setTimeout(() => {
+      if (!pad) return;
+      if (cur.name === 'free') { if (!put(FREE_KEY, pad.frames[0])) localStorage.removeItem(FREE_KEY); }
+      if (cur.name === 'flipfree') { if (!put(FLIP_KEY, { frames: pad.frames, fps: pad.fps })) localStorage.removeItem(FLIP_KEY); }
+    }, 800);
+  }
+  function goFlipFree() {
+    const saved = load(FLIP_KEY);
+    show('flipfree', '<div class="lesson free">' +
+      '<div class="head"><h2>FLIPBOOK</h2><button class="chip nav" data-act="newflip">NEW FLIPBOOK</button><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="work"><div class="paperbox"></div>' + stripHTML() + toolsHTML({ flip: true }) + '</div></div>');
+    pad = makePad(screen.querySelector('.paperbox'), {
+      frames: saved && Array.isArray(saved.frames) && saved.frames.length ? saved.frames : [[]], fps: saved && saved.fps || 8,
+      onChange: () => { updateThumb(); freeSaveSoon(); }, onTapWhilePlaying: stopPlay
+    });
+    lessonState = null;
+    renderStrip();
+    if (!saved) toast('Draw frame 1, then tap COPY or NEW for the next frame. PLAY makes it move!', 5000);
+  }
+
+  // --- sketchbook
+  function book() { const b = load(BOOK_KEY); return Array.isArray(b) ? b : []; }
+  function addToBook(name) {
+    if (!pad || pad.empty()) { toast('Draw something first!'); return false; }
+    const b = book();
+    b.unshift({ at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false).toDataURL('image/png') });
+    while (b.length > BOOK_MAX) b.pop();
+    let ok = put(BOOK_KEY, b);
+    while (!ok && b.length > 1) { b.pop(); ok = put(BOOK_KEY, b); }
+    toast(ok ? 'SAVED IN YOUR SKETCHBOOK!' : 'The sketchbook is full. Delete one first.');
+    if (ok) blip(880, 0.12);
+    return ok;
+  }
+  function goBook() {
+    const b = book();
+    show('book', '<div class="gal-scr"><div class="head"><h2>MY SKETCHBOOK</h2><span class="sub">' + b.length + ' / ' + BOOK_MAX + '</span><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="gal">' + (b.length ? b.map((e, k) => '<button class="nav" data-act="view" data-v="' + k + '"><img src="' + e.img + '" alt=""></button>').join('') :
+        '<div class="empty">Nothing here yet!<br>Finish a lesson or FREE DRAW, then tap SAVE.</div>') + '</div></div>');
+    navFirst();
+  }
+  function viewPic(k) {
+    const e = book()[k]; if (!e) return;
+    openSheet('<h2>' + esc(e.name) + '</h2><img src="' + e.img + '" alt="">' +
+      '<div class="btns"><button class="go gold nav" data-act="paintbook" data-v="' + k + '">PAINT IT 🎨</button>' +
+      '<button class="go red nav" data-act="delbook" data-v="' + k + '">DELETE</button><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
+  }
+
+  // --- over to DreamCanvas: the lines go in as ink you can paint over
+  function sendToCanvas(src) {
+    const c = makeCanvas(960, 640), x = c.getContext('2d');
+    // the 4:3 drawing sits in the middle of DreamCanvas's 3:2 picture
+    const h = 640, w = h * 4 / 3;
+    x.drawImage(src, (960 - w) / 2, 0, w, h);
+    if (!put(INK_KEY, { at: Date.now(), img: c.toDataURL('image/png') })) { toast('Could not send it. Try a simpler drawing.'); return; }
+    hush();
+    location.replace('../dreamcanvas/index.html?ink=1');
+  }
+  function paintIt() {
+    if (!pad || pad.empty()) { toast('Draw something first!'); return; }
+    const t = makeCanvas(PW, PH); renderStrokes(t.getContext('2d'), pad.strokes());
+    sendToCanvas(t);
+  }
+  function paintBook(k) {
+    const e = book()[k]; if (!e) return;
+    const im = new Image(); im.onload = () => sendToCanvas(im); im.src = e.img;
+  }
+
+  // --- sheets
+  function openSheet(inner) {
+    closeSheet();
+    sheet = document.createElement('div'); sheet.className = 'sheet';
+    sheet.innerHTML = '<div class="panel">' + inner + '</div>';
+    sheet.addEventListener('click', (e) => { if (e.target === sheet) closeSheet(); });
+    screen.appendChild(sheet);
+    navFirst();
+  }
+  function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
+  function confirmSheet(msg, yes) {
+    openSheet('<h2>' + esc(msg) + '</h2><div class="btns"><button class="go red nav" data-act="yes">YES</button><button class="go ghost nav" data-act="closesheet">NO</button></div>');
+    sheet.querySelector('[data-act="yes"]').addEventListener('click', (e) => { e.stopPropagation(); closeSheet(); yes(); });
+  }
+
+  // ---------------------------------------------------------------- buttons
+  screen.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-act]'); if (!b || !screen.contains(b)) return;
+    act(b.dataset.act, b);
+  });
+  function flipRefresh() { if (pad) { pad.redraw(); renderStrip(); } }
+  function act(a, b) {
+    const v = b && b.dataset ? b.dataset.v : undefined, id = b && b.dataset ? b.dataset.id : undefined;
+    if (a !== 'yes') click();
+    switch (a) {
+      case 'title': goTitle(); break;
+      case 'rooms': goRooms(); break;
+      case 'room': goRoom(id); break;
+      case 'lesson': goLesson(id, b && b.dataset.fresh === '1'); break;
+      case 'free': goFree(); break;
+      case 'flipfree': goFlipFree(); break;
+      case 'book': goBook(); break;
+      case 'canvas': hush(); location.replace('../dreamcanvas/index.html'); break;
+      case 'view': viewPic(+v); break;
+      case 'closesheet': closeSheet(); break;
+      case 'tobook': if (addToBook(lessonState ? lessonState.les.name : 'FREE DRAWING') && sheet) { const t = sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } } break;
+      case 'paintit': paintIt(); break;
+      case 'paintbook': paintBook(+v); break;
+      case 'delbook': confirmSheet('DELETE THIS DRAWING?', () => { const bk = book(); bk.splice(+v, 1); put(BOOK_KEY, bk); goBook(); }); break;
+      case 'newfree': if (pad && !pad.empty()) confirmSheet('START A NEW PAGE?', () => { pad.frames[0] = []; pad.redraw(); localStorage.removeItem(FREE_KEY); }); break;
+      case 'newflip': confirmSheet('START A NEW FLIPBOOK?', () => { stopPlay(); pad.frames.length = 0; pad.frames.push([]); pad.cur = 0; localStorage.removeItem(FLIP_KEY); flipRefresh(); }); break;
+      // lesson
+      case 'next':
+        if (lessonState.i >= lessonState.les.steps.length - 1) finishLesson(); else setStep(lessonState.i + 1);
+        break;
+      case 'prev': setStep(lessonState.i - 1); break;
+      case 'replay': lessonState.t = 0; say(lessonState.les.steps[lessonState.i].say); break;
+      case 'voice': save.voice = !save.voice; store(); b.textContent = save.voice ? '🔊 VOICE' : '🔇 VOICE'; b.classList.toggle('on', save.voice); if (save.voice && lessonState) say(lessonState.les.steps[lessonState.i].say); else hush(); break;
+      // paper tools
+      case 'tool': tools.tool = v; refreshTools(toolOpts()); break;
+      case 'size': tools.size = +v; refreshTools(toolOpts()); break;
+      case 'color': tools.color = +v; if (tools.tool === 'eraser') tools.tool = 'pencil'; refreshTools(toolOpts()); break;
+      case 'undo': if (pad && !pad.undo()) toast('Nothing to undo'); if (pad && lessonState && lessonState.les.flip) updateThumb(); break;
+      case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (cur.name === 'flipfree' || (lessonState && lessonState.les.flip)) updateThumb(); }); break;
+      case 'trace': if (pad) { pad.trace = !pad.trace; if (pad.trace) pad.used.trace = true; pad.drawUnder(); refreshTools(toolOpts()); if (pad.trace) toast('TRACE is on: draw over the light lines. Try it without for a bonus star!'); } break;
+      case 'grid': tools.grid = !tools.grid; save.grid = tools.grid; store(); if (pad) pad.drawUnder(); refreshTools(toolOpts()); break;
+      case 'onion': if (pad) { pad.onion = !pad.onion; pad.drawUnder(); refreshTools(toolOpts()); } break;
+      // flipbook
+      case 'frame': stopPlay(); pad.setFrame(+v); renderStrip(); break;
+      case 'fnew': stopPlay(); if (pad.frames.length >= FRAMES_MAX) { toast('That is the most frames (' + FRAMES_MAX + ').'); break; } pad.frames.splice(pad.cur + 1, 0, []); pad.cur++; flipRefresh(); afterFlipEdit(); break;
+      case 'fcopy': {
+        stopPlay();
+        // an empty frame gets a copy of the frame before it; otherwise a copy goes in after this one
+        const src = pad.cur > 0 && !pad.strokes().length ? pad.frames[pad.cur - 1] : pad.strokes();
+        const copy = JSON.parse(JSON.stringify(src));
+        if (!pad.strokes().length && pad.cur > 0) pad.frames[pad.cur] = copy;
+        else { if (pad.frames.length >= FRAMES_MAX) { toast('That is the most frames (' + FRAMES_MAX + ').'); break; } pad.frames.splice(pad.cur + 1, 0, copy); pad.cur++; }
+        flipRefresh(); afterFlipEdit(); toast('Copied! Now erase and change what moves.');
+        break;
+      }
+      case 'fdel':
+        stopPlay();
+        if (pad.frames.length <= 1) { pad.frames[0] = []; flipRefresh(); afterFlipEdit(); break; }
+        confirmSheet('DELETE FRAME ' + (pad.cur + 1) + '?', () => { pad.frames.splice(pad.cur, 1); pad.cur = Math.min(pad.cur, pad.frames.length - 1); flipRefresh(); afterFlipEdit(); });
+        break;
+      case 'play': if (pad.playing) stopPlay(); else startPlay(); break;
+      case 'speed': pad.fps = pad.fps === 4 ? 8 : pad.fps === 8 ? 12 : 4; renderStrip(); afterFlipEdit(); break;
+    }
+  }
+  function afterFlipEdit() { if (cur.name === 'flipfree') freeSaveSoon(); }
+  function toolOpts() { return { trace: !!lessonState && cur.name === 'lesson', flip: cur.name === 'flipfree' || !!(lessonState && lessonState.les.flip && cur.name === 'lesson') }; }
+
+  // ---------------------------------------------------------------- keyboard + controller
+  let focusEl = null;
+  function navEls() { const root = sheet || screen; return [...root.querySelectorAll('.nav')].filter((el) => el.offsetParent !== null); }
+  function setFocus(el) { if (focusEl) focusEl.classList.remove('foc'); focusEl = el; if (el) { el.classList.add('foc'); if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
+  function navFirst() { if (document.body.classList.contains('navmode')) setFocus(navEls()[0] || null); }
+  function navMove(d) {
+    document.body.classList.add('navmode');
+    const els = navEls(); if (!els.length) return;
+    const k = els.indexOf(focusEl);
+    setFocus(els[k < 0 ? 0 : (k + d + els.length) % els.length]);
+  }
+  function pressFocus() { if (focusEl && document.contains(focusEl)) focusEl.click(); }
+  function back() {
+    if (sheet) { closeSheet(); return; }
+    if (pad && pad.playing) { stopPlay(); return; }
+    switch (cur.name) {
+      case 'rooms': case 'free': case 'flipfree': case 'book': goTitle(); break;
+      case 'list': goRooms(); break;
+      case 'lesson': goRoom(lessonState.les.room.id); break;
+      case 'title': if (window.MickleMenu && MickleMenu.backToArcade) MickleMenu.backToArcade(); break;
+    }
+  }
+  document.addEventListener('pointerdown', () => { document.body.classList.remove('navmode'); if (focusEl) { focusEl.classList.remove('foc'); focusEl = null; } }, true);
+  document.addEventListener('keydown', (e) => {
+    if (window.MickleMenu && MickleMenu.isOpen && MickleMenu.isOpen()) return;
+    const k = e.key;
+    if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); act('undo'); return; }
+    if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); back(); return; }
+    if (cur.name === 'lesson' && !sheet) {
+      if (k === 'PageDown' || k === '.') { act('next'); return; }
+      if (k === 'PageUp' || k === ',') { act('prev'); return; }
+      if (k === 'u' || k === 'U') { act('undo'); return; }
+    }
+    if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'Tab') { e.preventDefault(); navMove(e.shiftKey ? -1 : 1); return; }
+    if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); navMove(-1); return; }
+    if (k === 'Enter' || k === ' ') { if (focusEl) { e.preventDefault(); pressFocus(); } }
+  });
+  function padTick() {
+    if (!window.Pad360) return;
+    Pad360.poll();
+    if (window.MickleMenu && MickleMenu.isOpen && MickleMenu.isOpen()) return;
+    const B = Pad360.BTN;
+    const dx = Pad360.dxPressed(), dy = Pad360.dyPressed();
+    if (dx || dy) navMove(dx || dy);
+    if (Pad360.pressed(B.A)) { if (focusEl) pressFocus(); else navMove(1); }
+    if (Pad360.pressed(B.B)) back();
+    if (cur.name === 'lesson' && !sheet) {
+      if (B.RB != null && Pad360.pressed(B.RB)) act('next');
+      if (B.LB != null && Pad360.pressed(B.LB)) act('prev');
+      if (B.X != null && Pad360.pressed(B.X)) act('undo');
+    }
+  }
+
+  // ---------------------------------------------------------------- loop
+  let last = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.1, (now - last) / 1000); last = now;
+    padTick();
+    if (cur.name === 'title') titleTick(dt);
+    if (cur.name === 'lesson') boardTick(dt);
+    playTick(dt);
+    raf = requestAnimationFrame(loop);
+  }
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); if (cur.name === 'free' || cur.name === 'flipfree') { clearTimeout(freeT); freeSaveSoon(); } } });
+
+  fit();
+  goTitle();
+  raf = requestAnimationFrame(loop);
+
+  window.DreamDrawDebug = { L, save, act, goLesson, goRoom, goRooms, goTitle, goFree, goFlipFree, goBook, setStep, pad: () => pad, state: () => lessonState, thumb };
+})();
