@@ -764,7 +764,7 @@
     else if (t === 'poke') { JW.poke(d); AU.sfx('boing'); }
     else if (t === 'jelling') { JW.addThing('jelling', d); AU.sfx('boing'); jellyCheck('jelling'); }
     else if (t === 'rockj') { JW.addThing('rock', d); AU.sfx('place'); }
-    else if (t === 'meteor') { JW.dropMeteor(d); AU.sfx('fling'); }
+    else if (t === 'meteor') { JW.dropMeteor(d); AU.sfx('fling'); if (S.paused) { S.paused = false; renderScreen(); } }
   }
   JW.onImpact = (d) => {
     AU.sfx('boom', { size: 0.5 }); jellyCheck('dig');
@@ -926,7 +926,7 @@
   function makeCrater(b) {
     if (S.screen === 'jelly') {
       const d = JW.pick(W / 2 + (Math.random() - 0.5) * 60, H / 2 + (Math.random() - 0.5) * 40) || JW.pick(W / 2, H / 2);
-      if (d) { JW.dropMeteor(d); AU.sfx('fling'); }
+      if (d) { JW.dropMeteor(d); AU.sfx('fling'); if (S.paused) { S.paused = false; renderScreen(); } }
       return;
     }
     const a = Math.random() * Math.PI * 2, d = b.r * 6 + 16, sp = 130;
@@ -988,7 +988,8 @@
       h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span>' + (S.mission ? '' : '<button class="btn small" data-act="echange">🎨 CHANGE</button>') + '<button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
       h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + t.label + '</span></button>').join('') + '</div>';
       if (S.edit) h += editHTML();
-      h += '<div class="side"><button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
+      h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
+        '<button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
       if (!JW.ok) h += '<div class="center"><div class="panel glass"><h2>NO JELLY HERE</h2><p>This browser can\'t draw the jelly world (it needs WebGL).</p><button class="btn primary" data-act="backspace">BACK TO SPACE</button></div></div>';
       h += '</div>';
     } else if (s === 'school') {
@@ -1109,6 +1110,7 @@
     } else if (S.screen === 'jelly') {
       const i = parseInt(k, 10); if (i >= 1 && i <= JTOOLS.length) { act('jtool', JTOOLS[i - 1].id); return; }
       if (k === 'Escape') { act('backspace'); return; }
+      if (k === ' ') { act('pause'); e.preventDefault(); return; }
       if (k === '+' || k === '=') { act('jzin'); return; }
       if (k === '-' || k === '_') { act('jzout'); return; }
     } else if (k === 'Escape' && S.screen !== 'title') { act(S.screen === 'facts' ? 'school' : 'home'); }
