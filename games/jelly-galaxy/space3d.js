@@ -197,7 +197,7 @@
       const x = base[i], y = base[i + 1], z = base[i + 2];
       let h = JW.heightAt(w, x, y, z);
       const water = L.wl > -1 && h < L.wl;
-      const r = 1 + (water ? L.wl : h) * 1.15;
+      const r = L.gas ? 1 : 1 + (water ? L.wl : h) * 1.15;   // gas giants stay round: the map only bends their bands
       pos[i] = x * r; pos[i + 1] = y * r; pos[i + 2] = z * r;
       if (water) tc.copy(cw);
       else if (L.bands) {

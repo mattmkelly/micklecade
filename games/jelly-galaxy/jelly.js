@@ -19,7 +19,7 @@
     ocean: { c0: '#e9d8a0', c1: '#4cc265', c2: '#ffffff', amp: 0.08, wl: 0.012, w: '#2f86ff', rim: '#9fd8ff' },
     lava:  { c0: '#3a1714', c1: '#6e2f28', c2: '#b0653e', amp: 0.07, wl: -0.004, w: '#ff5a18', glow: 1, rim: '#ffb070' },
     ice:   { c0: '#8fd0ee', c1: '#d8f4ff', c2: '#ffffff', amp: 0.05, wl: -0.01, w: '#6cc4ee', rim: '#e8fbff' },
-    giant: { c0: '#f2b66c', c1: '#c9713a', c2: '#fff1d6', amp: 0.012, wl: -9, bands: 1, rim: '#ffd9a0' },
+    giant: { c0: '#f2b66c', c1: '#c9713a', c2: '#fff1d6', amp: 0.012, wl: -9, bands: 1, rim: '#ffd9a0', gas: 1 },
     moon:  { c0: '#77738a', c1: '#bdb8d0', c2: '#f4f2fb', amp: 0.04, wl: -9, rim: '#e8e4ff', pits: 14 },
   };
   // kid paint choices (game.js CHANGE panel): land = [low, middle, peaks], sea = water colour
@@ -80,6 +80,7 @@
       let v = n(x, y, z) * 0.6 + n(x * 2.1 + 7, y * 2.1, z * 2.1) * 0.3 + n(x * 4.3, y * 4.3 + 3, z * 4.3) * 0.15;
       w.h[t] = v * look.amp;
     }
+    if (look.gas) w.h0 = w.h.slice();   // gas giants drift back to their own clouds (relax)
     if (look.pits) { const r = rng(body.seed + 5); for (let i = 0; i < look.pits; i++) { const d = randDir(r); applyOp(w, { t: 'crater', d, size: 0.08 + r() * 0.2, depth: 0.5, scorch: 0 }); } }
     body.world = w;
     syncCraters(body);
@@ -100,6 +101,7 @@
 
   // ops: crater (bowl + raised rim), hill (smooth bump), dig / squish (small brush strokes)
   function applyOp(w, op) {
+    if (w.look.gas && op.t === 'crater') { stormOp(w, op); return; }
     const d = op.d, cosMax = Math.cos(Math.min(Math.PI, op.size * 2.2));
     const H = w.h;
     for (let t = 0; t < N; t++) {
@@ -122,8 +124,30 @@
       }
       if (H[t] > MAXH) H[t] = MAXH; else if (H[t] < -MAXH) H[t] = -MAXH;
     }
-    w.dirty = true;
+    w.dirty = true; w.settled = false;
     w.ver = (w.ver || 0) + 1;     // the 3D space view rebuilds its planet mesh when this changes
+  }
+
+  // a hit on a gas giant: no hole, a swirling storm spot -- spiral arms bend the cloud bands around a dark middle
+  function stormOp(w, op) {
+    const d = op.d, size = op.size * 1.3, cosMax = Math.cos(Math.min(Math.PI, size * 2.4));
+    let ux = 0, uy = 1, uz = 0; if (Math.abs(d[1]) > 0.9) { ux = 1; uy = 0; }
+    let e1 = [uy * d[2] - uz * d[1], uz * d[0] - ux * d[2], ux * d[1] - uy * d[0]];
+    const l1 = Math.hypot(e1[0], e1[1], e1[2]); e1 = [e1[0] / l1, e1[1] / l1, e1[2] / l1];
+    const e2 = [d[1] * e1[2] - d[2] * e1[1], d[2] * e1[0] - d[0] * e1[2], d[0] * e1[1] - d[1] * e1[0]];
+    const amp = 0.035 * op.depth * Math.min(1.6, size / 0.15);
+    for (let t = 0; t < N; t++) {
+      const x = DIRS[t * 3], y = DIRS[t * 3 + 1], z = DIRS[t * 3 + 2];
+      const c = x * d[0] + y * d[1] + z * d[2];
+      if (c < cosMax) continue;
+      const s = Math.acos(Math.min(1, c)) / size, fall = Math.exp(-s * s * 1.6);
+      const a = Math.atan2(x * e2[0] + y * e2[1] + z * e2[2], x * e1[0] + y * e1[1] + z * e1[2]);
+      w.h[t] += amp * (Math.sin(a * 2 + s * 5) * 0.8 - 0.6) * fall;
+      if (op.scorch) w.sc[t] = Math.min(0.8, w.sc[t] + 0.75 * op.scorch * Math.exp(-s * s * 3.5));
+      if (op.glow && s < 0.4) w.gl[t] = Math.max(w.gl[t], (0.4 - s) / 0.4 * op.glow * 0.6);
+      if (w.h[t] > MAXH) w.h[t] = MAXH; else if (w.h[t] < -MAXH) w.h[t] = -MAXH;
+    }
+    w.dirty = true; w.settled = false; w.ver = (w.ver || 0) + 1;
   }
 
   // bilinear height at a direction (same mapping as the shader)
@@ -139,7 +163,22 @@
     const b = H[j1 * HW + i0] + (H[j1 * HW + i1] - H[j1 * HW + i0]) * ax;
     return a + (b - a) * ay;
   }
-  function surfR(w, x, y, z) { let h = heightAt(w, x, y, z); if (w.look.wl > -1 && h < w.look.wl) h = w.look.wl; return 1 + h; }
+  // Gas giants have no ground: a crash or a brush only stirs the cloud bands (the height map bends the stripes, it
+  // doesn't move the surface) and leaves a dark spot, and over a minute or so the clouds swirl back as they were.
+  function relax(w, dt) {
+    if (!w.h0 || w.settled) return;
+    const kh = 1 - Math.pow(0.5, dt / 30), ks = Math.pow(0.5, dt / 25), kg = Math.pow(0.5, dt / 6);
+    let most = 0;
+    for (let t = 0; t < N; t++) {
+      const d = (w.h0[t] - w.h[t]) * kh; w.h[t] += d;
+      w.sc[t] *= ks; w.gl[t] *= kg;
+      const m = Math.max(Math.abs(w.h0[t] - w.h[t]), w.sc[t], w.gl[t]); if (m > most) most = m;
+    }
+    if (most < 0.004) { w.h.set(w.h0); w.sc.fill(0); w.gl.fill(0); w.settled = true; }
+    w.dirty = true; w.ver = (w.ver || 0) + 1;
+  }
+  function surfR(w, x, y, z) {
+    if (w.look.gas) return 1; let h = heightAt(w, x, y, z); if (w.look.wl > -1 && h < w.look.wl) h = w.look.wl; return 1 + h; }
   function sdf(w, x, y, z) { return Math.hypot(x, y, z) - surfR(w, x, y, z); }
   function grad(w, x, y, z) {
     const e = 0.01;
@@ -161,7 +200,7 @@ uniform vec2 uRes;
 uniform mat3 uRot;
 uniform float uDist, uTan, uTime;
 uniform vec3 uSun, uC0, uC1, uC2, uW, uRim;
-uniform float uWL, uGlow, uBands, uSpots, uGlowL;
+uniform float uWL, uGlow, uBands, uSpots, uGlowL, uGas;
 uniform vec3 uGC;
 uniform vec4 uRip;     // xyz = where, w = strength
 uniform float uRipT;
@@ -176,7 +215,7 @@ float rip(vec3 d) {
   return uRip.w * sin(a * 16.0 - uRipT * 13.0) * exp(-a * 2.2);
 }
 float surf(vec3 d) {
-  float h = hgt(tex(d));
+  float h = uGas > 0.5 ? 0.0 : hgt(tex(d));   // gas: no ground, the map only bends the cloud bands
   if (uWL > -1.0) h = max(h, uWL);
   return 1.0 + h + rip(d) + sin(uTime * 2.1 + d.y * 3.0) * 0.004;
 }
@@ -262,7 +301,7 @@ void main() {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ['uH', 'uRes', 'uRot', 'uDist', 'uTan', 'uTime', 'uSun', 'uC0', 'uC1', 'uC2', 'uW', 'uRim', 'uWL', 'uGlow', 'uBands', 'uSpots', 'uGlowL', 'uGC', 'uRip', 'uRipT'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
+    ['uH', 'uRes', 'uRot', 'uDist', 'uTan', 'uTime', 'uSun', 'uC0', 'uC1', 'uC2', 'uW', 'uRim', 'uWL', 'uGlow', 'uBands', 'uSpots', 'uGlowL', 'uGC', 'uGas', 'uRip', 'uRipT'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
     tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -479,7 +518,7 @@ void main() {
     gl.uniform3fv(U.uC0, hex(L.c0)); gl.uniform3fv(U.uC1, hex(L.c1)); gl.uniform3fv(U.uC2, hex(L.c2));
     gl.uniform3fv(U.uW, hex(L.w || '#3070ff')); gl.uniform3fv(U.uRim, hex(L.rim));
     gl.uniform1f(U.uWL, L.wl); gl.uniform1f(U.uGlow, L.glow || 0); gl.uniform1f(U.uBands, L.bands || 0);
-    gl.uniform1f(U.uSpots, L.spots || 0); gl.uniform1f(U.uGlowL, L.glowL || 0); gl.uniform3fv(U.uGC, hex(L.wl > -1 ? (L.w || '#3070ff') : L.c1));
+    gl.uniform1f(U.uGas, L.gas || 0); gl.uniform1f(U.uSpots, L.spots || 0); gl.uniform1f(U.uGlowL, L.glowL || 0); gl.uniform3fv(U.uGC, hex(L.wl > -1 ? (L.w || '#3070ff') : L.c1));
     gl.uniform4f(U.uRip, J.rip[0], J.rip[1], J.rip[2], J.ripA); gl.uniform1f(U.uRipT, J.ripT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -597,7 +636,7 @@ void main() {
 
   global.JellyWorld = {
     init, open, update, render, drawOver, pick, project, spin, poke, brush, impact, dropMeteor, addThing,
-    buildWorld, syncCraters, craterDir, setQuality, heightAt, LOOKS, LAND, SEA, lookFor, repaint,
+    buildWorld, syncCraters, craterDir, setQuality, heightAt, relax, LOOKS, LAND, SEA, lookFor, repaint,
     get ok() { return ok; }, get state() { return J; }, get texMode() { return texMode; }, QUALITY,
     set onImpact(f) { J.onImpact = f; },
     zoom(f) { J.dist = Math.max(2.1, Math.min(4.6, J.dist * f)); },

@@ -63,6 +63,7 @@
     hole: { t: 'BLACK HOLE!', p: 'A black hole squeezes so much stuff into such a tiny space that not even light can escape once it gets too close.' },
     size: { t: 'BIGGER PULLS HARDER!', p: 'A bigger planet has more stuff in it, so its gravity pulls harder. Shrink a planet that has a moon and the moon might drift away!' },
     wells: { t: 'GRAVITY WELLS!', p: 'Heavy things bend space, like a bowling ball on a trampoline. Things roll down into the dips: that is gravity! Stars make deep wells, and bigger planets make deeper dimples.' },
+    gas: { t: 'NO GROUND ON A GAS GIANT!', p: 'A gas giant is a huge ball of gas and clouds with no solid ground, so nothing can make a crater. In 1994 a comet hit Jupiter and left dark spots bigger than Earth that slowly swirled away.' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
   function learn(id, force) {
@@ -262,9 +263,9 @@
         S.bodies.push(P.makeBody('rock', big.x + Math.cos(a) * r, big.y + Math.sin(a) * r, big.vx + Math.cos(a) * sp, big.vy + Math.sin(a) * sp));
       }
       missionEvent({ type: 'smash', body: big });
-    } else learn('crash');
+    } else learn(big.kind === 'giant' ? 'gas' : 'crash');
     missionEvent({ type: 'crash', body: big, by: small });
-    popText(ix, iy, 'CRATER!');
+    popText(ix, iy, big.kind === 'giant' ? 'SPLOOSH!' : 'CRATER!');
     if (S.screen === 'jelly' && JW.state.body === small) leaveJelly();
   }
 
@@ -716,7 +717,7 @@
     S.jellyTool = 'spin';
     S.jellyChecks = S.jellyChecks || {};
     renderScreen();
-    if (!fromMission) learn('jelly');
+    if (!fromMission) { learn('jelly'); if (b.kind === 'giant') learn('gas'); }
   }
   function closeJellyView() { if (!stage.classList.contains('jelly-mode')) return; JW.close(); stage.classList.remove('jelly-mode'); octx.clearRect(0, 0, W, H); }
   function leaveJelly() {
@@ -894,7 +895,7 @@
     }
     h += '<div class="er"><span class="el">LOOK</span>' + [['plain', 'PLAIN'], ['stripes', 'STRIPES'], ['spots', 'SPOTS'], ['glow', 'GLOWY']].map((x) => '<button class="btn small' + (style === x[0] ? ' on' : '') + '" data-act="estyle" data-v="' + x[0] + '">' + x[1] + '</button>').join('') +
       '<button class="btn small' + (ring ? ' on' : '') + '" data-act="ering">💍 RING</button></div>';
-    h += '<div class="er"><button class="btn small hot" data-act="ecrater">☄️ MAKE A CRATER</button>' + (S.screen === 'jelly' ? '' : '<button class="btn small primary" data-act="evisit">🔍 VISIT</button><button class="btn small" data-act="efollow">🎥 FOLLOW</button>') + '</div>';
+    h += '<div class="er"><button class="btn small hot" data-act="ecrater">' + (b.kind === 'giant' ? '☄️ SPLOOSH IT' : '☄️ MAKE A CRATER') + '</button>' + (S.screen === 'jelly' ? '' : '<button class="btn small primary" data-act="evisit">🔍 VISIT</button><button class="btn small" data-act="efollow">🎥 FOLLOW</button>') + '</div>';
     return h + '</div>';
   }
   function editAct(a, v) {
@@ -986,7 +987,8 @@
       h = '<div class="scr">';
       if (m && m.def.jelly) h += '<div class="goal glass"><b>GOAL</b><span>' + esc(m.def.goal) + '</span><div class="checks"></div></div>';
       h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span>' + (S.mission ? '' : '<button class="btn small" data-act="echange">🎨 CHANGE</button>') + '<button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
-      h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + t.label + '</span></button>').join('') + '</div>';
+      const gas = b && b.world && b.world.look.gas, GASL = { dig: 'STIR', squish: 'SWIRL' };
+      h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + (gas && GASL[t.id] || t.label) + '</span></button>').join('') + '</div>';
       if (S.edit) h += editHTML();
       h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
         '<button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
@@ -1192,6 +1194,7 @@
 
   // ---------- main loop ----------
   let last = performance.now(), trailT = 0;
+  let relaxT = 0;
   function loop(now) {
     const frameMs = now - last;
     const dt = Math.min(0.05, frameMs / 1000); last = now;
@@ -1218,6 +1221,8 @@
     if (S.demo) { S.cam.zoom += (0.62 + Math.sin(S.time * 0.07) * 0.08 - S.cam.zoom) * dt * 0.5; S.cam.yaw += dt * 0.06; }
     if (S.pitchGoal != null) { S.cam.pitch += (S.pitchGoal - S.cam.pitch) * Math.min(1, dt * 5); if (Math.abs(S.pitchGoal - S.cam.pitch) < 0.002) S.pitchGoal = null; }
     followTick(dt);
+    relaxT += dt;
+    if (relaxT > 0.5) { const step = relaxT * (S.paused ? 0 : S.speed); relaxT = 0; if (step) for (const b of S.bodies) if (b.world && b.world.h0) JW.relax(b.world, step); }
     if (S.camGoal) {
       const g = S.camGoal;
       if (g.follow) { const b = S.bodies.find((x) => x.id === g.follow); if (b) { S.cam.x += (b.x - S.cam.x) * Math.min(1, dt * 3); S.cam.y += (b.y - S.cam.y) * Math.min(1, dt * 3); } }
