@@ -103,7 +103,12 @@
   .tog.on { background: linear-gradient(#fcd34d, #f59e0b); color: #451a03; }
 
   .top { grid-area: top; display: flex; align-items: center; gap: .3em; min-width: 0; }
-  .top .mode { color: #fff; font-weight: 900; font-size: 1.15em; letter-spacing: .04em; text-shadow: 0 .08em .2em rgba(0,0,0,.4); margin-right: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .top .mode { color: #fff; font-weight: 900; font-size: 1.05em; line-height: 1; letter-spacing: .04em; text-shadow: 0 .08em .2em rgba(0,0,0,.4); margin-right: auto; white-space: nowrap; flex-shrink: 0; }
+  /* ALIVE: the monster gets its own scene, the building panels tuck away */
+  .studio.alive { grid-template-columns: 0 1fr 0; gap: .45em 0; }
+  .studio.alive .shelf, .studio.alive .side { display: none; }
+  .studio.alive .top { padding-left: 2.8em; }
+  html.tall .studio.alive { grid-template-rows: 2.9em 1fr; grid-template-areas: "top" "view"; }
   .tb { display: flex; align-items: center; gap: .3em; padding: .45em .6em; border-radius: .8em; font-weight: 900; font-size: .76em; background: rgba(255,255,255,.88); color: #3b2266;
     box-shadow: 0 .18em 0 rgba(0,0,0,.28); white-space: nowrap; }
   .tb svg { width: 1.25em; height: 1.25em; flex: none; }
@@ -211,8 +216,8 @@
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
-  <script src="clay.js?v=4"></script>
+  <script src="clay.js?v=6"></script>
   <script src="parts.js?v=2"></script>
-  <script src="game.js?v=7"></script>
+  <script src="game.js?v=12"></script>
 </body>
 </html>

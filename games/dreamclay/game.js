@@ -54,7 +54,7 @@
   const ST = {
     screen: 'title', mode: 'sculpt',
     groups: [], sel: -1,
-    cat: 'body', scoop: false, mirror: !!pref.mirror,
+    cat: 'body', scoop: false, mirror: !!pref.mirror, squishMode: 'pull', squishSize: 2,
     color: typeof pref.color === 'number' ? pref.color : 1,
     look: typeof pref.look === 'number' ? pref.look : 0,
     bg: typeof pref.bg === 'number' ? pref.bg : 0,
@@ -227,11 +227,26 @@
   }
 
   // the render list: groups -> world-space shapes for the engine (t = null: no animation, the resting pose)
+  // ALIVE: the whole monster turns a little toward your finger (eased), the pupils do the rest
+  const head = { y: 0, p: 0, t: -1 };
+  function headTurn(t, T, F) {
+    const l = toL(F, T), dz = Math.max(0.3, l[2]);
+    const yT = Math.max(-0.42, Math.min(0.42, Math.atan2(l[0], dz) * 0.55));
+    const pT = Math.max(-0.12, Math.min(0.16, Math.atan2(l[1], Math.hypot(l[0], dz)) * 0.45));
+    const dt = head.t < 0 ? 0 : Math.min(0.1, Math.max(0, t - head.t)); head.t = t;
+    const e = 1 - Math.exp(-dt * 4);
+    head.y += (yT - head.y) * e; head.p += (pT - head.p) * e;
+    if (Math.abs(head.y) < 1e-4 && Math.abs(head.p) < 1e-4) return null;
+    const local = Q.mul(Q.axis([0, 1, 0], head.y), Q.axis([1, 0, 0], -head.p));
+    return { q: Q.norm(Q.mul(Q.mul(F.q, local), Q.conj(F.q))), about: F.o };
+  }
   function buildList(t, o) {
     o = o || {};
     const out = [];
     const anim = t != null, MF = mframe();
-    const T = anim && ST.alive && ST.mode === 'monster' ? lookTarget(t) : null;
+    let T = anim && ST.alive && ST.mode === 'monster' ? lookTarget(t) : null;
+    const HEAD = T && ST.screen === 'studio' ? headTurn(t, T, MF) : null;
+    if (HEAD) T = V.add(HEAD.about, Q.rot(Q.conj(HEAD.q), V.sub(T, HEAD.about)));   // the eyes finish what the head starts
     const bb = (T && ST.screen === 'studio') ? 0.035 * Math.sin(t * 2.6) : 0;
     const BOB = bb ? { f: 1, sq: [1 - bb * 0.5, 1 + bb, 1 - bb * 0.5], rot: null, off: null, about: [0, FLOOR, 0] } : null;
     for (const g of ST.groups) {
@@ -248,6 +263,7 @@
           if (anim && ST.alive && sh.role === 'spin') r.q = Q.mul(Q.axis([0, 1, 0], t * 9), r.q);
           r = xf(r, A);
           if (side) r = reflectShapeData(r, MF);
+          if (HEAD) r = { p: V.add(HEAD.about, Q.rot(HEAD.q, V.sub(r.p, HEAD.about))), q: Q.mul(HEAD.q, r.q), s: r.s, k: r.k, ec: r.ec };
           if (BOB) r = xf(r, BOB);
           out.push({ t: sh.t, p: r.p, s: r.s, q: r.q, k: r.k, col: resolveCol(sh.c, base), carve: sh.carve, round: sh.round, sel, gid: g.id });
         }
@@ -262,7 +278,7 @@
     return {
       v: 1, mode: ST.mode, look: ST.look, bg: ST.bg,
       groups: ST.groups.filter((g) => g.kind !== 'ghost').map((g) => ({
-        id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n, bq: g.bq,
+        id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n, bq: g.bq, squish: g.squish,
         shapes: g.shapes.map((s) => {
           const o = { t: s.t, p: s.p, s: s.s, q: s.q, c: s.c, k: s.k };
           if (s.carve) o.carve = true; if (s.round) o.round = s.round; if (s.role) o.role = s.role; if (s.ec) o.ec = s.ec;
@@ -399,10 +415,50 @@
     return h ? { p: h.p, n: h.n } : { p: V.add(c, dir), n: dir };
   }
   function addFromShelf(key) {
+    if (key.indexOf('squish/') === 0) { pickSquish(key); return; }
     if (key.indexOf('part/body/') === 0) { setBody(PARTS.BY[key.slice(5)]); return; }
     pushUndo();
     if (!addGroup(makeFromKey(key, defaultHit(key)), true)) ST.undo.pop();
     hint(ST.mode === 'monster' ? 'Drag it to move it. Pinch it to make it bigger!' : 'Drag it to move it. Pinch to grow or turn it!');
+  }
+
+  // ---- SQUISH: pull lumps out of the monster or push dents into it, right on the skin
+  function squishing() { return ST.screen === 'studio' && ST.mode === 'monster' && ST.cat === 'squish'; }
+  function squishHint() { hint(ST.squishMode === 'pull' ? 'PULL: drag on your monster to pull clay out of it. Tap for a little bump.' : 'PUSH: drag on your monster to press a dent in it. Tap for a little dimple.'); }
+  function pickSquish(key) { ST.squishSize = +key.split('/')[2] || 2; sfx.click(); renderShelf(); squishHint(); }
+  function newSquish(at, n) {
+    const b = bodyG(); if (!b) return null;
+    const lx = toL(mframe(), at)[0];
+    const g = newGroup({ kind: 'part', part: 'squish/' + ST.squishMode, cat: 'squish', mirror: ST.mirror && Math.abs(lx) > 0.08,
+      color: b.color, follow: true, pivot: at.slice(), n: n.slice() });
+    g.squish = { mode: ST.squishMode, r: SQUISH_SIZES[ST.squishSize - 1][1] };
+    g.shapes = [{ t: 'ball', p: at.slice(), s: [0.1, 0.1, 0.1], q: ID.slice(), c: 'main', k: 0.05, carve: g.squish.mode === 'push', round: 0 }];
+    if (usedSlots() + slots(g) > E.maxShapes) { hint('Your monster is full! Take something off first.'); return null; }
+    // after the body and earlier squishes (so a dent can press into a lump), before parts (so it never cuts eyes or hats)
+    let at2 = ST.groups.indexOf(b);
+    ST.groups.forEach((x, i) => { if (x.cat === 'squish' && i > at2) at2 = i; });
+    ST.groups.splice(at2 + 1, 0, g);
+    return g;
+  }
+  // d: how far the finger moved (in the camera's plane); cur: where the finger is on the skin now (push grooves)
+  function shapeSquish(g, d, cur) {
+    const r = g.squish.r, n = V.norm(g.n), at = g.pivot, sh = g.shapes[0];
+    let a, b;
+    if (g.squish.mode === 'pull') {
+      let L = V.len(d); const dd = L > 1.6 ? V.mul(d, 1.6 / L) : d; L = Math.min(1.6, L);
+      a = V.sub(at, V.mul(n, r * 0.5));
+      b = V.add(V.add(at, V.mul(n, r * 0.45 + L * 0.8)), V.mul(dd, 0.45));
+      sh.k = r * 0.8; sh.carve = false;
+    } else {
+      a = V.add(at, V.mul(n, r * 0.4));
+      b = cur ? V.add(cur.p, V.mul(cur.n || n, r * 0.4)) : a;
+      const gl = V.sub(b, a), l = V.len(gl); if (l > 1.5) b = V.add(a, V.mul(gl, 1.5 / l));
+      sh.k = r * 0.3; sh.carve = true;
+    }
+    const ax = V.sub(b, a), len = V.len(ax);
+    sh.p = V.mul(V.add(a, b), 0.5);
+    if (len < 0.01) { sh.t = 'ball'; sh.s = [r, r, r]; sh.q = ID.slice(); }
+    else { sh.t = 'noodle'; sh.s = [r, len / 2, r]; sh.q = Q.fromTo([0, 1, 0], V.mul(ax, 1 / len)); }
   }
 
   function setBody(def, quiet) {
@@ -472,7 +528,10 @@
   const SHAPE_BY = {}; PARTS.SHAPES.forEach((s) => { SHAPE_BY[s.id] = s; });
   const CAT_BY = {}; PARTS.CATS.forEach((c) => { CAT_BY[c.id] = c; });
   const MONSTER_TABS = PARTS.CATS.map((c) => c.id).concat(['clay']);
+  MONSTER_TABS.splice(1, 0, 'squish');
+  const SQUISH_SIZES = [['SMALL', 0.13], ['MEDIUM', 0.21], ['BIG', 0.32]];
   function tabItems(cat) {
+    if (cat === 'squish') return SQUISH_SIZES.map((z, i) => ({ key: 'squish/' + ST.squishMode + '/' + (i + 1), name: z[0] }));
     if (cat === 'clay') return PARTS.SHAPES.map((s) => ({ key: 'shape/' + s.id, name: s.name }));
     return CAT_BY[cat].parts.map((p) => ({ key: 'part/' + cat + '/' + p.id, name: p.name }));
   }
@@ -491,7 +550,13 @@
     const [kind, a, b] = key.split('/');
     let list = [], cam = { yaw: 0.5, pitch: 0.3, dist: 3, target: [0, 0, 0], focal: 2.2 }, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
     const grow = (p, r) => { for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p[i] - r); hi[i] = Math.max(hi[i], p[i] + r); } };
-    if (kind === 'shape') {
+    if (kind === 'squish') {
+      const r = [0.2, 0.3, 0.42][(+b || 2) - 1], body = hexRGB(THUMB_BODY);
+      list.push({ t: 'ball', p: [0, 0, -0.5], s: [0.8, 0.8, 0.8], q: ID, col: body, k: 0.02 });
+      if (a === 'pull') list.push({ t: 'noodle', p: [0.55, 0.05, -0.25], s: [r * 0.8, 0.32, r * 0.8], q: Q.fromTo([0, 1, 0], V.norm([0.9, 0.35, 0.15])), col: body, k: r * 0.7 });
+      else list.push({ t: 'ball', p: [0, 0.05, 0.22], s: [r, r, r], q: ID, col: body, k: r * 0.3, carve: true });
+      grow([0, 0, -0.3], 0.95); cam.yaw = 0.35; cam.pitch = 0.25;
+    } else if (kind === 'shape') {
       const d = SHAPE_BY[a], q = d.t === 'donut' ? Q.euler(65, 0, 0) : d.t === 'noodle' ? Q.euler(0, 0, 35) : Q.euler(12, 25, 0);
       list.push({ t: d.t, p: [0, 0, 0], s: d.s, q, col: hexRGB('#ff9f43'), k: 0.1, round: d.round || 0 });
       grow([0, 0, 0], E.boundOf(d.t, d.s) * 0.95);
@@ -593,7 +658,7 @@
   function goStudio(mode) {
     closeSheet();
     ST.mode = mode; ST.screen = 'studio'; cur = { name: 'studio' };
-    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false;
+    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false;
     if (mode === 'monster' && MONSTER_TABS.indexOf(ST.cat) < 0) ST.cat = 'body';
     const saved = load(SCENE_KEY[mode]);
     if (saved && restore(saved)) { ST.galId = saved.galId || null; ST.groups.forEach((g) => { g.born = now() + 0.05; }); changed(); }
@@ -629,11 +694,11 @@
   }
   function buildStudio() {
     screen.innerHTML = '';
-    const st = document.createElement('div'); st.className = 'studio ' + ST.mode;
+    const st = document.createElement('div'); st.className = 'studio ' + ST.mode + (ST.mode === 'monster' && ST.alive ? ' alive' : '');
     st.innerHTML =
       '<div class="shelf"></div>' +
       '<div class="top">' +
-        '<div class="mode">' + (ST.mode === 'monster' ? 'MONSTER MAKER' : 'SCULPT') + '</div>' +
+        '<div class="mode">' + (ST.mode === 'monster' ? 'MONSTER<br>MAKER' : 'SCULPT') + '</div>' +
         '<button class="tb ico nav" data-t="undo" aria-label="Undo">' + svg('undo') + '</button>' +
         '<button class="tb ico nav" data-t="redo" aria-label="Redo">' + svg('redo') + '</button>' +
         (ST.mode === 'monster' ? '<button class="tb nav" data-t="alive">' + svg('alive') + 'ALIVE</button>' : '<button class="tb nav" data-t="jiggle">' + svg('wiggle') + 'JIGGLE</button>') +
@@ -666,7 +731,12 @@
   function topAct(t) {
     if (t === 'undo') undo();
     else if (t === 'redo') redo();
-    else if (t === 'alive') { ST.alive = !ST.alive; updateTop(); poke(); scheduleSave(); if (ST.alive) { sfx.boing(); hint('Your monster is ALIVE! Its eyes follow your finger.'); } }
+    else if (t === 'alive') {
+      ST.alive = !ST.alive; updateTop(); scheduleSave();
+      els.st.classList.toggle('alive', ST.alive); ST.sel = -1; renderSide();
+      requestAnimationFrame(() => { if (E.ok) E.resize(); poke(); });
+      if (ST.alive) { sfx.boing(); hint('Your monster is ALIVE! It looks around at your finger. Tap ALIVE again to go back to building.'); }
+    }
     else if (t === 'jiggle') { ST.jiggle = !ST.jiggle; updateTop(); poke(); if (ST.jiggle) sfx.boing(); }
     else if (t === 'view') { camTween = { from: Object.assign({}, ST.cam, { target: ST.cam.target.slice() }), to: defaultCam(), t0: now() }; }
     else if (t === 'new') newSheet();
@@ -685,12 +755,17 @@
     let html = '';
     if (ST.mode === 'monster') {
       html += '<div class="cats">' + MONSTER_TABS.map((c) => {
-        const key = c === 'clay' ? 'shape/ball' : 'part/' + c + '/' + CAT_BY[c].parts[0].id;
-        const name = c === 'clay' ? 'CLAY' : CAT_BY[c].name;
+        const key = c === 'clay' ? 'shape/ball' : c === 'squish' ? 'squish/pull/2' : 'part/' + c + '/' + CAT_BY[c].parts[0].id;
+        const name = c === 'clay' ? 'CLAY' : c === 'squish' ? 'SQUISH' : CAT_BY[c].name;
         return '<button class="cat nav' + (c === ST.cat ? ' on' : '') + '" data-cat="' + c + '">' + thumbHTML(key) + name + '</button>';
       }).join('') + '</div>';
     }
-    html += '<div class="items">' + shelfItems().map((it, i) => '<button class="item nav" data-key="' + it.key + '" data-i="' + i + '">' + thumbHTML(it.key) + esc(it.name) + '</button>').join('');
+    const sq = ST.mode === 'monster' && ST.cat === 'squish';
+    html += '<div class="items">' + shelfItems().map((it, i) => '<button class="item nav' + (sq && i + 1 === ST.squishSize ? ' on' : '') + '" data-key="' + it.key + '" data-i="' + i + '">' + thumbHTML(it.key) + esc(it.name) + '</button>').join('');
+    if (sq) {
+      html += '<div class="switch"><button class="nav' + (ST.squishMode === 'pull' ? ' on' : '') + '" data-sw="pull">PULL</button><button class="nav scoop' + (ST.squishMode === 'push' ? ' on' : '') + '" data-sw="push">PUSH</button></div>' +
+        '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
+    }
     if (ST.mode === 'sculpt' || ST.cat === 'clay') {
       html += '<div class="switch"><button class="nav' + (!ST.scoop ? ' on' : '') + '" data-sw="add">ADD</button><button class="nav scoop' + (ST.scoop ? ' on' : '') + '" data-sw="scoop">SCOOP</button></div>' +
         '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
@@ -701,10 +776,11 @@
   }
   function shelfDown(e) {
     const c = e.target.closest('[data-cat]');
-    if (c) { ST.cat = c.dataset.cat; shelfCursor = 0; sfx.click(); renderShelf(); navFirstIn('.items'); return; }
+    if (c) { ST.cat = c.dataset.cat; shelfCursor = 0; sfx.click(); renderShelf(); navFirstIn('.items'); if (ST.cat === 'squish') squishHint(); return; }
     const sw = e.target.closest('[data-sw]');
     if (sw) {
       sfx.click();
+      if (sw.dataset.sw === 'pull' || sw.dataset.sw === 'push') { ST.squishMode = sw.dataset.sw; renderShelf(); squishHint(); return; }
       if (sw.dataset.sw === 'mirror') ST.mirror = !ST.mirror; else ST.scoop = sw.dataset.sw === 'scoop';
       if (sw.dataset.sw === 'scoop') hint('SCOOP OUT: new shapes dig holes in your clay.');
       if (sw.dataset.sw === 'mirror' && ST.mirror) hint('MIRROR: what you add on one side shows up on the other side too.');
@@ -718,6 +794,7 @@
     if (ST.screen !== 'studio' || sheet || !els.shelf || !els.shelf.contains(e.target)) return;
     const it = e.target.closest('.item');
     if (!it) { shelfDown(e); return; }
+    if (it.dataset.key.indexOf('squish/') === 0) { pickSquish(it.dataset.key); return; }
     shelfDrag = { key: it.dataset.key, el: it, id: e.pointerId, x0: e.clientX, y0: e.clientY, started: false, g: null, ghost: null };
   });
   window.addEventListener('pointermove', (e) => {
@@ -789,7 +866,7 @@
         '<div class="grid2 wide">' +
           '<button class="act nav" data-h="big">' + svg('big') + 'BIGGER</button>' +
           '<button class="act nav" data-h="small">' + svg('small') + 'SMALLER</button>' +
-          (single ? '<button class="act nav" data-h="tall">' + svg('tall') + 'STRETCH</button><button class="act nav" data-h="flat">' + svg('flat') + 'SQUISH</button>' : '') +
+          (single ? '<button class="act nav" data-h="tall">' + svg('tall') + 'STRETCH</button><button class="act nav" data-h="flat">' + svg('flat') + 'FLATTEN</button>' : '') +
         '</div>' +
         '<div class="grid3 wide">' +
           '<button class="act nav" data-h="spinl">' + svg('spinl') + 'TURN</button>' +
@@ -907,9 +984,12 @@
     });
   }
   function fitCamFor(w, h) { return Object.assign({}, ST.cam, { target: ST.cam.target.slice() }); }
+  // ALIVE takes the monster out of the studio into its own sunny meadow (panels tuck away)
+  const MEADOW = { bg1: '#8cc8ff', bg2: '#d9f0c8', plate: '#ffffff' };
+  function aliveScene() { return ST.alive && ST.mode === 'monster' && ST.screen === 'studio'; }
   function viewOpts(t, still) {
-    const B = BGS[ST.bg];
-    return { look: ST.look, bg1: hexRGB(B.bg1), bg2: hexRGB(B.bg2), plate: hexRGB(B.plate), floor: FLOOR,
+    const B = aliveScene() ? MEADOW : BGS[ST.bg];
+    return { look: ST.look, bg1: hexRGB(B.bg1), bg2: hexRGB(B.bg2), plate: hexRGB(B.plate), floor: FLOOR, scene: aliveScene(),
       jig: ST.jiggle ? 1 : (ST.alive && ST.mode === 'monster' ? 0.35 : 0), time: t || 0, pulse: still ? 0.5 : 0.5 + 0.5 * Math.sin((t || 0) * 5) };
   }
   function picture(w, h) {
@@ -1015,7 +1095,8 @@
     pointerBusy = true;
     if (ptrs.size === 1) {
       const p = pickAt(e);
-      if (p.g) {
+      if (squishing() && p.hit) gest = { type: 'squish', at: p.hit.p.slice(), n: (p.hit.n || [0, 0, 1]).slice(), x0: e.clientX, y0: e.clientY, moved: false, g: null };
+      else if (p.g) {
         const was = ST.sel === p.g.id;
         ST.sel = p.g.id; dirty = true; redraw = true; renderSide();
         gest = { type: 'shape', g: p.g, x0: e.clientX, y0: e.clientY, moved: false, was, last: null };
@@ -1034,6 +1115,21 @@
     if (ST.alive) { const R = rayAt(e); lookPtr = V.add(R.ro, V.mul(R.rd, ST.cam.dist * 0.7)); lookPtrT = now(); }
     if (!ptrs.has(e.pointerId) || !gest) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gest.type === 'squish') {
+      if (!gest.moved) {
+        if (Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 7) return;
+        gest.moved = true; pushUndo(); sfx.squish();
+        gest.g = newSquish(gest.at, gest.n);
+        if (!gest.g) { ST.undo.pop(); gest = { type: 'none' }; return; }
+        ST.sel = -1; renderSide();
+      }
+      const R = rayAt(e), p = planeHit(R, gest.at, E.basis(ST.cam).f);
+      const d = p ? V.sub(p, gest.at) : [0, 0, 0];
+      const cur = gest.g.squish.mode === 'push' ? E.march(staticScene({ exclude: gest.g.id }), R.ro, R.rd) : null;
+      shapeSquish(gest.g, d, cur);
+      dirty = true; redraw = true;
+      return;
+    }
     if (gest.type === 'shape') {
       if (!gest.moved) {
         if (Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 7) return;
@@ -1089,7 +1185,14 @@
   function ptrEnd(e) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
-    if (gest && gest.type === 'shape' && ptrs.size === 0) {
+    if (gest && gest.type === 'squish' && ptrs.size === 0) {
+      if (!gest.moved) {
+        pushUndo();
+        const g = newSquish(gest.at, gest.n);
+        if (g) { shapeSquish(g, [0, 0, 0], null); g.boing = now(); } else ST.undo.pop();
+      }
+      if (gest.g || !gest.moved) { sfx.pop(); changed(); updateTop(); }
+    } else if (gest && gest.type === 'shape' && ptrs.size === 0) {
       if (!gest.moved && gest.was) { gest.g.boing = now(); sfx.boing(); poke(); }
       else if (!gest.moved) { sfx.click(); hint(gest.g.kind === 'body' ? 'Drag to move your whole monster. Pinch to make it bigger!' : 'Drag to move it. Pinch with two fingers to grow or turn it.'); }
       if (gest.moved) changed();

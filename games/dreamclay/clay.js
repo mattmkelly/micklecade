@@ -91,7 +91,7 @@ uniform float uFocal;
 uniform vec4 uS[MAXS * 5];
 uniform int uN;
 uniform vec4 uBound;
-uniform float uFloor, uTime, uJig, uEps, uPulse, uThumb;
+uniform float uFloor, uTime, uJig, uEps, uPulse, uThumb, uScene;
 uniform int uLook, uSteps, uShSteps, uAoSteps;
 uniform vec3 uBg1, uBg2, uPlate;
 
@@ -168,7 +168,31 @@ vec3 env(vec3 d){
   c += vec3(1.6) * pow(max(dot(d, uLight), 0.0), 70.0);
   return c;
 }
+// ALIVE's own world: a sunny meadow with rolling hills and slow clouds
+float hillH(vec3 rd){
+  float a = atan(rd.z, rd.x);
+  return 0.035 + 0.03 * sin(a * 3.0 + 0.6) + 0.018 * sin(a * 7.0 + 2.1) + 0.008 * sin(a * 17.0);
+}
+vec3 meadowSky(vec3 rd){
+  float y = rd.y;
+  vec3 c = mix(vec3(0.62, 0.8, 0.95), vec3(0.16, 0.42, 0.85), smoothstep(0.0, 0.55, y));
+  c += vec3(1.0, 0.85, 0.6) * pow(max(dot(rd, normalize(vec3(-0.5, 0.45, -0.6))), 0.0), 220.0) * 3.0;
+  c += vec3(1.0, 0.8, 0.55) * pow(max(dot(rd, normalize(vec3(-0.5, 0.45, -0.6))), 0.0), 8.0) * 0.18;
+  if (y > 0.02) {
+    vec2 q = rd.xz / (y + 0.15) * 1.3 + vec2(uTime * 0.03, 0.0);
+    float cl = sin(q.x * 1.7 + sin(q.y * 1.3)) * sin(q.y * 2.1 + q.x * 0.6) + 0.5 * sin(q.x * 3.9 - q.y * 2.7);
+    c = mix(c, vec3(0.98), smoothstep(0.55, 1.1, cl) * smoothstep(0.02, 0.2, y) * 0.85);
+  }
+  float h = hillH(rd);
+  if (y < h + 0.035) {
+    float far = smoothstep(h + 0.035, h + 0.03, y);
+    c = mix(c, mix(vec3(0.5, 0.68, 0.72), c, 0.35), far);
+  }
+  if (y < h) c = mix(vec3(0.36, 0.6, 0.32), vec3(0.55, 0.72, 0.62), smoothstep(-0.05, h, y) * 0.6);
+  return c;
+}
 vec3 backdrop(vec2 uv, vec3 rd){
+  if (uScene > 0.5) return meadowSky(rd);
   float g = clamp(rd.y * 0.9 + 0.5, 0.0, 1.0);
   vec3 c = mix(uBg2, uBg1, g);
   return c * (1.0 - 0.16 * dot(uv * 0.55, uv * 0.55));
@@ -197,6 +221,7 @@ void main(){
     }
   }
   float tF = (rd.y < 0.0 && uThumb < 0.5) ? (uFloor - ro.y) / rd.y : 1e9;
+  if (uScene > 0.5 && tF < 1e8 && length((ro + rd * tF).xz) > 40.0) tF = 1e9;   // past the grass: the hills
   int kind = 0;
   vec3 P = vec3(0.0); vec3 N = vec3(0.0, 1.0, 0.0);
   if (tObj < 1e8 && tObj < tF) { kind = 1; P = ro + rd * tObj; N = calcN(P); }
@@ -226,10 +251,18 @@ void main(){
       float r = length(P.xz);
       vec3 fc = mix(uBg2 * 0.92, uPlate, smoothstep(3.05, 2.95, r));
       fc *= 1.0 - 0.18 * smoothstep(2.75, 3.0, r) * smoothstep(3.1, 3.0, r);
+      if (uScene > 0.5) {
+        vec2 g = P.xz;
+        float patchy = sin(g.x * 0.9 + sin(g.y * 0.7) * 1.5) * sin(g.y * 1.1 - g.x * 0.4);
+        fc = mix(vec3(0.24, 0.52, 0.2), vec3(0.42, 0.7, 0.28), 0.5 + 0.5 * patchy);
+        vec2 cell = floor(g * 1.6), f = fract(g * 1.6) - 0.5;
+        float hsh = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5);
+        if (hsh > 0.86 && length(f - (hsh - 0.93) * 3.0) < 0.07) fc = hsh > 0.93 ? vec3(1.0, 0.95, 0.4) : vec3(1.0, 0.98, 0.98);
+      }
       float occ = 1.0;
       if (uN > 0 && length(P - uBound.xyz) < uBound.w * 1.6 + 0.5) occ = 0.45 + 0.55 * smoothstep(0.0, 0.9, mapD(P + vec3(0.0, 0.25, 0.0)));
       fc *= occ * (0.5 + 0.5 * sh);
-      float fog = smoothstep(4.0, 15.0, length(P - ro) * 0.6 + r * 0.5);
+      float fog = uScene > 0.5 ? smoothstep(12.0, 40.0, length(P - ro)) : smoothstep(4.0, 15.0, length(P - ro) * 0.6 + r * 0.5);
       col = mix(fc, bg, fog);
     } else {
       vec3 alb; float sel;
@@ -342,7 +375,7 @@ void main(){
     E.maxShapes = maxS;
     progBlit = program(BLIT_FS);
     ['uRes', 'uCamPos', 'uCamR', 'uCamU', 'uCamF', 'uLight', 'uFocal', 'uN', 'uBound', 'uFloor', 'uTime', 'uJig', 'uEps', 'uPulse',
-      'uThumb', 'uLook', 'uSteps', 'uShSteps', 'uAoSteps', 'uBg1', 'uBg2', 'uPlate'].forEach((n) => { U[n] = gl.getUniformLocation(progScene, n); });
+      'uThumb', 'uScene', 'uLook', 'uSteps', 'uShSteps', 'uAoSteps', 'uBg1', 'uBg2', 'uPlate'].forEach((n) => { U[n] = gl.getUniformLocation(progScene, n); });
     U.uS = gl.getUniformLocation(progScene, 'uS[0]') || gl.getUniformLocation(progScene, 'uS');
     UB.uT = gl.getUniformLocation(progBlit, 'uT'); UB.uRes = gl.getUniformLocation(progBlit, 'uRes');
     quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -512,7 +545,7 @@ void main(){
     gl.uniform4fv(U.uS, sc.data); gl.uniform1i(U.uN, sc.empty ? 0 : sc.n); gl.uniform4fv(U.uBound, sc.bound);
     gl.uniform1f(U.uFloor, opts.floor != null ? opts.floor : -1.6);
     gl.uniform1f(U.uTime, opts.time || 0); gl.uniform1f(U.uJig, opts.jig || 0); gl.uniform1f(U.uPulse, opts.pulse || 0);
-    gl.uniform1f(U.uThumb, opts.thumb ? 1 : 0);
+    gl.uniform1f(U.uThumb, opts.thumb ? 1 : 0); gl.uniform1f(U.uScene, opts.scene ? 1 : 0);
     gl.uniform1i(U.uLook, opts.look || 0);
     gl.uniform3fv(U.uBg1, (opts.bg1 || [0.8, 0.75, 0.95]).map(lin));
     gl.uniform3fv(U.uBg2, (opts.bg2 || [0.95, 0.8, 0.75]).map(lin));
