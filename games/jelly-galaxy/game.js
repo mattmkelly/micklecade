@@ -26,7 +26,7 @@
     screen: 'title', bodies: [], tool: 'planet', kinds: { star: 'sun', planet: 'rocky' }, paused: false, speed: 1,
     cam: { x: 0, y: 0, zoom: 0.75, yaw: 0, pitch: TILT }, pitchGoal: null, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
     mission: null, demo: false, toast: null, toastQ: [], jellyFrom: null, cursor: { x: 240, y: 135, show: 0 },
-    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null, follow: null, followPick: false,
+    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null, follow: null, followPick: false, cine: null,
   };
   const SPEEDS = [0.5, 1, 2, 4];
   for (let i = 0; i < 170; i++) S.starsBg.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, tw: Math.random() * 6 });
@@ -410,7 +410,7 @@
     if (b.group !== 'planet' && b.group !== 'moon') return;
     if (b.flash > 0.02) { c.globalAlpha = b.flash; c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(q.x, q.y, r * 1.6, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     // name + age label (moons only when zoomed in, so it doesn't get crowded)
-    if (!S.demo && b.title && (b.group === 'planet' || q.k >= 1.4)) {
+    if (!S.demo && !S.cine && b.title && (b.group === 'planet' || q.k >= 1.4)) {
       const ty = q.y - r * (b.kind === 'giant' ? 1.5 : 1.1) - 3;
       c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
       const small = b.group === 'moon';
@@ -425,7 +425,7 @@
       c.beginPath(); c.arc(q.x, q.y, r + 4.5, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
     }
     // "tap me" ring for planets when nothing else is happening
-    if (b.group === 'planet' && !S.demo && !S.aim && r > 2.5) {
+    if (b.group === 'planet' && !S.demo && !S.cine && !S.aim && r > 2.5) {
       c.globalAlpha = 0.18 + 0.12 * Math.sin(S.time * 3 + b.id); c.strokeStyle = '#fff'; c.lineWidth = 0.8;
       c.beginPath(); c.arc(q.x, q.y, r + 3, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1;
     }
@@ -602,6 +602,81 @@
     if (e0 < 1) S.cam.zoom = f.oz + (f.zoom - f.oz) * k;
   }
 
+  // ---------- CINEMA camera: a little film director picks pretty shots and cuts between them ----------
+  // Each shot moves slowly (a push in, a drift round, riding along with a planet); between shots the picture dips
+  // to black. Labels hide, black bars slide in, a caption names the shot. Any tap (or Esc / C) ends it.
+  const fadeEl = document.createElement('div'); fadeEl.id = 'cinefade'; stage.appendChild(fadeEl);
+  function sysCenter() {
+    const st = stars(); if (!st.length) return { x: 0, y: 0 };
+    let m = 0, x = 0, y = 0; for (const b of st) { m += b.m; x += b.x * b.m; y += b.y * b.m; } return { x: x / m, y: y / m };
+  }
+  function sysFitZoom(c) {
+    let far = 60; for (const b of S.bodies) if (b.group === 'planet') far = Math.max(far, Math.min(900, Math.hypot(b.x - c.x, b.y - c.y)));
+    return Math.max(0.2, Math.min(2, 120 / far));
+  }
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = (list) => list[Math.floor(Math.random() * list.length)];
+  function makeShot(last) {
+    const planets = S.bodies.filter((b) => b.group === 'planet'), moons = S.bodies.filter((b) => b.group === 'moon');
+    const smalls = S.bodies.filter((b) => b.group === 'small' && Math.hypot(b.x, b.y) < 900), st = stars();
+    const types = ['wide', 'top'];
+    if (planets.length) types.push('ride', 'ride', 'flyby', 'flyby');
+    if (moons.length) types.push('moon');
+    if (st.length) types.push('star');
+    if (smalls.length) types.push('chase', 'chase');
+    let type = pick(types); if (type === last && types.length > 2) type = pick(types.filter((t) => t !== last));
+    const sh = { type, t: 0, dur: rnd(7, 10.5), a0: rnd(0, Math.PI * 2), dir: Math.random() < 0.5 ? -1 : 1 };
+    const nm = (b) => b.title || b.name;
+    if (type === 'ride') { sh.b = pick(planets); sh.pitch = rnd(0.22, 0.4); sh.zoom = rnd(2, 3); sh.off = rnd(-0.5, 0.5); sh.cap = nm(sh.b) + ' GOES ROUND'; }
+    if (type === 'flyby') { sh.b = pick(planets); sh.pitch = rnd(0.3, 0.95); sh.zoom = rnd(3.5, 5); sh.cap = 'CLOSE TO ' + nm(sh.b); }
+    if (type === 'moon') { sh.b = pick(moons); sh.pitch = rnd(0.25, 0.5); sh.zoom = rnd(3.5, 5.5); sh.off = rnd(-0.6, 0.6); sh.cap = nm(sh.b) + ', A MOON'; }
+    if (type === 'star') { sh.b = pick(st); sh.pitch = rnd(0.16, 0.32); sh.zoom = rnd(1.4, 2.2); sh.cap = 'THE ' + sh.b.name; }
+    if (type === 'chase') { sh.b = pick(smalls); sh.pitch = rnd(0.25, 0.45); sh.zoom = rnd(2.2, 3.4); sh.off = rnd(-0.4, 0.4); sh.cap = 'A ' + sh.b.name + ' ZOOMS BY'; }
+    if (type === 'wide') { sh.pitch = rnd(0.45, 0.85); sh.cap = 'THE WHOLE SYSTEM'; }
+    if (type === 'top') { sh.pitch = 1.5; sh.cap = 'FROM ABOVE'; }
+    return sh;
+  }
+  function startCine() {
+    if (S.follow || S.followPick) { S.follow = null; S.followPick = false; }
+    S.edit = null; S.aim = null; S.paused = false;
+    S.cine = { shot: makeShot(null), fade: 0 };
+    fadeEl.classList.add('on'); setTimeout(() => fadeEl.classList.remove('on'), 60);
+    AU.sfx('zoom'); renderScreen();
+  }
+  function stopCine() {
+    if (!S.cine) return;
+    S.cine = null; fadeEl.classList.remove('on');
+    S.cam.pitch = Math.max(0.5, Math.min(TOP, S.cam.pitch)); S.pitchGoal = TILT;
+    renderScreen();
+  }
+  function cineTick(dt) {
+    const c = S.cine; if (!c) return;
+    let sh = c.shot;
+    if (sh.b && !S.bodies.includes(sh.b)) sh.t = Math.max(sh.t, sh.dur - 0.45);   // its star (or a crash) took it: cut soon
+    sh.t += dt;
+    if (sh.t > sh.dur - 0.45 && !c.fading) { c.fading = true; fadeEl.classList.add('on'); }
+    if (sh.t > sh.dur) { sh = c.shot = makeShot(sh.type); c.fading = false; fadeEl.classList.remove('on'); renderScreen(); }
+    const t = sh.t, cam = S.cam, b = sh.b && S.bodies.includes(sh.b) ? sh.b : null;
+    S.pitchGoal = null; S.camGoal = null;
+    if (sh.type === 'wide' || sh.type === 'top' || !b) {
+      const cc = sysCenter(), z = sysFitZoom(cc);
+      cam.x = cc.x; cam.y = cc.y; cam.pitch = sh.pitch || 0.6;
+      cam.yaw = sh.a0 + t * 0.05 * sh.dir;
+      cam.zoom = sh.type === 'top' ? z * (1.35 - t * 0.025) : z * (0.95 + t * 0.012);
+      return;
+    }
+    cam.x = b.x; cam.y = b.y; cam.pitch = sh.pitch;
+    if (sh.type === 'flyby') { cam.yaw = sh.a0 + t * 0.13 * sh.dir; cam.zoom = Math.min(9, sh.zoom * (1 + t * 0.05)); }
+    else if (sh.type === 'star') { cam.yaw = sh.a0 + t * 0.04 * sh.dir; cam.zoom = sh.zoom * (1 - t * 0.015); }
+    else { cam.yaw = followYaw(b) + sh.off + t * 0.025 * sh.dir; cam.zoom = sh.zoom * (1 + t * 0.012); }   // ride, moon, chase
+  }
+  function cineHTML() {
+    const sh = S.cine.shot;
+    return '<div class="scr cine"><div class="lb top"></div><div class="lb bot"></div>' +
+      '<div class="cap" key="' + sh.a0 + '">' + esc(sh.cap || '') + '</div>' +
+      '<button class="btn small cinex" data-act="cine">🎬 TAP TO STOP</button></div>';
+  }
+
   function bodyAt(sx, sy, slack) {
     let best = null, bd = Infinity;
     for (const b of S.bodies) {
@@ -615,6 +690,7 @@
 
   let downAt = null, jellyDrag = null;
   function down(sx, sy) {
+    if (S.cine) { stopCine(); return; }     // any tap ends the movie
     if (S.screen === 'jelly') { jellyDown(sx, sy); return; }
     if (S.screen !== 'space' && S.screen !== 'mission') return;
     const hit = bodyAt(sx, sy);
@@ -815,12 +891,12 @@
     if (s === 'space') { S.demo = false; S.mission = null; if (S.screen === 'title' || S.screen === 'ready' || !S.bodies.length) newSandbox(); }
     if (s === 'school') { S.mission = null; startDemo(); }
     if (s !== 'won') closeJellyView();
-    S.edit = null; if (s !== 'won' && s !== 'mission' && s !== 'space') { S.follow = null; S.followPick = false; }
+    S.edit = null; if (s !== 'won' && s !== 'mission' && s !== 'space') { S.follow = null; S.followPick = false; if (S.cine) { S.cine = null; fadeEl.classList.remove('on'); } }
     S.screen = s;
     renderScreen();
   }
   function newSandbox(preset) {
-    S.edit = null; S.follow = null; S.followPick = false;
+    S.edit = null; S.follow = null; S.followPick = false; S.cine = null; fadeEl.classList.remove('on');
     S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
@@ -854,7 +930,7 @@
   function startMission(i) {
     const def = MISSIONS[i];
     closeJellyView();
-    S.mission = { def, i, won: false, guess: null }; S.edit = null; S.follow = null; S.followPick = false;
+    S.mission = { def, i, won: false, guess: null }; S.edit = null; S.follow = null; S.followPick = false; S.cine = null; fadeEl.classList.remove('on');
     S.demo = false; S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
     S.jellyChecks = {};
     def.setup();
@@ -977,6 +1053,7 @@
       h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
         '<button class="btn" data-act="view" style="font-size:.75em">' + (S.cam.pitch > 1.3 && S.pitchGoal == null || S.pitchGoal === TOP ? '3D' : 'TOP') + '</button>' +
         '<button class="btn' + (S.follow || S.followPick ? ' on' : '') + '" data-act="follow" title="FOLLOW">🎥</button>' +
+        '<button class="btn" data-act="cine" title="CINEMA">🎬</button>' +
         '<button class="btn" data-act="zin">+</button><button class="btn" data-act="zout">&minus;</button></div>';
       if (S.followPick) h += '<div class="follow glass"><span>🎥 TAP SOMETHING TO FOLLOW IT</span><button class="btn small" data-act="follow">✕</button></div>';
       else if (S.follow) { const fb = S.bodies.find((x) => x.id === S.follow.id); h += '<div class="follow glass"><span>🎥 FOLLOWING ' + esc(fb ? fb.title || fb.name : '') + '</span><button class="btn small" data-act="follow">✕ STOP</button></div>'; }
@@ -1019,6 +1096,7 @@
         (next ? '<button class="btn primary" data-act="mission" data-v="' + (m.i + 1) + '">NEXT ▶</button>' : '<button class="btn primary" data-act="school">ALL MISSIONS</button>') +
         '</div></div></div></div>';
     }
+    if (S.cine && (s === 'space' || s === 'mission')) h = cineHTML();
     ui.innerHTML = h;
     ui.classList.toggle('editing', !!S.edit);
     if (keepToast && S.toast) ui.appendChild(keepToast);
@@ -1035,6 +1113,7 @@
   function act(a, v) {
     if (a && a[0] === 'e' && a !== 'echange' && S.edit || a === 'key' || a === 'kback' || a === 'kdice' || a === 'kdone') { editAct(a, v); return; }
     switch (a) {
+      case 'cine': AU.sfx('tap'); if (S.cine) stopCine(); else startCine(); break;
       case 'follow': AU.sfx('tap'); if (S.follow || S.followPick) stopFollow(); else { S.followPick = true; S.aim = null; renderScreen(); } break;
       case 'echange': if (JW.state.body) openEdit(JW.state.body); break;
       case 'psize': AU.sfx('tool'); S.size[S.tool] = +v; renderScreen(); break;
@@ -1106,8 +1185,10 @@
       if (k === 's' || k === 'S') { turnBy(0, -0.1); return; }
       if (k === 't' || k === 'T') { act('view'); return; }
       if (k === 'f' || k === 'F') { act('follow'); return; }
+      if (k === 'c' || k === 'C') { act('cine'); return; }
       if (k === '+' || k === '=') { act('zin'); return; }
       if (k === '-' || k === '_') { act('zout'); return; }
+      if (S.cine && k !== 'c' && k !== 'C' && k !== 'm' && k !== 'M') { stopCine(); return; }
       if (k === 'Escape') { if (S.aim) cancelAim(); else if (S.follow || S.followPick) stopFollow(); else act(S.mission ? 'school' : 'home'); return; }
     } else if (S.screen === 'jelly') {
       const i = parseInt(k, 10); if (i >= 1 && i <= JTOOLS.length) { act('jtool', JTOOLS[i - 1].id); return; }
@@ -1221,6 +1302,7 @@
     if (S.demo) { S.cam.zoom += (0.62 + Math.sin(S.time * 0.07) * 0.08 - S.cam.zoom) * dt * 0.5; S.cam.yaw += dt * 0.06; }
     if (S.pitchGoal != null) { S.cam.pitch += (S.pitchGoal - S.cam.pitch) * Math.min(1, dt * 5); if (Math.abs(S.pitchGoal - S.cam.pitch) < 0.002) S.pitchGoal = null; }
     followTick(dt);
+    if (S.cine && (S.screen === 'space' || S.screen === 'mission')) cineTick(dt);
     relaxT += dt;
     if (relaxT > 0.5) { const step = relaxT * (S.paused ? 0 : S.speed); relaxT = 0; if (step) for (const b of S.bodies) if (b.world && b.world.h0) JW.relax(b.world, step); }
     if (S.camGoal) {
