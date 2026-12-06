@@ -94,6 +94,7 @@
   .kind i { width: 1.2em; height: 1.2em; border-radius: 50%; display: inline-block; flex: none; }
   .kind.on { background: rgba(255, 95, 168, .4); }
   .side { position: absolute; right: .55em; bottom: .6em; display: flex; flex-direction: column; gap: .3em; }
+  .follow { position: absolute; left: 50%; top: 2.9em; transform: translateX(-50%); display: flex; align-items: center; gap: .6em; padding: .3em .4em .3em .9em; font-weight: 900; font-size: .9em; white-space: nowrap; }
   .side .btn { width: 2.6em; height: 2.6em; padding: 0; font-size: 1.1em; border-radius: 50%; }
 
   .kinds.sizes { bottom: 9.1em; }
@@ -197,7 +198,8 @@
           <ul class="hw-tips">
             <li>Fling COMETS and ASTEROIDS at planets. Every crash makes a crater on the jelly world!</li>
             <li>Just a tap (no drag) puts a planet in a circle orbit while ORBIT HELP is on.</li>
-            <li>It's 3D! Pick TURN and drag to look from any side (or right-drag with a mouse). TOP looks straight down. Pinch or + / &minus; to zoom in close and see your planets.</li>
+            <li>It's 3D! Pick TURN and drag to look from any side (or right-drag with a mouse). TOP looks straight down. Pinch or + / &minus; to zoom in close and see your planets. 🎥 FOLLOW, then tap a planet: the camera rides along with it and turns as it goes round (TURN still works; slide the view or ✕ to stop).</li>
+            <li>GRAVITY WELLS shows space as a stretchy sheet: heavy things make dips, and everything rolls toward them.</li>
             <li>GRAB moves things (drag empty space to slide the view), ZAP takes them away.</li>
             <li>CHANGE, then tap a planet or moon: give it a NAME, make it GROW or SHRINK, paint its land and sea, pick a look (stripes, spots, glowy, a ring) or make a crater. Bigger planets pull harder! Pick a SIZE before you place one, too.</li>
             <li>STAR SCHOOL has missions that teach how orbits really work.</li>
@@ -223,7 +225,7 @@
   <script src="audio.js?v=1"></script>
   <script src="physics.js?v=10"></script>
   <script src="jelly.js?v=6"></script>
-  <script src="space3d.js?v=2"></script>
-  <script src="game.js?v=17"></script>
+  <script src="space3d.js?v=4"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>

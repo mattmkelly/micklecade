@@ -26,7 +26,7 @@
     screen: 'title', bodies: [], tool: 'planet', kinds: { star: 'sun', planet: 'rocky' }, paused: false, speed: 1,
     cam: { x: 0, y: 0, zoom: 0.75, yaw: 0, pitch: TILT }, pitchGoal: null, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
     mission: null, demo: false, toast: null, toastQ: [], jellyFrom: null, cursor: { x: 240, y: 135, show: 0 },
-    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null,
+    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null, follow: null, followPick: false,
   };
   const SPEEDS = [0.5, 1, 2, 4];
   for (let i = 0; i < 170; i++) S.starsBg.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, tw: Math.random() * 6 });
@@ -62,6 +62,7 @@
     binary: { t: 'TWO SUNS!', p: 'Lots of real stars come in pairs that orbit each other. A planet there could see two sunsets!' },
     hole: { t: 'BLACK HOLE!', p: 'A black hole squeezes so much stuff into such a tiny space that not even light can escape once it gets too close.' },
     size: { t: 'BIGGER PULLS HARDER!', p: 'A bigger planet has more stuff in it, so its gravity pulls harder. Shrink a planet that has a moon and the moon might drift away!' },
+    wells: { t: 'GRAVITY WELLS!', p: 'Heavy things bend space, like a bowling ball on a trampoline. Things roll down into the dips: that is gravity! Stars make deep wells, and bigger planets make deeper dimples.' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
   function learn(id, force) {
@@ -227,6 +228,7 @@
   function crash(c) {
     const { big, small, vRel } = c;
     const ang = Math.atan2(c.ny, c.nx);
+    if (S.follow && S.follow.id === small.id) S.follow.id = big.id;   // keep riding with whoever swallowed it
     const ix = big.x + Math.cos(ang) * big.r, iy = big.y + Math.sin(ang) * big.r;
     small.eaten = true;
     if (big.group === 'star') {
@@ -336,7 +338,7 @@
       S.shake *= Math.pow(0.02, dt); if (S.shake < 0.2) S.shake = 0;
     } else { S.cam.sx = 0; S.cam.sy = 0; }
     Space3D.updateCamera(S.cam);
-    Space3D.sync(S.bodies, dt, { trails: save.trails });
+    Space3D.sync(S.bodies, dt, { trails: save.trails, wells: save.wells && !S.demo ? S.cam : null });
     Space3D.render();
     const c = octx;
     c.clearRect(0, 0, W, H);
@@ -543,7 +545,7 @@
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     if (S.screen === 'jelly') { JW.zoom(pinch.d / d); JW.spin((mx - pinch.mx) * 0.012, (my - pinch.my) * 0.012); }
-    else { zoomAt({ x: mx, y: my }, d / pinch.d); panBy(pinch.mx, pinch.my, mx, my); }
+    else { zoomAt({ x: mx, y: my }, d / pinch.d); if (!S.follow) panBy(pinch.mx, pinch.my, mx, my); }
     pinch.d = d; pinch.mx = mx; pinch.my = my;
   }
   function zoomAt(p, f) {
@@ -561,10 +563,42 @@
     const a = Space3D.pick(x0, y0), b = Space3D.pick(x1, y1);
     if (a && b) { S.cam.x += a.x - b.x; S.cam.y += a.y - b.y; }
     S.camGoal = null;
+    if (S.follow) stopFollow();      // sliding the view lets go of the planet
   }
   // turn the view around the middle of the screen
   function turnBy(dx, dy) {
-    S.cam.yaw -= dx; S.cam.pitch = Math.max(0.15, Math.min(TOP, S.cam.pitch + dy)); S.pitchGoal = null;
+    if (S.follow) S.follow.off -= dx; else S.cam.yaw -= dx;
+    S.cam.pitch = Math.max(0.15, Math.min(TOP, S.cam.pitch + dy)); S.pitchGoal = null;
+  }
+
+  // ---------- FOLLOW camera: rides along with one body, turning with it as it goes round ----------
+  // The camera sits on the far side of the body from whatever it orbits (b.host, else the nearest star), so the
+  // star (or the moon's planet) stays in the same place behind it; TURN adds an offset (S.follow.off) to that.
+  const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+  function followHost(b) { return (b.host != null && S.bodies.find((x) => x.id === b.host && x !== b)) || (b.group !== 'star' ? nearestStar(b) : null); }
+  function followYaw(b) { const h = followHost(b); return h ? Math.atan2(b.x - h.x, b.y - h.y) : S.cam.yaw; }
+  function startFollow(b) {
+    const f = { id: b.id, off: 0, ease: 0, ox: S.cam.x - b.x, oy: S.cam.y - b.y, oz: S.cam.zoom };
+    f.yo = wrapA(S.cam.yaw - followYaw(b));
+    f.zoom = Math.max(S.cam.zoom, b.group === 'star' ? 1 : b.group === 'planet' ? 2.2 : 3.2);
+    // tip down low, so the planet is up front and its star hangs behind it (put back on stop)
+    f.pitch0 = S.cam.pitch; if (S.cam.pitch > 0.55) S.pitchGoal = 0.42;
+    S.follow = f; S.followPick = false; S.camGoal = null;
+    AU.sfx('zoom'); renderScreen();
+  }
+  function stopFollow() {
+    if (!S.follow && !S.followPick) return;
+    if (S.follow && S.follow.pitch0 > 0.55 && S.cam.pitch < 0.6) S.pitchGoal = S.follow.pitch0;
+    S.follow = null; S.followPick = false; renderScreen(); }
+  function followTick(dt) {
+    const f = S.follow; if (!f) return;
+    const b = S.bodies.find((x) => x.id === f.id);
+    if (!b) { stopFollow(); return; }
+    const e0 = f.ease; f.ease = Math.min(1, f.ease + dt / 0.8);
+    const k = 1 - Math.pow(1 - f.ease, 3);               // ease out
+    S.cam.x = b.x + f.ox * (1 - k); S.cam.y = b.y + f.oy * (1 - k);
+    S.cam.yaw = followYaw(b) + f.off + f.yo * (1 - k);
+    if (e0 < 1) S.cam.zoom = f.oz + (f.zoom - f.oz) * k;
   }
 
   function bodyAt(sx, sy, slack) {
@@ -584,6 +618,7 @@
     if (S.screen !== 'space' && S.screen !== 'mission') return;
     const hit = bodyAt(sx, sy);
     downAt = { sx, sy, hit, t: S.time };
+    if (S.followPick) return;
     const tool = S.tool;
     if (tool === 'look') { S.grab = { look: true, sx, sy }; return; }
     if (tool === 'grab') {
@@ -619,6 +654,12 @@
   }
   function up(sx, sy) {
     if (S.screen === 'jelly') { jellyUp(sx, sy); return; }
+    if (S.followPick && downAt && !S.grab) {
+      const b = Math.hypot(sx - downAt.sx, sy - downAt.sy) < 8 ? bodyAt(sx, sy, 10) : null;
+      S.aim = null; downAt = null;
+      if (b) startFollow(b); else stopFollow();
+      return;
+    }
     if (S.grab) {
       if (!S.grab.pan && !S.grab.look) { const b = S.grab.b; b.vx = S.grab.vx * 0.6; b.vy = S.grab.vy * 0.6; AU.sfx('fling'); }
       S.grab = null; return;
@@ -773,12 +814,12 @@
     if (s === 'space') { S.demo = false; S.mission = null; if (S.screen === 'title' || S.screen === 'ready' || !S.bodies.length) newSandbox(); }
     if (s === 'school') { S.mission = null; startDemo(); }
     if (s !== 'won') closeJellyView();
-    S.edit = null;
+    S.edit = null; if (s !== 'won' && s !== 'mission' && s !== 'space') { S.follow = null; S.followPick = false; }
     S.screen = s;
     renderScreen();
   }
   function newSandbox(preset) {
-    S.edit = null;
+    S.edit = null; S.follow = null; S.followPick = false;
     S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
@@ -812,7 +853,7 @@
   function startMission(i) {
     const def = MISSIONS[i];
     closeJellyView();
-    S.mission = { def, i, won: false, guess: null }; S.edit = null;
+    S.mission = { def, i, won: false, guess: null }; S.edit = null; S.follow = null; S.followPick = false;
     S.demo = false; S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
     S.jellyChecks = {};
     def.setup();
@@ -853,7 +894,7 @@
     }
     h += '<div class="er"><span class="el">LOOK</span>' + [['plain', 'PLAIN'], ['stripes', 'STRIPES'], ['spots', 'SPOTS'], ['glow', 'GLOWY']].map((x) => '<button class="btn small' + (style === x[0] ? ' on' : '') + '" data-act="estyle" data-v="' + x[0] + '">' + x[1] + '</button>').join('') +
       '<button class="btn small' + (ring ? ' on' : '') + '" data-act="ering">💍 RING</button></div>';
-    h += '<div class="er"><button class="btn small hot" data-act="ecrater">☄️ MAKE A CRATER</button>' + (S.screen === 'jelly' ? '' : '<button class="btn small primary" data-act="evisit">🔍 VISIT</button>') + '</div>';
+    h += '<div class="er"><button class="btn small hot" data-act="ecrater">☄️ MAKE A CRATER</button>' + (S.screen === 'jelly' ? '' : '<button class="btn small primary" data-act="evisit">🔍 VISIT</button><button class="btn small" data-act="efollow">🎥 FOLLOW</button>') + '</div>';
     return h + '</div>';
   }
   function editAct(a, v) {
@@ -877,6 +918,7 @@
       case 'ering': { const p = paintOf(b); p.ring = !(p.ring != null ? p.ring : b.kind === 'giant'); JW.repaint(b); AU.sfx('tool'); break; }
       case 'ecrater': makeCrater(b); return;
       case 'evisit': S.edit = null; enterJelly(b); return;
+      case 'efollow': S.edit = null; startFollow(b); return;
     }
     renderScreen();
   }
@@ -913,6 +955,7 @@
       if (m) h += '<button class="btn small" data-act="reset">↺ RESET</button><button class="btn small" data-act="school">✕ MISSIONS</button>';
       else h += '<button class="btn small' + (save.helper ? ' on' : '') + '" data-act="helper">ORBIT HELP: ' + (save.helper ? 'ON' : 'OFF') + '</button>' +
         '<button class="btn small' + (save.trails ? ' on' : '') + '" data-act="trails">TRAILS</button>' +
+        '<button class="btn small' + (save.wells ? ' on' : '') + '" data-act="wells">GRAVITY WELLS</button>' +
         '<button class="btn small" data-act="ready">READY-MADE</button><button class="btn small" data-act="clear">CLEAR</button><button class="btn small" data-act="home">⌂</button>';
       h += '</div>';
       if (!(m && m.def.predict)) {
@@ -932,7 +975,10 @@
       }
       h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
         '<button class="btn" data-act="view" style="font-size:.75em">' + (S.cam.pitch > 1.3 && S.pitchGoal == null || S.pitchGoal === TOP ? '3D' : 'TOP') + '</button>' +
+        '<button class="btn' + (S.follow || S.followPick ? ' on' : '') + '" data-act="follow" title="FOLLOW">🎥</button>' +
         '<button class="btn" data-act="zin">+</button><button class="btn" data-act="zout">&minus;</button></div>';
+      if (S.followPick) h += '<div class="follow glass"><span>🎥 TAP SOMETHING TO FOLLOW IT</span><button class="btn small" data-act="follow">✕</button></div>';
+      else if (S.follow) { const fb = S.bodies.find((x) => x.id === S.follow.id); h += '<div class="follow glass"><span>🎥 FOLLOWING ' + esc(fb ? fb.title || fb.name : '') + '</span><button class="btn small" data-act="follow">✕ STOP</button></div>'; }
       h += '</div>';
     } else if (s === 'jelly') {
       const b = JW.state.body;
@@ -986,6 +1032,7 @@
   function act(a, v) {
     if (a && a[0] === 'e' && a !== 'echange' && S.edit || a === 'key' || a === 'kback' || a === 'kdice' || a === 'kdone') { editAct(a, v); return; }
     switch (a) {
+      case 'follow': AU.sfx('tap'); if (S.follow || S.followPick) stopFollow(); else { S.followPick = true; S.aim = null; renderScreen(); } break;
       case 'echange': if (JW.state.body) openEdit(JW.state.body); break;
       case 'psize': AU.sfx('tool'); S.size[S.tool] = +v; renderScreen(); break;
       case 'play': AU.sfx('tool'); showScreen('space'); break;
@@ -1002,6 +1049,7 @@
       case 'jtool': AU.sfx('tool'); S.jellyTool = v; renderScreen(); break;
       case 'helper': save.helper = !save.helper; store(); AU.sfx('tool'); renderScreen(); break;
       case 'trails': save.trails = !save.trails; store(); AU.sfx('tool'); if (!save.trails) S.bodies.forEach((b) => { b.trail.length = 0; }); renderScreen(); break;
+      case 'wells': save.wells = !save.wells; store(); AU.sfx('tool'); if (save.wells) learn('wells'); renderScreen(); break;
       case 'clear': AU.sfx('poof'); newSandbox(); renderScreen(); break;
       case 'pause': S.paused = !S.paused; AU.sfx('tap'); renderScreen(); break;
       case 'speed': S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; AU.sfx('tap'); renderScreen(); break;
@@ -1054,9 +1102,10 @@
       if (k === 'w' || k === 'W') { turnBy(0, 0.1); return; }
       if (k === 's' || k === 'S') { turnBy(0, -0.1); return; }
       if (k === 't' || k === 'T') { act('view'); return; }
+      if (k === 'f' || k === 'F') { act('follow'); return; }
       if (k === '+' || k === '=') { act('zin'); return; }
       if (k === '-' || k === '_') { act('zout'); return; }
-      if (k === 'Escape') { if (S.aim) cancelAim(); else act(S.mission ? 'school' : 'home'); return; }
+      if (k === 'Escape') { if (S.aim) cancelAim(); else if (S.follow || S.followPick) stopFollow(); else act(S.mission ? 'school' : 'home'); return; }
     } else if (S.screen === 'jelly') {
       const i = parseInt(k, 10); if (i >= 1 && i <= JTOOLS.length) { act('jtool', JTOOLS[i - 1].id); return; }
       if (k === 'Escape') { act('backspace'); return; }
@@ -1166,6 +1215,7 @@
     // camera: the title drifts gently; missions can follow a planet
     if (S.demo) { S.cam.zoom += (0.62 + Math.sin(S.time * 0.07) * 0.08 - S.cam.zoom) * dt * 0.5; S.cam.yaw += dt * 0.06; }
     if (S.pitchGoal != null) { S.cam.pitch += (S.pitchGoal - S.cam.pitch) * Math.min(1, dt * 5); if (Math.abs(S.pitchGoal - S.cam.pitch) < 0.002) S.pitchGoal = null; }
+    followTick(dt);
     if (S.camGoal) {
       const g = S.camGoal;
       if (g.follow) { const b = S.bodies.find((x) => x.id === g.follow); if (b) { S.cam.x += (b.x - S.cam.x) * Math.min(1, dt * 3); S.cam.y += (b.y - S.cam.y) * Math.min(1, dt * 3); } }

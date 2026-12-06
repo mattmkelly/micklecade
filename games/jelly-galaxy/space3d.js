@@ -47,6 +47,52 @@
     resize();
     return true;
   }
+  // ---- GRAVITY WELLS: a stretchy grid "sheet" that dips under everything heavy (the rubber-sheet picture) ----
+  // Depth comes from the gravity potential (m / distance) of stars, planets and moons, squashed so a star makes a deep
+  // funnel and a planet still makes a dimple you can see. Lines are additive, so they fade to nothing at the edges.
+  const WN = 64;                 // grid cells per side
+  let wells = null, wellH = null;
+  function makeWells() {
+    const segs = (WN + 1) * WN * 2, pos = new Float32Array(segs * 2 * 3), colA = new Float32Array(segs * 2 * 3);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(colA, 3));
+    wells = new T.LineSegments(g, new T.LineBasicMaterial({ vertexColors: true, transparent: true, blending: T.AdditiveBlending, depthWrite: false }));
+    wells.frustumCulled = false; wells.renderOrder = -1;
+    wellH = new Float32Array((WN + 1) * (WN + 1));
+    scene.add(wells);
+  }
+  function wellDepth(bodies, x, y) {
+    let ps = 0, pp = 0;
+    for (const b of bodies) {
+      if (b.group === 'small') continue;
+      const dx = x - b.x, dy = y - b.y, soft = b.r * 1.6;
+      const phi = b.m / Math.sqrt(dx * dx + dy * dy + soft * soft);
+      if (b.group === 'star') ps += phi; else pp += phi;
+    }
+    return -170 * ps / (ps + 4e4) - 75 * pp / (pp + 4000);
+  }
+  function updateWells(bodies, o) {
+    if (!wells) makeWells();
+    wells.visible = true;
+    // the sheet covers the view around the camera target; size in steps of two so it doesn't swim as you zoom
+    const span = Math.pow(2, Math.ceil(Math.log2(Math.max(160, 480 / o.zoom * 1.7)))), cell = span / WN;
+    const x0 = Math.round(o.x / cell) * cell - span / 2, y0 = Math.round(o.y / cell) * cell - span / 2;
+    for (let j = 0; j <= WN; j++) for (let i = 0; i <= WN; i++) wellH[j * (WN + 1) + i] = wellDepth(bodies, x0 + i * cell, y0 + j * cell);
+    const P = wells.geometry.attributes.position.array, C = wells.geometry.attributes.color.array;
+    let k = 0;
+    const put = (i, j) => {
+      const h = wellH[j * (WN + 1) + i];
+      P[k] = x0 + i * cell; P[k + 1] = h; P[k + 2] = y0 + j * cell;
+      // fade out toward the edges; deeper = brighter and bluer-purple
+      const ex = Math.min(i, WN - i, j, WN - j) / (WN * 0.22), fade = Math.min(1, ex) * 0.27, d = Math.min(1, -h / 120);
+      C[k] = (0.25 + 0.55 * d) * fade; C[k + 1] = (0.75 - 0.35 * d) * fade; C[k + 2] = 1.0 * fade;
+      k += 3;
+    };
+    for (let j = 0; j <= WN; j++) for (let i = 0; i < WN; i++) { put(i, j); put(i + 1, j); }
+    for (let i = 0; i <= WN; i++) for (let j = 0; j < WN; j++) { put(i, j); put(i, j + 1); }
+    wells.geometry.attributes.position.needsUpdate = true; wells.geometry.attributes.color.needsUpdate = true;
+  }
+
   function setSize(w, h) { W = w; H = h; if (camera) { camera.aspect = W / H; camera.updateProjectionMatrix(); } }
   function resize() {
     if (!ok) return;
@@ -213,6 +259,7 @@
       } else o.trail.visible = false;
     }
     for (; li < lights.length; li++) { lights[li].visible = false; lights[li].intensity = 0; }
+    if (opts.wells) updateWells(bodies, opts.wells); else if (wells) wells.visible = false;
     for (const [id, o] of objs) if (!seen.has(id)) {
       scene.remove(o.group); scene.remove(o.trail);
       o.trail.geometry.dispose();
