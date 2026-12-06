@@ -64,6 +64,8 @@
     size: { t: 'BIGGER PULLS HARDER!', p: 'A bigger planet has more stuff in it, so its gravity pulls harder. Shrink a planet that has a moon and the moon might drift away!' },
     wells: { t: 'GRAVITY WELLS!', p: 'Heavy things bend space, like a bowling ball on a trampoline. Things roll down into the dips: that is gravity! Stars make deep wells, and bigger planets make deeper dimples.' },
     starsize: { t: 'STAR SIZES!', p: 'Red dwarfs are small and cool. Blue giants are huge and super hot. A bigger star is heavier and pulls harder, so its planets may swing onto new ovals!' },
+    starmerge: { t: 'TWO STARS BECAME ONE!', p: 'When stars crash, the smaller one sinks into the bigger, puffier one, and they turn into one bigger, heavier star. Astronomers have found real stars made this way!' },
+    holestar: { t: 'A BLACK HOLE ATE A STAR!', p: 'Even the biggest star cannot escape a black hole. It gets pulled apart and swallowed, and the black hole grows a little.' },
     gas: { t: 'NO GROUND ON A GAS GIANT!', p: 'A gas giant is a huge ball of gas and clouds with no solid ground, so nothing can make a crater. In 1994 a comet hit Jupiter and left dark spots bigger than Earth that slowly swirled away.' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
@@ -250,7 +252,8 @@
       big.flash = 1;
       burst(ix, iy, '#ffcf6b', 14, 50);
       AU.sfx('gulp');
-      if (small.group !== 'small') learn('fall');
+      if (small.group === 'star') learn(big.kind === 'hole' ? 'holestar' : 'starmerge', true);
+      else if (small.group !== 'small') learn('fall');
       missionEvent({ type: 'fall', body: small });
       if (S.screen === 'jelly' && JW.state.body === small) leaveJelly();
       return;

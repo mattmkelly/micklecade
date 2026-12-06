@@ -88,7 +88,7 @@
         const dx = c.x - a.x, dy = c.y - a.y;
         const rr = a.r + c.r;
         if (dx * dx + dy * dy < rr * rr) {
-          const big = a.m >= c.m ? a : c, small = big === a ? c : a;
+          const big = eater(a, c), small = big === a ? c : a;
           out.push({ big, small, vRel: Math.hypot(a.vx - c.vx, a.vy - c.vy), nx: (small.x - big.x), ny: (small.y - big.y) });
           if (big === a) c.dead = true; else a.dead = true;   // one crash per body per step
         }
@@ -96,6 +96,16 @@
     }
     for (const b of bodies) b.dead = false;
     return out;
+  }
+
+  // Who swallows whom. A black hole always wins (nothing gets out of one). When two stars crash, the smaller one
+  // sinks into the bigger, puffier one (a blue giant is huge and fluffy, a yellow star small and dense), so the bigger
+  // star swallows it even if a resize made it a bit lighter. Everything else: the heavier one keeps the other.
+  function eater(a, c) {
+    const ah = a.kind === 'hole', ch = c.kind === 'hole';
+    if (ah !== ch) return ah ? a : c;
+    if (!ah && a.group === 'star' && c.group === 'star') return a.r >= c.r ? a : c;
+    return a.m >= c.m ? a : c;
   }
 
   // Merge small into big: momentum is kept (that's why the big one gets a little nudge).
@@ -106,6 +116,10 @@
     big.x = (big.x * big.m + small.x * small.m) / m;
     big.y = (big.y * big.m + small.y * small.m) / m;
     if (big.group !== 'star') big.r = Math.min(big.r * Math.cbrt(m / big.m), 22);
+    else if (small.group === 'star') {
+      // two stars become one bigger star (their volumes add); a black hole just gets a bit bigger
+      big.r = big.kind === 'hole' ? Math.min(24, big.r * Math.cbrt(m / big.m)) : Math.min(70, Math.cbrt(big.r ** 3 + small.r ** 3));
+    }
     big.m = m;
   }
 
@@ -201,5 +215,5 @@
     return { pts, end, hit };
   }
 
-  global.GalaxyPhys = { G, STEP, FAR, KINDS, makeBody, accel, step, findCrashes, merge, hostOf, hillRadius, orbitOf, speeds, circleVel, predict };
+  global.GalaxyPhys = { G, STEP, FAR, KINDS, makeBody, accel, step, findCrashes, eater, merge, hostOf, hillRadius, orbitOf, speeds, circleVel, predict };
 })(window);
