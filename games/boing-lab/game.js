@@ -66,7 +66,30 @@
   function say(text) {
     talkT = Math.min(9, 0.6 + text.length * 0.055);
     if (!save.voice || !window.MickleVoice || !MickleVoice.can) return;
-    try { MickleVoice.cancel(); MickleVoice.speak(text, { rate: 0.95 }); } catch (e) { /* */ }
+    const spoken = text.replace(/m\/s²/g, 'meters per second squared');
+    try { MickleVoice.cancel(); MickleVoice.speak(spoken, { rate: 0.95 }); } catch (e) { /* */ }
+  }
+  function setVoice(on) {
+    save.voice = on; persist();
+    const mb = document.getElementById('btn-voice');
+    if (mb) mb.textContent = on ? 'VOICE: ON' : 'VOICE: OFF';
+    if (on) say('I will read things out loud for you!'); else hush();
+  }
+  // a little speaker for voice buttons: sound waves when on, a red X when off
+  function drawSpeaker(x, y, w, h) {
+    const cx = x + w / 2 - 3, cy = y + h / 2;
+    ctx.fillStyle = save.voice ? '#1e3a8a' : '#991b1b';
+    ctx.beginPath(); ctx.moveTo(cx - 5, cy - 2); ctx.lineTo(cx - 2, cy - 2); ctx.lineTo(cx + 2, cy - 5.5); ctx.lineTo(cx + 2, cy + 5.5);
+    ctx.lineTo(cx - 2, cy + 2); ctx.lineTo(cx - 5, cy + 2); ctx.closePath(); ctx.fill();
+    ctx.lineWidth = 1.4;
+    if (save.voice) {
+      ctx.strokeStyle = '#1e3a8a';
+      ctx.beginPath(); ctx.arc(cx + 2.5, cy, 3.5, -0.9, 0.9); ctx.stroke();
+      ctx.beginPath(); ctx.arc(cx + 2.5, cy, 6.5, -0.9, 0.9); ctx.stroke();
+    } else {
+      ctx.strokeStyle = '#dc2626';
+      segPath(cx + 5, cy - 3, cx + 10, cy + 3); ctx.stroke(); segPath(cx + 10, cy - 3, cx + 5, cy + 3); ctx.stroke();
+    }
   }
   function hush() { talkT = 0; try { if (window.MickleVoice) MickleVoice.cancel(); } catch (e) { /* */ } }
 
@@ -768,6 +791,8 @@
     if (backAct) btn('back', 4, 3, 40, 15, '◀ BACK', { act: backAct, size: 7.5, r: 7 });
     if (title) outlined(title, W / 2, TOP / 2 + 0.5, 10.5, '#fff', 'rgba(15,23,42,.55)');
   }
+  function gravOf(g) { return GRAVS.find((v) => Math.abs(v.g - g) < 0.02) || { icon: '🌍', ms2: Math.round(g * 98) / 10 }; }
+  function gravLabel(ms2) { return (ms2 === 0 ? '0' : ms2.toFixed(1)) + ' m/s²'; }
   function shade(hex) {
     const n = parseInt(hex.slice(1), 16);
     const f = (v) => Math.max(0, Math.round(v * 0.7));
@@ -814,7 +839,7 @@
       btn('pg', 165, by + 40, 150, 24, 'PLAYGROUND', { act: () => go('play'), color: '#3b82f6', edge: '#1e40af', size: 11 });
       btn('how', 165, by + 74, 72, 18, 'HOW TO PLAY', { act: openHowTo, size: 7.5, color: '#fde047', text: '#713f12', edge: '#a16207' });
       btn('voice', 243, by + 74, 72, 18, save.voice ? '🔊 VOICE: ON' : '🔈 VOICE: OFF', {
-        act: () => { save.voice = !save.voice; persist(); if (save.voice) say('I will read things out loud for you!'); else hush(); }, size: 7.5,
+        act: () => setVoice(!save.voice), size: 7.5,
       });
       const st = allStars();
       if (st) { drawStar(400, 228, 8, true); text(st + ' / ' + LABS.length * 12, 412, 228.5, 10, '#1e3a8a', 'left', 900); }
@@ -1198,7 +1223,14 @@
       drawParts();
       // ---- top bar
       topBar(null, () => go('hub'), lab.color);
-      outlined((LV.li + 1) + '-' + (LV.j + 1) + '  ' + def.name, 56, TOP / 2 + 0.5, 10, '#fff', 'rgba(15,23,42,.5)', 'left');
+      const ttl = (LV.li + 1) + '-' + (LV.j + 1) + '  ' + def.name;
+      outlined(ttl, 56, TOP / 2 + 0.5, 10, '#fff', 'rgba(15,23,42,.5)', 'left');
+      ctx.font = font(10, 900);
+      const gx = 64 + ctx.measureText(ttl).width, gi = gravOf(def.g == null ? 1 : def.g);
+      ctx.font = font(7, 900);
+      const gtxt = gi.icon + ' ' + gravLabel(gi.ms2), gw = ctx.measureText(gtxt).width + 10;
+      rr(gx, 4, gw, 14, 7); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill();
+      text(gtxt, gx + gw / 2, TOP / 2 + 0.5, 7, '#1e3a8a', 'center', 900);
       const got = LV.world ? LV.world.stars.filter((s) => s.got).length : 0;
       for (let k = 0; k < 2; k++) drawStar(282 + k * 13, TOP / 2, 5, k < got);
       const best = save.stars[starKey(LV.li, LV.j)] || 0;
@@ -1336,9 +1368,14 @@
   function stopIfRunning() { if (LV.mode === 'run' || LV.mode === 'oops') stopLevel(); }
 
   // ---------- PLAYGROUND
+  // g is a multiple of Earth's pull (BoingPhys.G); ms2 is the real value in metres per second squared
   const GRAVS = [
-    { name: 'EARTH', g: 1, icon: '🌍' }, { name: 'MOON', g: 0.17, icon: '🌙' }, { name: 'JUPITER', g: 2.5, icon: '🪐' },
-    { name: 'SPACE', g: 0, icon: '✨' }, { name: 'UPSIDE DOWN', g: -1, icon: '🙃' },
+    { name: 'EARTH', g: 1, ms2: 9.8, icon: '🌍', note: 'normal' },
+    { name: 'MOON', g: 0.165, ms2: 1.6, icon: '🌙', note: 'about 1/6 of Earth' },
+    { name: 'MARS', g: 0.38, ms2: 3.7, icon: '🔴', note: 'about 1/3 of Earth' },
+    { name: 'JUPITER', g: 2.53, ms2: 24.8, icon: '🪐', note: 'about 2½ times Earth' },
+    { name: 'SPACE', g: 0, ms2: 0, icon: '✨', note: 'no pull at all' },
+    { name: 'UPSIDE DOWN', g: -1, ms2: -9.8, icon: '🙃', note: 'pulls UP!' },
   ];
   const PG_BALLS = ['red', 'bowl', 'beach', 'steel', 'super', 'clay', 'balloon'];
   const PG_BUILD = ['ramp', 'long', 'ice', 'carpet', 'tramp', 'bumper', 'fan', 'magnet', 'seesaw'];
@@ -1372,9 +1409,15 @@
       topBar(null, () => go('title'), '#2563eb');
       outlined('PLAYGROUND', 50, TOP / 2 + 0.5, 10, '#fff', 'rgba(15,23,42,.5)', 'left');
       const gv = GRAVS[PG.grav];
+      // gravity readout in the corner of the field
+      glass(W - 118, TOP + 6, 110, 44, 8, 'rgba(255,255,255,.88)');
+      text(gv.icon + ' ' + gv.name, W - 112, TOP + 15, 8, '#475569', 'left', 900);
+      text(gravLabel(gv.ms2), W - 112, TOP + 29, 13, '#1e3a8a', 'left', 900);
+      text(gv.note, W - 112, TOP + 42, 6.5, '#64748b', 'left', 800);
       btn('grav', 140, 3, 112, 15, 'GRAVITY: ' + gv.name, { act: () => { PG.grav = (PG.grav + 1) % GRAVS.length; pgRebuild(); this.gravSay(); }, size: 7.5, r: 7, color: '#fde047', text: '#713f12', edge: '#a16207' });
       btn('slow', 258, 3, 52, 15, PG.slow ? 'SLOW: ON' : 'SLOW-MO', { act: () => { PG.slow = !PG.slow; }, size: 7, r: 7, color: PG.slow ? '#a5f3fc' : '#ffffff' });
       btn('trail', 314, 3, 52, 15, PG.trails ? 'PATHS: ON' : 'PATHS', { act: () => { PG.trails = !PG.trails; pgRebuild(); if (PG.trails) say('Paths show where each ball went. Throw one and see the curve!'); }, size: 7, r: 7, color: PG.trails ? '#a5f3fc' : '#ffffff' });
+      btn('voice', 422, 3, 26, 15, '', { act: () => setVoice(!save.voice), r: 7, color: save.voice ? '#ffffff' : '#fecaca', edge: save.voice ? undefined : '#b91c1c', draw: drawSpeaker });
       btn('clear', 370, 3, 48, 15, 'CLEAR', { act: () => { PG.placed = []; PG.sel = null; PG.world.balls = []; pgRebuild(); sfx.remove(); }, size: 7, r: 7, color: '#fecaca', text: '#991b1b', edge: '#b91c1c' });
       // tray
       const tg = ctx.createLinearGradient(0, TRAY, 0, H);
@@ -1405,8 +1448,9 @@
     },
     gravSay() {
       const n = GRAVS[PG.grav].name;
-      say({ EARTH: 'Earth gravity. Things fall the normal way.', MOON: 'Moon gravity! Things float down slowly.', JUPITER: 'Jupiter gravity! Jupiter is huge, so everything falls super fast.',
-        SPACE: 'Space! No gravity. Things keep going until they bump into something.', 'UPSIDE DOWN': 'Upside down! Now gravity pulls UP. Watch the balloon!' }[n]);
+      say({ EARTH: 'Earth gravity: 9.8 m/s². Things fall the normal way.', MOON: 'Moon gravity: 1.6 m/s². Things float down slowly.',
+        MARS: 'Mars gravity: 3.7 m/s². About one third of Earth.', JUPITER: 'Jupiter gravity: 24.8 m/s²! Jupiter is huge, so everything falls super fast.',
+        SPACE: 'Space! Zero gravity. Things keep going until they bump into something.', 'UPSIDE DOWN': 'Upside down! Gravity is 9.8 m/s², but now it pulls UP. Watch the balloon!' }[n]);
     },
     remove() { if (!PG.sel) return; PG.placed = PG.placed.filter((p) => p !== PG.sel); PG.sel = null; pgRebuild(); sfx.remove(); },
     down(x, y) {
@@ -1464,6 +1508,11 @@
   // ---------------------------------------------------------------- HOW TO PLAY (shared ☰ menu)
   const howBtn = document.getElementById('btn-howto');
   const howBox = document.getElementById('howto');
+  const voiceBtn = document.getElementById('btn-voice');
+  if (voiceBtn) {
+    voiceBtn.textContent = save.voice ? 'VOICE: ON' : 'VOICE: OFF';
+    voiceBtn.addEventListener('click', () => setVoice(!save.voice));
+  }
   function openHowTo() { if (!howBox) return; if (window.MickleMenu) MickleMenu.close(); howBox.hidden = false; }
   function closeHowTo() { if (howBox) howBox.hidden = true; }
   if (howBtn && howBox) {

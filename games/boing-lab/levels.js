@@ -23,6 +23,8 @@
             segs: [FLOOR(232)], loop: 3 } },
         { say: 'Falling things go faster and faster. Look at the dots: they get farther apart as the ball speeds up!',
           demo: { trails: true, balls: [{ kind: 'red', x: 240, y: 30 }], segs: [[0, 236, 480, 236, 'carpet']], loop: 2.2 } },
+        { say: 'Scientists measure gravity. On Earth it is 9.8 m/s². That means every second you fall, you go 9.8 meters per second faster!',
+          demo: { trails: true, balls: [{ kind: 'red', x: 240, y: 30, label: 'EARTH 9.8 m/s²' }], segs: [[0, 236, 480, 236, 'carpet']], loop: 2.2 } },
         { say: 'Heavy or light, things fall at the SAME speed. They land together!',
           demo: { balls: [{ kind: 'bowl', x: 180, y: 40, label: 'HEAVY' }, { kind: 'red', x: 300, y: 40, label: 'LIGHT' }],
             segs: [[0, 232, 480, 232, 'carpet']], loop: 2.5 } },
@@ -233,9 +235,13 @@
     {
       id: 'space', name: 'SPACE LAB', sub: 'Moon, stars, planets', color: '#6366f1', icon: 'planet', space: true,
       learn: [
-        { say: 'The Moon has less gravity than Earth. On the Moon, a jump goes six times higher!',
-          demo: { balls: [{ kind: 'red', x: 140, y: 222, vy: -320, label: 'EARTH' }, { kind: 'red', x: 340, y: 222, vy: -320, lift: 0.17, label: 'MOON' }],
+        { say: 'Earth pulls at 9.8 m/s². The Moon only pulls at 1.6 m/s², about one sixth as much. On the Moon, a jump goes six times higher!',
+          demo: { balls: [{ kind: 'red', x: 140, y: 222, vy: -320, label: 'EARTH 9.8' }, { kind: 'red', x: 340, y: 222, vy: -320, lift: 0.165, label: 'MOON 1.6' }],
             segs: [FLOOR(232)], trails: true, loop: 4.5 } },
+        { say: 'Every planet pulls with a different strength. Mars: 3.7 m/s². Earth: 9.8 m/s². Giant Jupiter: 24.8 m/s²! A stronger pull makes things fall faster.',
+          demo: { balls: [{ kind: 'red', x: 75, y: 50, lift: 0.165, label: 'MOON 1.6' }, { kind: 'red', x: 185, y: 50, lift: 0.38, label: 'MARS 3.7' },
+            { kind: 'red', x: 295, y: 50, label: 'EARTH 9.8' }, { kind: 'red', x: 405, y: 50, lift: 2.53, label: 'JUPITER 24.8' }],
+            segs: [[0, 232, 480, 232, 'carpet']], trails: true, loop: 4 } },
         { say: 'Far out in space there is almost no pull. A moving thing keeps going straight... forever!',
           demo: { g: 0, balls: [{ kind: 'super', x: 60, y: 120, vx: 160, vy: 0 }], trails: true, loop: 3 } },
         { say: 'Big things like planets pull with gravity. Their pull bends a path into a curve.',
@@ -248,7 +254,7 @@
         demo: { g: 0, trails: true, balls: [{ kind: 'super', x: 60, y: 130, vx: 150, vy: -20 }] },
       },
       levels: [
-        { name: 'MOON JUMP', g: 0.17, tip: 'Low gravity! The ball drifts slowly. Bounce it over the big wall.',
+        { name: 'MOON JUMP', g: 0.165, tip: 'Moon gravity is only 1.6 m/s². The ball drifts slowly. Bounce it over the big wall.',
           fact: 'On the Moon, gravity pulls weakly, so things fly high and land slowly.',
           drops: [{ kind: 'red', x: 60, y: 40 }],
           segs: [FLOOR(232), [220, 140, 220, 232, 'wall']],
