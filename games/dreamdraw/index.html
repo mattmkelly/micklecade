@@ -130,6 +130,7 @@
   .board .word { position: absolute; left: .4em; top: .4em; padding: .15em .5em; border-radius: .4em; background: var(--rc); color: #fff; font-weight: 900; font-size: .7em; letter-spacing: .05em; }
   .board .replay { position: absolute; right: .35em; bottom: .35em; padding: .25em .55em; border-radius: .6em; background: rgba(46,26,71,.75); color: #fff; font-weight: 900; font-size: .78em; }
   .say { flex: 1; min-height: 0; overflow-y: auto; color: #fff; font-weight: 800; font-size: 1.12em; line-height: 1.3; text-shadow: 0 .06em .15em rgba(0,0,0,.4); scrollbar-width: thin; }
+  .say .tip { display: block; margin-top: .5em; font-size: .8em; color: #fde68a; }
   .say .stepn { display: block; font-size: .7em; letter-spacing: .08em; opacity: .75; margin-bottom: .2em; }
   .stepnav { display: flex; align-items: center; gap: .5em; }
   .stepnav .go { font-size: 1.05em; padding: .5em 1em; }
@@ -217,13 +218,13 @@
     <div id="stage">
       <div id="screen"></div>
     </div>
-    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas!</div>
+    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, FILL is a paint bucket that colors in a shape, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas!</div>
   </div>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="lessons.js?v=1"></script>
-  <script src="game.js?v=2"></script>
+  <script src="game.js?v=3"></script>
 </body>
 </html>

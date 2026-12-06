@@ -344,10 +344,63 @@
   const SIZES = { pencil: [3, 6, 11], marker: [9, 17, 30], eraser: [16, 32, 64] };
   const tools = { tool: 'pencil', color: 0, size: 1, grid: !!save.grid };
 
+  // PAINT BUCKET: fills the area under (sx, sy) that matches the colour there, stopping at lines. Empty paper is filled
+  // BEHIND the lines (so their soft edges stay crisp); an already-coloured area is recoloured in place. Fills are stored
+  // as strokes { t: 'fill', c, p: [x, y] } and re-run whenever the page is redrawn, so undo and frames just work.
+  let fillCv = null;
+  function floodFill(c, sx, sy, hex) {
+    const W = c.canvas.width, H = c.canvas.height;
+    sx = Math.max(0, Math.min(W - 1, sx | 0)); sy = Math.max(0, Math.min(H - 1, sy | 0));
+    const im = c.getImageData(0, 0, W, H), d = im.data;
+    const k0 = (sy * W + sx) * 4, r0 = d[k0], g0 = d[k0 + 1], b0 = d[k0 + 2], empty = d[k0 + 3] < 128;
+    const same = (i) => { const k = i * 4; return empty ? d[k + 3] < 128 : d[k + 3] >= 128 && Math.abs(d[k] - r0) + Math.abs(d[k + 1] - g0) + Math.abs(d[k + 2] - b0) < 90; };
+    let mask = new Uint8Array(W * H);
+    let bx0 = sx, bx1 = sx, by0 = sy, by1 = sy;      // box around the fill, so the rest only touches that
+    const stack = [sx, sy];
+    while (stack.length) {
+      const y = stack.pop(); let x = stack.pop(), i = y * W + x;
+      if (mask[i] || !same(i)) continue;
+      while (x > 0 && !mask[i - 1] && same(i - 1)) { x--; i--; }
+      let up = false, dn = false;
+      if (x < bx0) bx0 = x; if (y < by0) by0 = y; if (y > by1) by1 = y;
+      for (; x < W && !mask[i] && same(i); x++, i++) {
+        if (x > bx1) bx1 = x;
+        mask[i] = 1;
+        if (y > 0) { const u = !mask[i - W] && same(i - W); if (u && !up) stack.push(x, y - 1); up = u; }
+        if (y < H - 1) { const v = !mask[i + W] && same(i + W); if (v && !dn) stack.push(x, y + 1); dn = v; }
+      }
+    }
+    // grow the fill a little so it tucks under the lines' soft edges
+    const grow = empty ? 3 : 1;
+    bx0 = Math.max(0, bx0 - grow); by0 = Math.max(0, by0 - grow); bx1 = Math.min(W - 1, bx1 + grow); by1 = Math.min(H - 1, by1 + grow);
+    for (let pass = 0; pass < grow; pass++) {
+      const m2 = mask.slice();
+      for (let y = by0; y <= by1; y++) for (let x = bx0, i = y * W + bx0; x <= bx1; x++, i++) {
+        if (mask[i]) continue;
+        if ((x > 0 && mask[i - 1]) || (x < W - 1 && mask[i + 1]) || (y > 0 && mask[i - W]) || (y < H - 1 && mask[i + W])) m2[i] = 1;
+      }
+      mask = m2;
+    }
+    const [R, G, B] = hexRGB(hex), bw = bx1 - bx0 + 1, bh = by1 - by0 + 1;
+    if (empty) {
+      if (!fillCv || fillCv.width !== W || fillCv.height !== H) fillCv = makeCanvas(W, H);
+      const fx = fillCv.getContext('2d'), out = fx.createImageData(bw, bh), o = out.data;
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) {
+        if (!mask[(y + by0) * W + x + bx0]) continue;
+        const k = (y * bw + x) * 4; o[k] = R; o[k + 1] = G; o[k + 2] = B; o[k + 3] = 255;
+      }
+      fx.clearRect(0, 0, W, H); fx.putImageData(out, bx0, by0);
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'destination-over'; c.drawImage(fillCv, bx0, by0, bw, bh, bx0, by0, bw, bh); c.restore();
+    } else {
+      for (let y = by0; y <= by1; y++) for (let x = bx0, i = y * W + bx0; x <= bx1; x++, i++) if (mask[i]) { d[i * 4] = R; d[i * 4 + 1] = G; d[i * 4 + 2] = B; d[i * 4 + 3] = 255; }
+      c.putImageData(im, 0, 0, bx0, by0, bw, bh);
+    }
+  }
   function renderStrokes(c, strokes, tint) {
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const s of strokes) {
       if (s.t === 'clear') { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); continue; }
+      if (s.t === 'fill') { c.globalCompositeOperation = 'source-over'; floodFill(c, s.p[0], s.p[1], tint || s.c); continue; }
       c.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
       const col = s.t === 'eraser' ? '#000' : (tint || s.c), p = s.p;
       if (p.length <= 2) { c.beginPath(); c.arc(p[0], p[1], s.w / 2, 0, Math.PI * 2); c.fillStyle = col; c.fill(); continue; }
@@ -425,6 +478,13 @@
       e.preventDefault();
       pid = e.pointerId; try { ink.setPointerCapture(pid); } catch (er) { /* */ }
       const [x, y] = toPaper(e);
+      if (tools.tool === 'fill') {
+        const f = { t: 'fill', c: COLORS[tools.color], p: [Math.round(x), Math.round(y)] };
+        if (tools.color > 1) P.used.color = true;
+        P.strokes().push(f); floodFill(ic, f.p[0], f.p[1], f.c); blip(520, 0.08);
+        try { ink.releasePointerCapture(pid); } catch (er) { /* */ }
+        pid = null; P.onChange(); return;
+      }
       const t = tools.tool, w = SIZES[t][tools.size] * (e.pointerType === 'pen' && e.pressure > 0 ? 0.5 + e.pressure : 1);
       live = { t, c: t === 'eraser' ? null : COLORS[tools.color], w: Math.round(w * 10) / 10, p: [Math.round(x), Math.round(y)] };
       if (t !== 'eraser' && tools.color > 1) P.used.color = true;
@@ -457,7 +517,7 @@
     o = o || {};
     const szDot = (k) => [0.45, 0.75, 1.15][k];
     return '<div class="tools">' +
-      [['pencil', '✏️', 'PENCIL'], ['marker', '🖍️', 'MARKER'], ['eraser', '🧽', 'ERASER']].map((t) =>
+      [['pencil', '✏️', 'PENCIL'], ['marker', '🖍️', 'MARKER'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER']].map((t) =>
         '<button class="tbtn nav' + (tools.tool === t[0] ? ' on' : '') + '" data-act="tool" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
       '<span class="tsep"></span>' +
       [0, 1, 2].map((k) => '<button class="szb nav' + (tools.size === k ? ' on' : '') + '" data-act="size" data-v="' + k + '"><b style="width:' + szDot(k) + 'em;height:' + szDot(k) + 'em"></b></button>').join('') +
@@ -619,7 +679,7 @@
     const s = lessonState, les = s.les;
     s.i = Math.max(0, Math.min(les.steps.length - 1, i)); s.w.i = s.i; s.t = 0;
     const st = les.steps[s.i], last = s.i === les.steps.length - 1;
-    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say);
+    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say) + (st.color && !les.flip ? '<span class="tip">🪣 Tip: pick a color, tap FILL, then tap inside a shape to fill it in. Gaps in the lines let the paint leak out, so close them up first!</span>' : '');
     screen.querySelector('.dots').innerHTML = les.steps.map((x, k) => '<i class="' + (k === s.i ? 'on' : k < s.i ? 'done' : '') + '"></i>').join('');
     const nb = screen.querySelector('[data-act="next"]');
     nb.textContent = last ? 'I DID IT! ★' : 'NEXT ▶'; nb.classList.toggle('gold', last);
