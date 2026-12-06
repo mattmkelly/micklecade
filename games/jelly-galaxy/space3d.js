@@ -139,7 +139,7 @@
         const disk = new T.Mesh(new T.RingGeometry(1.5, 3.4, 64), new T.MeshBasicMaterial({ color: 0xffa860, side: T.DoubleSide, transparent: true, opacity: 0.85, blending: T.AdditiveBlending, depthWrite: false }));
         disk.rotation.x = -Math.PI / 2 + 0.25; o.disk = disk; o.group.add(disk);
       } else {
-        o.mesh = new T.Mesh(SPHERE_LO, new T.MeshBasicMaterial({ color: col(b.col) }));
+        o.mesh = new T.Mesh(SPHERE_HI, new T.MeshBasicMaterial({ color: col(b.col) }));   // smooth even when a star is HUGE
       }
       const sp = new T.Sprite(new T.SpriteMaterial({ map: GLOW, color: col(b.glow), blending: T.AdditiveBlending, depthWrite: false, transparent: true }));
       sp.scale.setScalar(b.kind === 'hole' ? 9 : 7); o.glow = sp; o.group.add(sp);

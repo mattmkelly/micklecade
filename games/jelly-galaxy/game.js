@@ -26,7 +26,7 @@
     screen: 'title', bodies: [], tool: 'planet', kinds: { star: 'sun', planet: 'rocky' }, paused: false, speed: 1,
     cam: { x: 0, y: 0, zoom: 0.75, yaw: 0, pitch: TILT }, pitchGoal: null, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
     mission: null, demo: false, toast: null, toastQ: [], jellyFrom: null, cursor: { x: 240, y: 135, show: 0 },
-    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null, follow: null, followPick: false, cine: null,
+    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2, star: 2 }, edit: null, follow: null, followPick: false, cine: null,
   };
   const SPEEDS = [0.5, 1, 2, 4];
   for (let i = 0; i < 170; i++) S.starsBg.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, tw: Math.random() * 6 });
@@ -63,6 +63,7 @@
     hole: { t: 'BLACK HOLE!', p: 'A black hole squeezes so much stuff into such a tiny space that not even light can escape once it gets too close.' },
     size: { t: 'BIGGER PULLS HARDER!', p: 'A bigger planet has more stuff in it, so its gravity pulls harder. Shrink a planet that has a moon and the moon might drift away!' },
     wells: { t: 'GRAVITY WELLS!', p: 'Heavy things bend space, like a bowling ball on a trampoline. Things roll down into the dips: that is gravity! Stars make deep wells, and bigger planets make deeper dimples.' },
+    starsize: { t: 'STAR SIZES!', p: 'Red dwarfs are small and cool. Blue giants are huge and super hot. A bigger star is heavier and pulls harder, so its planets may swing onto new ovals!' },
     gas: { t: 'NO GROUND ON A GAS GIANT!', p: 'A gas giant is a huge ball of gas and clouds with no solid ground, so nothing can make a crater. In 1994 a comet hit Jupiter and left dark spots bigger than Earth that slowly swirled away.' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
@@ -98,11 +99,21 @@
   const NAMES = ['ZOOBA', 'PLINK', 'MOOFY', 'GLORP', 'BIMBLE', 'ZINKO', 'WUMPUS', 'TUFFLE', 'QUIBBY', 'SPLOOT', 'NUBBIN', 'FIZZLE',
     'JUJU', 'BOPPO', 'KAZOO', 'WIBBLE', 'NOODLE', 'PIPPIN', 'ZORBLE', 'GUMDROP', 'SNORKEL', 'TWINKLE', 'BLOOP', 'DOODLE',
     'MUFFIN', 'ZAPPO', 'PUDDLE', 'WIGGLE', 'FLUMP', 'YOYO', 'BIBBO', 'CRUMPET', 'MARBLO', 'TOFFEE', 'SQUIDGE', 'BUBBA'];
+  // stars get names too, and a star's name names its whole solar system ("THE SUNNY SYSTEM")
+  const STAR_NAMES = ['SUNNY', 'BLAZE', 'GLOWY', 'SPARKLE', 'TOASTY', 'GOLDIE', 'FLARE', 'BEAMO', 'SIZZLE', 'DAZZLE', 'EMBER', 'TWINKLE TOES',
+    'SUNBUN', 'LUMI', 'RADIA', 'HOTCAKE', 'NOVA', 'GLIMMER', 'SOLLY', 'BRIGHTY'];
   function nameFor(b) {
-    if (b.title || (b.group !== 'planet' && b.group !== 'moon')) return;
+    if (b.title || (b.group !== 'planet' && b.group !== 'moon' && b.group !== 'star')) return;
+    const list = b.group === 'star' ? STAR_NAMES : NAMES;
     const used = new Set(S.bodies.map((c) => c.title));
-    const free = NAMES.filter((n) => !used.has(n));
-    b.title = free.length ? free[Math.floor(Math.random() * free.length)] : NAMES[b.id % NAMES.length] + ' ' + (Math.floor(b.id / NAMES.length) + 1);
+    const free = list.filter((n) => !used.has(n));
+    b.title = free.length ? free[Math.floor(Math.random() * free.length)] : list[b.id % list.length] + ' ' + (Math.floor(b.id / list.length) + 1);
+  }
+  // the system is named after its heaviest star
+  function sysName() {
+    let best = null; for (const b of S.bodies) if (b.group === 'star' && (!best || b.m > best.m)) best = b;
+    if (best && !best.title) nameFor(best);
+    return best ? 'THE ' + best.title + ' SYSTEM' : '';
   }
   function ageText(b) { const y = b.years || 0; return y === 0 ? 'BRAND NEW' : y === 1 ? '1 YEAR OLD' : y + ' YEARS OLD'; }
   function addBody(kind, x, y, vx, vy) {
@@ -120,12 +131,14 @@
   // sizes: radius times s, and mass times s cubed (a bigger ball holds a lot more stuff), so a bigger planet pulls harder
   const SIZES = [{ n: 'TINY', s: 0.6 }, { n: 'SMALL', s: 0.8 }, { n: 'MEDIUM', s: 1 }, { n: 'BIG', s: 1.3 }, { n: 'HUGE', s: 1.6 }];
   function sizeOf(b) { return b.sizeI == null ? 2 : b.sizeI; }
+  // real stars are different: a star twice as wide is only a bit over twice as heavy (mass ~ radius^1.25)
+  function massF(group, f) { return group === 'star' ? Math.pow(f, 1.25) : f * f * f; }
   function setSize(b, i) {
     i = Math.max(0, Math.min(SIZES.length - 1, i));
     const f = SIZES[i].s / SIZES[sizeOf(b)].s;
-    b.r = Math.min(22, b.r * f); b.m *= f * f * f; b.sizeI = i;
+    b.r = Math.min(b.group === 'star' ? 70 : 22, b.r * f); b.m *= massF(b.group, f); b.sizeI = i;
   }
-  function placeSize(kind) { const g = P.KINDS[kind].group; return S.mission || !S.size[g] ? 2 : S.size[g]; }
+  function placeSize(kind) { const g = P.KINDS[kind].group; return S.mission || S.size[g] == null ? 2 : S.size[g]; }
   function stars() { return S.bodies.filter((b) => b.group === 'star'); }
   function hostAt(x, y, m) { return P.hostOf({ x, y, m, r: 1 }, S.bodies); }
 
@@ -407,6 +420,16 @@
       }
       return;
     }
+    if (b.group === 'star' && !S.demo && !S.cine && b.title) {
+      const ty = q.y - r * 1.25 - 5;
+      c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+      c.font = '900 7.5px system-ui, sans-serif'; c.lineWidth = 2.5; c.strokeStyle = 'rgba(12,6,34,.85)';
+      c.strokeText('★ ' + b.title, q.x, ty); c.fillStyle = b.kind === 'hole' ? '#d8b4fe' : '#ffe9a0'; c.fillText('★ ' + b.title, q.x, ty);
+    }
+    if (b.group === 'star' && S.edit && S.edit.b === b) {
+      c.strokeStyle = '#67e8f9'; c.lineWidth = 1.4; c.setLineDash([3, 2.5]); c.lineDashOffset = -S.time * 8;
+      c.beginPath(); c.arc(q.x, q.y, r + 5, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    }
     if (b.group !== 'planet' && b.group !== 'moon') return;
     if (b.flash > 0.02) { c.globalAlpha = b.flash; c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(q.x, q.y, r * 1.6, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     // name + age label (moons only when zoomed in, so it doesn't get crowded)
@@ -459,7 +482,7 @@
     }
     const v = aimVelocity(a);
     const k = P.KINDS[a.kind], sz = SIZES[placeSize(a.kind)].s;
-    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m * sz * sz * sz, r: k.r * sz, group: k.group }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
+    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m * massF(k.group, sz), r: k.r * sz, group: k.group }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
   }
   function drawAim(c) {
     const a = S.aim; if (!a) return;
@@ -630,10 +653,10 @@
     if (type === 'ride') { sh.b = pick(planets); sh.pitch = rnd(0.22, 0.4); sh.zoom = rnd(2, 3); sh.off = rnd(-0.5, 0.5); sh.cap = nm(sh.b) + ' GOES ROUND'; }
     if (type === 'flyby') { sh.b = pick(planets); sh.pitch = rnd(0.3, 0.95); sh.zoom = rnd(3.5, 5); sh.cap = 'CLOSE TO ' + nm(sh.b); }
     if (type === 'moon') { sh.b = pick(moons); sh.pitch = rnd(0.25, 0.5); sh.zoom = rnd(3.5, 5.5); sh.off = rnd(-0.6, 0.6); sh.cap = nm(sh.b) + ', A MOON'; }
-    if (type === 'star') { sh.b = pick(st); sh.pitch = rnd(0.16, 0.32); sh.zoom = rnd(1.4, 2.2); sh.cap = 'THE ' + sh.b.name; }
+    if (type === 'star') { sh.b = pick(st); sh.pitch = rnd(0.16, 0.32); sh.zoom = rnd(1.4, 2.2); sh.cap = (sh.b.title ? sh.b.title + ', ' : '') + 'THE ' + sh.b.name; }
     if (type === 'chase') { sh.b = pick(smalls); sh.pitch = rnd(0.25, 0.45); sh.zoom = rnd(2.2, 3.4); sh.off = rnd(-0.4, 0.4); sh.cap = 'A ' + sh.b.name + ' ZOOMS BY'; }
-    if (type === 'wide') { sh.pitch = rnd(0.45, 0.85); sh.cap = 'THE WHOLE SYSTEM'; }
-    if (type === 'top') { sh.pitch = 1.5; sh.cap = 'FROM ABOVE'; }
+    if (type === 'wide') { sh.pitch = rnd(0.45, 0.85); sh.cap = sysName() || 'THE WHOLE SYSTEM'; }
+    if (type === 'top') { sh.pitch = 1.5; sh.cap = (sysName() || 'THE SYSTEM') + ' FROM ABOVE'; }
     return sh;
   }
   function startCine() {
@@ -745,7 +768,7 @@
     const tapped = downAt && Math.hypot(sx - downAt.sx, sy - downAt.sy) < 6;
     if (S.tool === 'paint' && downAt) {
       const b = tapped ? bodyAt(sx, sy, 10) : null;
-      if (b && (b.group === 'planet' || b.group === 'moon')) openEdit(b);
+      if (b && (b.group === 'planet' || b.group === 'moon' || b.group === 'star')) openEdit(b);
       else if (tapped && S.edit) closeEdit();
       downAt = null; return;
     }
@@ -957,6 +980,14 @@
         '<button class="key wide" data-act="key" data-v=" ">SPACE</button><button class="key wide" data-act="kback">⌫</button><button class="key wide" data-act="kdice">🎲</button>' +
         '<button class="key wide go" data-act="kdone">✓ DONE</button></div></div>';
     }
+    if (b.group === 'star') {
+      return '<div class="edit glass"><div class="eh"><b class="nm">★ ' + esc(b.title || b.name) + '</b><button class="btn small" data-act="ename">✏️ NAME IT</button><span class="sp"></span><button class="btn small" data-act="eclose">✕</button></div>' +
+        '<div class="er"><span>' + esc(b.name) + ' &middot; its name names the whole solar system:</span></div>' +
+        '<div class="er"><b class="sysn">' + esc(sysName()) + '</b></div>' +
+        '<div class="er"><span class="el">SIZE</span><button class="btn small" data-act="esize" data-v="-1"' + (sizeOf(b) === 0 ? ' disabled' : '') + '>− SHRINK</button>' +
+        '<span class="szn">' + SIZES[sizeOf(b)].n + '</span><button class="btn small" data-act="esize" data-v="1"' + (sizeOf(b) === SIZES.length - 1 ? ' disabled' : '') + '>+ GROW</button></div>' +
+        (S.screen === 'jelly' ? '' : '<div class="er"><button class="btn small" data-act="efollow">🎥 FOLLOW</button></div>') + '</div>';
+    }
     const p = b.paint || {}, L = JW.LOOKS[b.kind] || JW.LOOKS.rocky, look = JW.lookFor(b), si = sizeOf(b);
     const style = p.style || (L.bands ? 'stripes' : L.glow ? 'glow' : 'plain');
     const ring = p.ring != null ? p.ring : b.kind === 'giant';
@@ -983,12 +1014,16 @@
       case 'ename': AU.sfx('tool'); e.kb = true; e.text = ''; break;
       case 'key': if ((e.text || '').length < 10) e.text = (e.text || '') + v; AU.sfx('tap'); break;
       case 'kback': e.text = (e.text || '').slice(0, -1); AU.sfx('tap'); break;
-      case 'kdice': { const used = new Set(S.bodies.map((c) => c.title)); const free = NAMES.filter((n) => !used.has(n)); e.text = free[Math.floor(Math.random() * free.length)] || 'ZOOBA'; AU.sfx('boing'); break; }
-      case 'kdone': if (e.text && e.text.trim()) b.title = e.text.trim(); e.kb = false; AU.sfx('place'); break;
+      case 'kdice': { const used = new Set(S.bodies.map((c) => c.title)); const free = (b.group === 'star' ? STAR_NAMES : NAMES).filter((n) => !used.has(n)); e.text = free[Math.floor(Math.random() * free.length)] || 'ZOOBA'; AU.sfx('boing'); break; }
+      case 'kdone':
+        if (e.text && e.text.trim()) b.title = e.text.trim();
+        e.kb = false; AU.sfx('place');
+        if (b.group === 'star' && sysName().indexOf(b.title) >= 0) popText(b.x, b.y, 'WELCOME TO ' + sysName() + '!');
+        break;
       case 'esize': {
         const was = sizeOf(b); setSize(b, was + (+v)); if (sizeOf(b) === was) return;
         b.flash = 1; AU.sfx(+v > 0 ? 'squish' : 'dig'); burst(b.x, b.y, '#bfe9ff', 10, 30);
-        learn('size'); break;
+        learn(b.group === 'star' ? 'starsize' : 'size'); break;
       }
       case 'eland': paintOf(b).land = +v < 0 ? null : +v; JW.repaint(b); AU.sfx('squish'); break;
       case 'esea': paintOf(b).sea = v === 'none' ? 'none' : +v; JW.repaint(b); AU.sfx('boing'); break;
@@ -1030,6 +1065,7 @@
       h = '<div class="scr">';
       if (m) h += '<div class="goal glass"><b>' + (m.def.predict ? 'GUESS' : 'GOAL') + '</b><span>' + esc(m.def.goal) + '</span></div>';
       h += '<div class="hud-top">';
+      if (!m) { const sn = sysName(); if (sn) h += '<span class="sysname">☀ ' + esc(sn) + '</span>'; }
       if (m) h += '<button class="btn small" data-act="reset">↺ RESET</button><button class="btn small" data-act="school">✕ MISSIONS</button>';
       else h += '<button class="btn small' + (save.helper ? ' on' : '') + '" data-act="helper">ORBIT HELP: ' + (save.helper ? 'ON' : 'OFF') + '</button>' +
         '<button class="btn small' + (save.trails ? ' on' : '') + '" data-act="trails">TRAILS</button>' +
@@ -1039,9 +1075,9 @@
       if (!(m && m.def.predict)) {
         const tools = TOOLS.filter((t) => !m || m.def.tools.includes(t.id) || t.id === 'grab');
         h += '<div class="tools glass">' + tools.map((t) => '<button class="tool' + (S.tool === t.id ? ' on' : '') + '" data-act="tool" data-v="' + t.id + '">' + ICONS[t.id] + '<span>' + t.label + '</span></button>').join('') + '</div>';
-        const sub = SUBKINDS[S.tool], sized = !m && (S.tool === 'planet' || S.tool === 'moon');
+        const sub = SUBKINDS[S.tool], sized = !m && (S.tool === 'planet' || S.tool === 'moon' || S.tool === 'star');
         let kh = '';
-        if (sub && (!m || m.def.tools.includes(S.tool))) kh += sub.map((k) => { const K = P.KINDS[k]; return '<button class="kind' + (S.kinds[S.tool] === k ? ' on' : '') + '" data-act="kind" data-v="' + k + '"><i style="background:' + (k === 'hole' ? 'radial-gradient(#000 45%, #b06bff)' : K.col) + '"></i>' + K.name + '</button>'; }).join('');
+        if (sub && (!m || m.def.tools.includes(S.tool))) kh += sub.map((k) => { const K = P.KINDS[k]; return '<button class="kind' + (S.kinds[S.tool] === k ? ' on' : '') + '" data-act="kind" data-v="' + k + '"><i style="background:' + (k === 'hole' ? 'radial-gradient(#000 45%, #b06bff)' : K.col) + (K.group === 'star' ? ';width:' + (0.55 + K.r / 36 * 0.95).toFixed(2) + 'em;height:' + (0.55 + K.r / 36 * 0.95).toFixed(2) + 'em' : '') + '"></i>' + K.name + '</button>'; }).join('');
         let sh = '';
         if (sized) sh = '<span class="klbl">SIZE: ' + SIZES[S.size[S.tool]].n + '</span>' + SIZES.map((z, i) => '<button class="kind dot' + (S.size[S.tool] === i ? ' on' : '') + '" data-act="psize" data-v="' + i + '" title="' + z.n + '"><i style="width:' + (0.45 + i * 0.22) + 'em;height:' + (0.45 + i * 0.22) + 'em;background:#fff"></i></button>').join('');
         if (kh) h += '<div class="kinds glass">' + kh + '</div>';

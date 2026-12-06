@@ -81,6 +81,8 @@
   /* in-game HUD */
   .hud-top { position: absolute; top: .55em; left: 3.4em; right: .55em; display: flex; gap: .4em; align-items: center; justify-content: flex-end; flex-wrap: wrap; pointer-events: none; }
   .hud-top .sp { flex: 1; }
+  .hud-top .sysname { margin-right: auto; font-weight: 900; font-size: .85em; letter-spacing: .08em; color: #ffe9a0; text-shadow: 0 .1em .4em #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .edit .sysn { font-size: 1.15em; color: #ffe9a0; letter-spacing: .06em; }
   .hud-top .lbl { pointer-events: none; font-weight: 900; font-size: 1.1em; text-shadow: 0 .1em .4em #000; }
   .tools { position: absolute; left: 50%; bottom: .5em; transform: translateX(-50%); display: flex; gap: .3em; padding: .35em; border-radius: 1.2em; }
   .tool { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em; width: 4.4em; height: 4.4em; border-radius: .9em;
@@ -213,7 +215,7 @@
             <li>🎬 CINEMA lets the camera pick pretty views by itself and cut between them, like a space movie, in slow motion. Tap anywhere to stop.</li>
             <li>GRAVITY WELLS shows space as a stretchy sheet: heavy things make dips, and everything rolls toward them.</li>
             <li>GRAB moves things (drag empty space to slide the view), ZAP takes them away.</li>
-            <li>CHANGE, then tap a planet or moon: give it a NAME, make it GROW or SHRINK, paint its land and sea, pick a look (stripes, spots, glowy, a ring) or make a crater. Bigger planets pull harder! Pick a SIZE before you place one, too.</li>
+            <li>CHANGE, then tap a star to name it (that names your whole solar system!) or make it bigger or smaller, or tap a planet or moon: give it a NAME, make it GROW or SHRINK, paint its land and sea, pick a look (stripes, spots, glowy, a ring) or make a crater. Bigger planets pull harder! Pick a SIZE before you place one, too.</li>
             <li>STAR SCHOOL has missions that teach how orbits really work.</li>
             <li>Controller: stick moves the pointer, hold A and push the stick to aim, LB / RB change tools, right stick turns the view, Y visits a planet, B goes back, X pauses. Keys: 1-8 tools, Q E W S turn, T top view, Space pause, M music.</li>
           </ul>
@@ -235,9 +237,9 @@
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0"></script>
   <script src="../../shared/three.min.js"></script>
   <script src="audio.js?v=1"></script>
-  <script src="physics.js?v=10"></script>
+  <script src="physics.js?v=11"></script>
   <script src="jelly.js?v=8"></script>
-  <script src="space3d.js?v=5"></script>
-  <script src="game.js?v=24"></script>
+  <script src="space3d.js?v=6"></script>
+  <script src="game.js?v=27"></script>
 </body>
 </html>

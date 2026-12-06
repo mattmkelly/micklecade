@@ -13,8 +13,8 @@
   // What can be placed. m = mass, r = drawn / crash radius.
   const KINDS = {
     sun:    { group: 'star',   name: 'YELLOW STAR', m: 3e6,   r: 18, col: '#ffd34d', glow: '#ffb020' },
-    red:    { group: 'star',   name: 'RED DWARF',   m: 1.4e6, r: 12, col: '#ff7a4d', glow: '#ff3b1f' },
-    blue:   { group: 'star',   name: 'BLUE GIANT',  m: 6e6,   r: 26, col: '#bfe3ff', glow: '#5aa8ff' },
+    red:    { group: 'star',   name: 'RED DWARF',   m: 1.4e6, r: 9, col: '#ff7a4d', glow: '#ff3b1f' },
+    blue:   { group: 'star',   name: 'BLUE GIANT',  m: 6e6,   r: 36, col: '#bfe3ff', glow: '#5aa8ff' },
     hole:   { group: 'star',   name: 'BLACK HOLE',  m: 8e6,   r: 9,  col: '#000000', glow: '#b06bff' },
     rocky:  { group: 'planet', name: 'ROCKY PLANET', m: 3e4,  r: 7,  col: '#5fd38a' },
     ocean:  { group: 'planet', name: 'OCEAN PLANET', m: 3.5e4,  r: 8,  col: '#4aa8ff' },
