@@ -43,6 +43,8 @@
     }
 
     fit(true);
+    // a game that turns its frame (sideways 480x270 <-> upright 270x480) calls ctx.setFrame(w, h)
+    ctx.setFrame = function (nw, nh) { w = nw; h = nh; fit(true); };
     // Watch the canvas itself, not just the window: a canvas that starts hidden (a menu
     // screen) or is still being laid out gets re-measured once it has a real size.
     if (global.ResizeObserver) new ResizeObserver(function () { fit(false); }).observe(canvas);

@@ -189,6 +189,27 @@
   .hw-foot { display: flex; justify-content: center; }
   .hw-foot button { font: 900 1.1em system-ui, sans-serif; color: #fff; border: 0; border-radius: 999px; padding: .45em 1.6em; cursor: pointer;
     background: linear-gradient(#4ade80, #16a34a); box-shadow: 0 .2em 0 #166534; }
+
+  /* ---- upright (html.tall): a 9:16 stage, 36em wide and 64em tall; the frame is 270 x 480 ---- */
+  html.tall #wrap { width: min(100%, calc((100vh - 28px) * 9 / 16 + 16px)); width: min(100%, calc((100dvh - 28px) * 9 / 16 + 16px)); }
+  html.tall #stage { aspect-ratio: 9 / 16; }
+  html.tall #howto { font-size: clamp(9px, 3.4vw, 16px); padding: 1em; }
+  html.tall .hw-steps { grid-template-columns: 1fr; }
+  /* tools wrap to two rows of five; kinds and sizes sit above them; the round buttons go up the right edge */
+  html.tall .tools { flex-wrap: wrap; justify-content: center; max-width: 22.5em; width: max-content; bottom: .6em; }
+  html.tall .tools.two ~ .kinds { bottom: 10em; }
+  html.tall .tools.two ~ .kinds.sizes { bottom: 12.9em; }
+  html.tall .tools.two ~ .kinds.sizes.low { bottom: 10em; }
+  html.tall .side { top: 6.4em; bottom: auto; }
+  html.tall .follow { top: 5.6em; }
+  html.tall .edit { top: 5.6em; max-height: calc(100% - 26em); }
+  html.tall .toast { top: 7.5em; width: 92%; }
+  html.tall #ui.editing .toast { left: 4%; right: auto; width: 92%; top: auto; bottom: 10.4em; }
+  html.tall .goal { top: 2.9em; max-width: 94%; }
+  html.tall .panel { max-width: 94%; }
+  html.tall .grid, html.tall .grid.four { grid-template-columns: repeat(2, 1fr); }
+  html.tall .menu-row { max-width: 30em; }
+  html.tall .cine .cap { font-size: 1.05em; bottom: 12%; }
 </style>
 </head>
 <body>
@@ -232,14 +253,14 @@
   </div>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
-  <script src="../../shared/hires.js"></script>
+  <script src="../../shared/hires.js?v=2"></script>
   <script src="../../shared/voice.js"></script>
-  <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0"></script>
+  <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="../../shared/three.min.js"></script>
   <script src="audio.js?v=1"></script>
   <script src="physics.js?v=12"></script>
-  <script src="jelly.js?v=8"></script>
-  <script src="space3d.js?v=6"></script>
-  <script src="game.js?v=28"></script>
+  <script src="jelly.js?v=9"></script>
+  <script src="space3d.js?v=7"></script>
+  <script src="game.js?v=29"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@
 (function () {
   'use strict';
   const P = window.GalaxyPhys, JW = window.JellyWorld, AU = window.GalaxyAudio;
-  const W = 480, H = 270;
+  let W = 480, H = 270;           // the 2D frame: sideways 480 x 270, upright (html.tall) 270 x 480
   const TILT = 0.95, TOP = 1.55;   // camera pitch: tilted 3D view / straight down
   const stage = document.getElementById('stage');
   const cvSpace = document.getElementById('space'), cvJelly = document.getElementById('jelly'), cvOver = document.getElementById('over');
@@ -212,7 +212,7 @@
   function winMission() {
     const m = S.mission; m.won = true;
     save.stars[m.def.id] = 1; store();
-    AU.sfx('win'); burstScreen(240, 135, '#ffd34d', 40);
+    AU.sfx('win'); burstScreen(W / 2, H / 2, '#ffd34d', 40);
     setTimeout(() => { if (S.mission === m) showScreen('won'); }, m.def.id === 'jelly' ? 600 : 1300);
   }
 
@@ -1077,7 +1077,7 @@
       h += '</div>';
       if (!(m && m.def.predict)) {
         const tools = TOOLS.filter((t) => !m || m.def.tools.includes(t.id) || t.id === 'grab');
-        h += '<div class="tools glass">' + tools.map((t) => '<button class="tool' + (S.tool === t.id ? ' on' : '') + '" data-act="tool" data-v="' + t.id + '">' + ICONS[t.id] + '<span>' + t.label + '</span></button>').join('') + '</div>';
+        h += '<div class="tools glass' + (tools.length > 5 ? ' two' : '') + '">' + tools.map((t) => '<button class="tool' + (S.tool === t.id ? ' on' : '') + '" data-act="tool" data-v="' + t.id + '">' + ICONS[t.id] + '<span>' + t.label + '</span></button>').join('') + '</div>';
         const sub = SUBKINDS[S.tool], sized = !m && (S.tool === 'planet' || S.tool === 'moon' || S.tool === 'star');
         let kh = '';
         if (sub && (!m || m.def.tools.includes(S.tool))) kh += sub.map((k) => { const K = P.KINDS[k]; return '<button class="kind' + (S.kinds[S.tool] === k ? ' on' : '') + '" data-act="kind" data-v="' + k + '"><i style="background:' + (k === 'hole' ? 'radial-gradient(#000 45%, #b06bff)' : K.col) + (K.group === 'star' ? ';width:' + (0.55 + K.r / 36 * 0.95).toFixed(2) + 'em;height:' + (0.55 + K.r / 36 * 0.95).toFixed(2) + 'em' : '') + '"></i>' + K.name + '</button>'; }).join('');
@@ -1105,7 +1105,7 @@
       if (m && m.def.jelly) h += '<div class="goal glass"><b>GOAL</b><span>' + esc(m.def.goal) + '</span><div class="checks"></div></div>';
       h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span>' + (S.mission ? '' : '<button class="btn small" data-act="echange">🎨 CHANGE</button>') + '<button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
       const gas = b && b.world && b.world.look.gas, GASL = { dig: 'STIR', squish: 'SWIRL' };
-      h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + (gas && GASL[t.id] || t.label) + '</span></button>').join('') + '</div>';
+      h += '<div class="tools glass' + (JTOOLS.length > 5 ? ' two' : '') + '">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + (gas && GASL[t.id] || t.label) + '</span></button>').join('') + '</div>';
       if (S.edit) h += editHTML();
       h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
         '<button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
@@ -1175,8 +1175,8 @@
       case 'clear': AU.sfx('poof'); newSandbox(); renderScreen(); break;
       case 'pause': S.paused = !S.paused; AU.sfx('tap'); renderScreen(); break;
       case 'speed': S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; AU.sfx('tap'); renderScreen(); break;
-      case 'zin': zoomAt({ x: 240, y: 135 }, 1.3); break;
-      case 'zout': zoomAt({ x: 240, y: 135 }, 1 / 1.3); break;
+      case 'zin': zoomAt({ x: W / 2, y: H / 2 }, 1.3); break;
+      case 'zout': zoomAt({ x: W / 2, y: H / 2 }, 1 / 1.3); break;
       case 'view': S.pitchGoal = S.cam.pitch > 1.3 ? TILT : TOP; AU.sfx('tap'); renderScreen(); break;
       case 'jzin': JW.zoom(1 / 1.15); break;
       case 'jzout': JW.zoom(1.15); break;
@@ -1296,8 +1296,8 @@
     if (rx || ry) turnBy(rx * 2 * dt, ry * 1.5 * dt);
     // pointer pushed against the edge of the screen: slide the view
     const ex = cur.x <= 2 ? -1 : cur.x >= W - 2 ? 1 : 0, ey = cur.y <= 2 ? -1 : cur.y >= H - 2 ? 1 : 0;
-    if ((ex || ey) && (lx || ly)) panBy(240, 135, 240 - ex * 200 * dt, 135 - ey * 200 * dt);
-    if (Pad360.down(B.RT)) zoomAt({ x: 240, y: 135 }, Math.pow(2, dt)); if (Pad360.down(B.LT)) zoomAt({ x: 240, y: 135 }, Math.pow(0.5, dt));
+    if ((ex || ey) && (lx || ly)) panBy(W / 2, H / 2, W / 2 - ex * 200 * dt, H / 2 - ey * 200 * dt);
+    if (Pad360.down(B.RT)) zoomAt({ x: W / 2, y: H / 2 }, Math.pow(2, dt)); if (Pad360.down(B.LT)) zoomAt({ x: W / 2, y: H / 2 }, Math.pow(0.5, dt));
     if (Pad360.pressed(B.LB) || Pad360.pressed(B.RB)) {
       const tools = TOOLS.filter((t) => toolAllowed(t.id)); const i = tools.findIndex((t) => t.id === S.tool);
       const n = (i + (Pad360.pressed(B.RB) ? 1 : -1) + tools.length) % tools.length; act('tool', tools[n].id);
@@ -1309,8 +1309,20 @@
   }
 
   // ---------- stage sizing: the UI's font follows the frame ----------
-  function fitUI() { ui.style.fontSize = Math.max(8, stage.clientWidth / 62) + 'px'; }
-  if (window.ResizeObserver) new ResizeObserver(fitUI).observe(stage); else window.addEventListener('resize', fitUI);
+  // Sideways: a 16:9 stage, 62em wide. Upright (a screen taller than wide): a 9:16 stage (html.tall), 36em wide,
+  // and the 2D frame turns to 270 x 480 so space, the jelly world and every tap line up with what you see.
+  let tallNow = null;
+  function fitShape() {
+    const tall = window.innerHeight > window.innerWidth * 1.05;
+    document.documentElement.classList.toggle('tall', tall);
+    if (tall === tallNow) return;
+    tallNow = tall; W = tall ? 270 : 480; H = tall ? 480 : 270;
+    octx.setFrame(W, H); Space3D.setSize(W, H); JW.setFrame(W, H);
+    S.cursor.x = Math.min(S.cursor.x, W); S.cursor.y = Math.min(S.cursor.y, H);
+  }
+  function fitUI() { fitShape(); ui.style.fontSize = Math.max(8, stage.clientWidth / (tallNow ? 36 : 62)) + 'px'; }
+  if (window.ResizeObserver) new ResizeObserver(fitUI).observe(stage);
+  window.addEventListener('resize', fitUI);
   fitUI();
 
   // ---------- main loop ----------

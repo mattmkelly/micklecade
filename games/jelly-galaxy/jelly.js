@@ -236,7 +236,7 @@ vec3 sky(vec3 rd, vec3 ro) {
   return c;
 }
 void main() {
-  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;
+  vec2 uv = (gl_FragCoord.xy - 0.5 * uRes) / min(uRes.x, uRes.y);
   vec3 ro = uRot * vec3(0.0, 0.0, uDist);
   vec3 rd = uRot * normalize(vec3(uv * uTan * 2.0, -1.0));
   vec3 col = sky(rd, ro);
@@ -351,17 +351,19 @@ void main() {
   function spin(dx, dy) { J.R = orth(mul(mul(J.R, rotY(-dx)), rotX(-dy))); }
   function toView(p) { const R = J.R; return [R[0] * p[0] + R[3] * p[1] + R[6] * p[2], R[1] * p[0] + R[4] * p[1] + R[7] * p[2], R[2] * p[0] + R[5] * p[1] + R[8] * p[2]]; }
   function toObj(v) { const R = J.R; return [R[0] * v[0] + R[1] * v[1] + R[2] * v[2], R[3] * v[0] + R[4] * v[1] + R[5] * v[2], R[6] * v[0] + R[7] * v[1] + R[8] * v[2]]; }
-  // planet point -> screen (480 x 270), or null if behind the camera
+  let FW = 480, FH = 270;               // the 2D frame: 480 x 270 sideways, 270 x 480 upright
+  function setFrame(w, h) { FW = w; FH = h; }
+  // planet point -> screen frame, or null if behind the camera
   function project(p) {
     const v = toView(p); const z = J.dist - v[2];
     if (z <= 0.05) return null;
-    const k = 270 / (2 * TAN) / z;
-    return { x: 240 + v[0] * k, y: 135 - v[1] * k, k, vz: v[2], v };
+    const m = Math.min(FW, FH), k = m / (2 * TAN) / z;
+    return { x: FW / 2 + v[0] * k, y: FH / 2 - v[1] * k, k, vz: v[2], v };
   }
   // screen -> the planet point under it (CPU march of the same SDF), or null
   function pick(sx, sy) {
     const w = J.body && J.body.world; if (!w) return null;
-    const ux = (sx - 240) / 270, uy = -(sy - 135) / 270;
+    const m = Math.min(FW, FH), ux = (sx - FW / 2) / m, uy = -(sy - FH / 2) / m;
     let rd = [ux * TAN * 2, uy * TAN * 2, -1]; const l = Math.hypot(...rd); rd = rd.map((v) => v / l);
     const ro = toObj([0, 0, J.dist]), r = toObj(rd);
     let t = J.dist - 1.4;
@@ -499,8 +501,8 @@ void main() {
     const cw = canvas.clientWidth || 480, ch = canvas.clientHeight || 270;
     const f = QUALITY[J.q];
     let w = Math.round(cw * f), h = Math.round(ch * f);
-    if (w > 760) { h = Math.round(h * 760 / w); w = 760; }
-    w = Math.max(96, w); h = Math.max(54, h);
+    const big = Math.max(w, h); if (big > 760) { w = Math.round(w * 760 / big); h = Math.round(h * 760 / big); }
+    w = Math.max(54, w); h = Math.max(54, h);
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
   function render() {
@@ -635,6 +637,7 @@ void main() {
   }
 
   global.JellyWorld = {
+    setFrame,
     init, open, update, render, drawOver, pick, project, spin, poke, brush, impact, dropMeteor, addThing,
     buildWorld, syncCraters, craterDir, setQuality, heightAt, relax, LOOKS, LAND, SEA, lookFor, repaint,
     get ok() { return ok; }, get state() { return J; }, get texMode() { return texMode; }, QUALITY,

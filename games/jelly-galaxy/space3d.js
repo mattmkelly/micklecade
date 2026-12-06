@@ -75,7 +75,7 @@
     if (!wells) makeWells();
     wells.visible = true;
     // the sheet covers the view around the camera target; size in steps of two so it doesn't swim as you zoom
-    const span = Math.pow(2, Math.ceil(Math.log2(Math.max(160, 480 / o.zoom * 1.7)))), cell = span / WN;
+    const span = Math.pow(2, Math.ceil(Math.log2(Math.max(160, Math.max(W, H) / o.zoom * 1.7)))), cell = span / WN;
     const x0 = Math.round(o.x / cell) * cell - span / 2, y0 = Math.round(o.y / cell) * cell - span / 2;
     for (let j = 0; j <= WN; j++) for (let i = 0; i <= WN; i++) wellH[j * (WN + 1) + i] = wellDepth(bodies, x0 + i * cell, y0 + j * cell);
     const P = wells.geometry.attributes.position.array, C = wells.geometry.attributes.color.array;
@@ -93,7 +93,12 @@
     wells.geometry.attributes.position.needsUpdate = true; wells.geometry.attributes.color.needsUpdate = true;
   }
 
-  function setSize(w, h) { W = w; H = h; if (camera) { camera.aspect = W / H; camera.updateProjectionMatrix(); } }
+  // the frame is 480 x 270 sideways or 270 x 480 upright; the SHORT side always spans the 45 degree view
+  function setSize(w, h) {
+    W = w; H = h;
+    if (camera) { camera.aspect = W / H; camera.fov = Math.atan(TANH * H / Math.min(W, H)) * 360 / Math.PI; camera.updateProjectionMatrix(); }
+    resize();
+  }
   function resize() {
     if (!ok) return;
     const cw = canvas.clientWidth || W, ch = canvas.clientHeight || H;
@@ -101,10 +106,10 @@
     renderer.setSize(cw, ch, false);
   }
 
-  // camera: looks at (cam.x, 0, cam.y); zoom = screen pixels (of the 480 x 270 frame) per space step at the target
+  // camera: looks at (cam.x, 0, cam.y); zoom = screen pixels (of the 480 x 270 or 270 x 480 frame) per space step at the target
   function updateCamera(cam) {
     if (!ok) return;
-    const dist = (H / 2) / (TANH * cam.zoom);
+    const dist = (Math.min(W, H) / 2) / (TANH * cam.zoom);
     const p = Math.min(1.55, Math.max(0.12, cam.pitch));
     const cx = Math.cos(p) * Math.sin(cam.yaw), cy = Math.sin(p), cz = Math.cos(p) * Math.cos(cam.yaw);
     camera.position.set(cam.x + cx * dist + (cam.sx || 0), cy * dist, cam.y + cz * dist + (cam.sy || 0));
@@ -118,7 +123,7 @@
     tmp.set(x, z || 0, y);
     const depth = (tmp.x - camera.position.x) * fwd.x + (tmp.y - camera.position.y) * fwd.y + (tmp.z - camera.position.z) * fwd.z;
     tmp.project(camera);
-    return { x: (tmp.x + 1) / 2 * W, y: (1 - tmp.y) / 2 * H, k: depth > 0.01 ? (H / 2) / (TANH * depth) : 0, behind: depth <= 0.01 };
+    return { x: (tmp.x + 1) / 2 * W, y: (1 - tmp.y) / 2 * H, k: depth > 0.01 ? (Math.min(W, H) / 2) / (TANH * depth) : 0, behind: depth <= 0.01 };
   }
   // frame point -> where it meets the orbital plane, { x, y } (null if the ray looks away from it)
   function pick(sx, sy) {
