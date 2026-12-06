@@ -88,8 +88,21 @@
   }
 
   // ---------- making things ----------
+  // every planet and moon gets a made-up name; its age (in its own years) shows under the name
+  const NAMES = ['ZOOBA', 'PLINK', 'MOOFY', 'GLORP', 'BIMBLE', 'ZINKO', 'WUMPUS', 'TUFFLE', 'QUIBBY', 'SPLOOT', 'NUBBIN', 'FIZZLE',
+    'JUJU', 'BOPPO', 'KAZOO', 'WIBBLE', 'NOODLE', 'PIPPIN', 'ZORBLE', 'GUMDROP', 'SNORKEL', 'TWINKLE', 'BLOOP', 'DOODLE',
+    'MUFFIN', 'ZAPPO', 'PUDDLE', 'WIGGLE', 'FLUMP', 'YOYO', 'BIBBO', 'CRUMPET', 'MARBLO', 'TOFFEE', 'SQUIDGE', 'BUBBA'];
+  function nameFor(b) {
+    if (b.title || (b.group !== 'planet' && b.group !== 'moon')) return;
+    const used = new Set(S.bodies.map((c) => c.title));
+    const free = NAMES.filter((n) => !used.has(n));
+    b.title = free.length ? free[Math.floor(Math.random() * free.length)] : NAMES[b.id % NAMES.length] + ' ' + (Math.floor(b.id / NAMES.length) + 1);
+  }
+  function ageText(b) { const y = b.years || 0; return y === 0 ? 'BRAND NEW' : y === 1 ? '1 YEAR OLD' : y + ' YEARS OLD'; }
   function addBody(kind, x, y, vx, vy) {
     const b = P.makeBody(kind, x, y, vx, vy);
+    nameFor(b);
+    const h = P.hostOf(b, S.bodies); b.host = h ? h.id : null;   // who it orbits matters to the gravity (physics.js accel)
     S.bodies.push(b);
     if (b.group === 'star') {
       AU.sfx('star');
@@ -108,11 +121,11 @@
     return addBody(kind, x, y, v.vx, v.vy);
   }
   const PRESETS = {
-    mini: { name: 'MINI SOLAR SYSTEM', blurb: 'A yellow star, four planets and a giant with moons.', make() {
+    mini: { name: 'MINI SOLAR SYSTEM', blurb: 'A yellow star, four planets and a giant with a moon.', make() {
       const s = addBody('sun', 0, 0);
-      circleAround(s, 'lava', 55, 0.5); circleAround(s, 'rocky', 95, 2.4); circleAround(s, 'ocean', 140, 4.1);
-      const g = circleAround(s, 'giant', 230, 1.2); circleAround(g, 'moon', 22, 0); circleAround(g, 'moon', 34, 2);
-      circleAround(s, 'ice', 320, 3.3);
+      circleAround(s, 'lava', 60, 0.5); circleAround(s, 'rocky', 115, 2.4); circleAround(s, 'ocean', 165, 4.1);
+      const g = circleAround(s, 'giant', 290, 1.2); circleAround(g, 'moon', 22, 0);
+      circleAround(s, 'ice', 440, 3.3);
     } },
     binary: { name: 'TWO SUNS', blurb: 'Two stars dancing round each other, and planets far out.', make() {
       const a = addBody('sun', -45, 0, 0, 0), b = addBody('red', 45, 0, 0, 0);
@@ -129,7 +142,7 @@
     } },
     storm: { name: 'COMET STORM', blurb: 'Lots of comets swooping past the planets. Crash time!', make() {
       const s = addBody('sun', 0, 0);
-      circleAround(s, 'rocky', 100, 0.3); circleAround(s, 'ocean', 160, 2.5); circleAround(s, 'giant', 240, 4.4);
+      circleAround(s, 'rocky', 100, 0.3); circleAround(s, 'ocean', 175, 2.5); circleAround(s, 'giant', 310, 4.4);
       for (let i = 0; i < 8; i++) { const a = Math.random() * 6.28, r = 300 + Math.random() * 100, x = Math.cos(a) * r, y = Math.sin(a) * r, v = P.circleVel(s, x, y); addBody('comet', x, y, v.vx * 0.45, v.vy * 0.45); }
     } },
   };
@@ -267,10 +280,10 @@
       if (Math.abs(b.angSum) >= Math.PI * 2) {
         b.angSum = 0; b.years = (b.years || 0) + 1; b.near = Infinity; b.far = 0;
         if (host.group === 'star') {
-          if (b.group === 'planet') { learn('orbit'); if (!S.demo) AU.sfx('lap'); popText(b.x, b.y - 12, b.years === 1 ? 'ONE YEAR!' : b.years + ' YEARS!'); }
+          if (b.group === 'planet') learn('orbit');   // (no sound or pop each year: the label above it counts the years)
           missionEvent({ type: 'lap', body: b, e: b.eMax || 0 });
         } else if (b.group === 'moon') {
-          learn('moon'); if (!S.demo) AU.sfx('lap'); popText(b.x, b.y - 8, 'MOON LAP!');
+          learn('moon');
           missionEvent({ type: 'moonlap', body: b });
         }
         b.eMax = 0;
@@ -378,6 +391,7 @@
   }
 
   function drawBody(c, b, z) {
+    if (!b.title) nameFor(b);
     const q = toScreen(b.x, b.y);
     const r = Math.max(b.group === 'small' ? 1.2 : 2, b.r * z);
     if (q.x < -60 || q.x > W + 60 || q.y < -60 || q.y > H + 60) return;
@@ -453,6 +467,17 @@
     c.fillStyle = 'rgba(5,2,20,.45)'; c.beginPath(); c.arc(q.x - lx * r * 1.25, q.y - ly * r * 1.25, r * 1.15, 0, Math.PI * 2); c.fill();
     c.restore();
     if (b.flash > 0.02) { c.globalAlpha = b.flash; c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(q.x, q.y, r * 1.6, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; b.flash *= 0.93; }
+    // name + age label (moons only when zoomed in, so it doesn't get crowded)
+    if (!S.demo && b.title && (b.group === 'planet' || z >= 1.4)) {
+      const ty = q.y - r - (b.kind === 'giant' ? 6 : 4);
+      c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
+      const small = b.group === 'moon';
+      c.font = '900 ' + (small ? 5.5 : 7) + 'px system-ui, sans-serif';
+      c.lineWidth = 2.5; c.strokeStyle = 'rgba(12,6,34,.85)'; c.strokeText(b.title, q.x, ty - (small ? 5 : 6));
+      c.fillStyle = '#ffffff'; c.fillText(b.title, q.x, ty - (small ? 5 : 6));
+      c.font = '800 ' + (small ? 4.5 : 5.5) + 'px system-ui, sans-serif';
+      c.strokeText(ageText(b), q.x, ty); c.fillStyle = '#ffd34d'; c.fillText(ageText(b), q.x, ty);
+    }
     // "tap me" ring for planets when nothing else is happening
     if ((b.group === 'planet') && !S.demo && !S.aim && r > 2.5) {
       c.globalAlpha = 0.18 + 0.12 * Math.sin(S.time * 3 + b.id); c.strokeStyle = '#fff'; c.lineWidth = 0.8;
@@ -487,7 +512,7 @@
     }
     const v = aimVelocity(a);
     const k = P.KINDS[a.kind];
-    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m, r: k.r }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
+    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m, r: k.r, group: k.group }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
   }
   function drawAim(c) {
     const a = S.aim; if (!a) return;
@@ -862,7 +887,7 @@
       const m = S.mission;
       h = '<div class="scr">';
       if (m && m.def.jelly) h += '<div class="goal glass"><b>GOAL</b><span>' + esc(m.def.goal) + '</span><div class="checks"></div></div>';
-      h += '<div class="hud-top"><span class="lbl">' + esc(b ? b.name : '') + '</span><span class="sp"></span><button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
+      h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span><button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
       h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + t.label + '</span></button>').join('') + '</div>';
       h += '<div class="side"><button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
       if (!JW.ok) h += '<div class="center"><div class="panel glass"><h2>NO JELLY HERE</h2><p>This browser can\'t draw the jelly world (it needs WebGL).</p><button class="btn primary" data-act="backspace">BACK TO SPACE</button></div></div>';

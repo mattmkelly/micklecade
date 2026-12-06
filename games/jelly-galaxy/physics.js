@@ -6,7 +6,9 @@
   'use strict';
   const G = 1;
   const STEP = 1 / 240;          // fixed physics step (seconds)
-  const FAR = 2600;              // past this from the middle, a body has gone off to deep space
+  const FAR = 2600;
+  const PP = 0.08;               // planet-on-planet pull (see accel)
+  const ORB = { planet: 1, moon: 1 };              // past this from the middle, a body has gone off to deep space
 
   // What can be placed. m = mass, r = drawn / crash radius.
   const KINDS = {
@@ -14,11 +16,11 @@
     red:    { group: 'star',   name: 'RED DWARF',   m: 1.4e6, r: 12, col: '#ff7a4d', glow: '#ff3b1f' },
     blue:   { group: 'star',   name: 'BLUE GIANT',  m: 6e6,   r: 26, col: '#bfe3ff', glow: '#5aa8ff' },
     hole:   { group: 'star',   name: 'BLACK HOLE',  m: 8e6,   r: 9,  col: '#000000', glow: '#b06bff' },
-    rocky:  { group: 'planet', name: 'ROCKY PLANET', m: 1e5,  r: 7,  col: '#5fd38a' },
-    ocean:  { group: 'planet', name: 'OCEAN PLANET', m: 1.2e5,  r: 8,  col: '#4aa8ff' },
-    lava:   { group: 'planet', name: 'LAVA PLANET',  m: 1e5,  r: 7,  col: '#ff6b3d' },
-    ice:    { group: 'planet', name: 'ICE PLANET',   m: 8e4,  r: 7,  col: '#c7f0ff' },
-    giant:  { group: 'planet', name: 'GAS GIANT',    m: 5e5,  r: 13, col: '#f0b46a' },
+    rocky:  { group: 'planet', name: 'ROCKY PLANET', m: 3e4,  r: 7,  col: '#5fd38a' },
+    ocean:  { group: 'planet', name: 'OCEAN PLANET', m: 3.5e4,  r: 8,  col: '#4aa8ff' },
+    lava:   { group: 'planet', name: 'LAVA PLANET',  m: 3e4,  r: 7,  col: '#ff6b3d' },
+    ice:    { group: 'planet', name: 'ICE PLANET',   m: 2.5e4,  r: 7,  col: '#c7f0ff' },
+    giant:  { group: 'planet', name: 'GAS GIANT',    m: 1.5e5,  r: 13, col: '#f0b46a' },
     moon:   { group: 'moon',   name: 'MOON',         m: 800,  r: 3.5, col: '#d8d4e8' },
     rock:   { group: 'small',  name: 'ASTEROID',     m: 60,   r: 2.6, col: '#a08c78' },
     comet:  { group: 'small',  name: 'COMET',        m: 30,   r: 2.2, col: '#dff6ff' },
@@ -50,7 +52,12 @@
         const dx = c.x - a.x, dy = c.y - a.y;
         const soft = Math.min(a.r, c.r) * 0.25;   // tiny: bodies crash (touch) long before gravity gets huge
         const d2 = dx * dx + dy * dy + soft * soft;
-        const inv = G / (d2 * Math.sqrt(d2));
+        let inv = G / (d2 * Math.sqrt(d2));
+        // Kid-friendly part: planets and moons tug on each other at PP strength, so a crowded system
+        // doesn't fling planets about (real planets are thousands of times lighter than their star) --
+        // except a moon and its OWN planet (b.host), which pull at full strength. Stars, asteroids and
+        // comets are full Newtonian gravity, and planets stay heavy enough to hold on to moons.
+        if (ORB[a.group] && ORB[c.group] && a.host !== c.id && c.host !== a.id) inv *= PP;
         a.ax += dx * inv * c.m; a.ay += dy * inv * c.m;
         c.ax -= dx * inv * a.m; c.ay -= dy * inv * a.m;
       }
@@ -154,8 +161,9 @@
   // Returns { pts: [[x,y],...], end: 'crash'|'escape'|'loop'|null, hit }
   function predict(bodies, cand, seconds, dt) {
     dt = dt || 1 / 60;
-    const sim = bodies.map((b) => ({ x: b.x, y: b.y, vx: b.vx, vy: b.vy, m: b.m, r: b.r, ax: 0, ay: 0, ref: b }));
-    const me = { x: cand.x, y: cand.y, vx: cand.vx, vy: cand.vy, m: cand.m, r: cand.r, ax: 0, ay: 0 };
+    const sim = bodies.map((b) => ({ id: b.id, host: b.host, x: b.x, y: b.y, vx: b.vx, vy: b.vy, m: b.m, r: b.r, ax: 0, ay: 0, group: b.group, ref: b }));
+    const hc = hostOf(cand, bodies);
+    const me = { id: -1, host: hc ? hc.id : null, x: cand.x, y: cand.y, vx: cand.vx, vy: cand.vy, m: cand.m, r: cand.r, ax: 0, ay: 0, group: cand.group };
     sim.push(me);
     accel(sim);
     const pts = [[me.x, me.y]];
