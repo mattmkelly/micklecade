@@ -54,7 +54,9 @@
   const ST = {
     screen: 'title', mode: 'sculpt',
     groups: [], sel: -1,
-    cat: 'body', scoop: false, mirror: !!pref.mirror, squishMode: 'pull', squishSize: 2,
+    cat: 'body', scoop: false, mirror: !!pref.mirror, squishMode: 'pull', squishSize: 2, moveAll: false,
+    // Sculpt's mirror line, carried along when MOVE ALL moves the whole sculpture
+    sframe: { kind: 'frame', pivot: [0, 0, 0], bq: [0, 0, 0, 1], n: [0, 0, 1], shapes: [] },
     color: typeof pref.color === 'number' ? pref.color : 1,
     look: typeof pref.look === 'number' ? pref.look : 0,
     bg: typeof pref.bg === 'number' ? pref.bg : 0,
@@ -131,7 +133,9 @@
   function resolveCol(c, base) { return c === 'main' ? hexRGB(base) : c === 'dark' ? hexRGB(darken(base)) : hexRGB(c || base); }
   function live(g) { return g.kind !== 'ghost' && g.dying == null; }
   // the mirror line runs down the middle of the body and travels and turns with it (the world middle in Sculpt)
-  function mframe() { const b = bodyG(); return b ? { o: b.pivot, q: b.bq || ID } : { o: [0, 0, 0], q: ID }; }
+  function mframe() { const b = bodyG(); return b ? { o: b.pivot, q: b.bq || ID } : { o: ST.sframe.pivot, q: ST.sframe.bq || ID }; }
+  function resetSframe() { ST.sframe = { kind: 'frame', pivot: [0, 0, 0], bq: ID.slice(), n: [0, 0, 1], shapes: [] }; }
+  const allMode = () => ST.mode === 'sculpt' && ST.moveAll;
   const toL = (F, p) => Q.rot(Q.conj(F.q), V.sub(p, F.o));
   const toW = (F, l) => V.add(F.o, Q.rot(F.q, l));
   const flipPt = (F, p) => { const l = toL(F, p); return toW(F, [-l[0], l[1], l[2]]); };
@@ -153,7 +157,7 @@
   function rotateGroup(g, q, about) {
     const rt = (v) => V.add(about, Q.rot(q, V.sub(v, about)));
     g.pivot = rt(g.pivot); g.n = Q.rot(q, g.n);
-    if (g.kind === 'body') g.bq = Q.norm(Q.mul(q, g.bq || ID));
+    if (g.kind === 'body' || g.kind === 'frame') g.bq = Q.norm(Q.mul(q, g.bq || ID));
     g.shapes.forEach((s) => { s.p = rt(s.p); if (s.ec) s.ec = rt(s.ec); s.q = Q.norm(Q.mul(q, s.q)); });
   }
   function reflectShapeData(s, F) {
@@ -165,7 +169,17 @@
   }
   function copyShapes(list) { return list.map((s) => Object.assign({}, s, { p: s.p.slice(), s: s.s.slice(), q: s.q.slice(), ec: s.ec ? s.ec.slice() : undefined })); }
   // the groups a gesture moves: in Monster Maker the body carries the whole monster
-  function affected(g) { return (ST.mode === 'monster' && g.kind === 'body') ? ST.groups.filter(live) : [g]; }
+  function affected(g) {
+    if (ST.mode === 'monster' && g.kind === 'body') return ST.groups.filter(live);
+    if (allMode()) return ST.groups.filter(live).concat([ST.sframe]);   // MOVE ALL: the whole sculpture, mirror line too
+    return [g];
+  }
+  // what BIGGER, TURN and pinches turn around: the shape, or the middle of everything with MOVE ALL
+  function aboutOf(g) {
+    if (!allMode()) return g.pivot.slice();
+    const L = ST.groups.filter(live); if (!L.length) return g.pivot.slice();
+    return V.mul(L.reduce((a, x) => V.add(a, x.pivot), [0, 0, 0]), 1 / L.length);
+  }
 
   // ---------------------------------------------------------------- animation
   function spring(u) { if (u <= 0) return 0; if (u >= 0.9) return 1; return 1 - Math.exp(-7 * u) * Math.cos(13 * u); }
@@ -294,7 +308,7 @@
       if (!anim && g.kind === 'ghost') continue;
       const A = anim ? groupAnim(g, t) : null;
       if (A && A.f < 0.03) continue;
-      const base = colOf(g), mir = mirrored(g, MF), sel = g.id === ST.sel;
+      const base = colOf(g), mir = mirrored(g, MF), sel = g.id === ST.sel || (ST.sel >= 0 && allMode() && live(g));
       for (let side = 0; side < (mir ? 2 : 1); side++) {
         for (const sh of g.shapes) {
           let r = { p: sh.p, q: sh.q, s: sh.s, k: sh.k, ec: sh.ec };
@@ -316,7 +330,7 @@
   // ---------------------------------------------------------------- undo + saving
   function serialize() {
     return {
-      v: 1, mode: ST.mode, look: ST.look, bg: ST.bg,
+      v: 1, mode: ST.mode, look: ST.look, bg: ST.bg, sf: { pivot: ST.sframe.pivot, bq: ST.sframe.bq },
       groups: ST.groups.filter((g) => g.kind !== 'ghost').map((g) => ({
         id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n, bq: g.bq, squish: g.squish,
         shapes: g.shapes.map((s) => {
@@ -331,6 +345,8 @@
     if (!data || !Array.isArray(data.groups)) return false;
     ST.groups = data.groups.map((g) => Object.assign({}, g, { shapes: copyShapes(g.shapes) }));
     nextId = ST.groups.reduce((m, g) => Math.max(m, g.id), 0) + 1;
+    resetSframe();
+    if (data.sf && data.sf.pivot) { ST.sframe.pivot = data.sf.pivot.slice(); ST.sframe.bq = (data.sf.bq || ID).slice(); }
     if (!keepLook) {
       if (typeof data.look === 'number') ST.look = data.look;
       if (typeof data.bg === 'number') ST.bg = data.bg;
@@ -553,6 +569,7 @@
     sfx.boing(); changed(); renderSide();
   }
   function startScene(mode, kind) {
+    resetSframe();
     ST.groups = []; ST.sel = -1; nextId = 1; ST.galId = null;
     if (mode === 'monster') { if (kind === 'random') { randomMonster(); ST.undo.length = 0; } else starterMonster(); }
     else if (kind !== 'empty') {
@@ -698,7 +715,7 @@
   function goStudio(mode) {
     closeSheet();
     ST.mode = mode; ST.screen = 'studio'; cur = { name: 'studio' };
-    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false; resetWalk(); walk.camSave = null;
+    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false; ST.moveAll = false; resetWalk(); walk.camSave = null;
     if (mode === 'monster' && MONSTER_TABS.indexOf(ST.cat) < 0) ST.cat = 'body';
     const saved = load(SCENE_KEY[mode]);
     if (saved && restore(saved)) { ST.galId = saved.galId || null; ST.groups.forEach((g) => { g.born = now() + 0.05; }); changed(); }
@@ -906,7 +923,8 @@
     if (g) {
       const isBody = g.kind === 'body', single = g.kind === 'free' && g.shapes.length === 1;
       const melt = Math.round((g.shapes[0].k || 0) / 0.6 * 100);
-      html += '<h3 class="wide">' + (isBody ? 'THE WHOLE MONSTER' : g.kind === 'free' ? 'THIS SHAPE' : 'THIS PART') + '</h3>' +
+      if (ST.mode === 'sculpt') html += '<button class="act nav big wide' + (ST.moveAll ? ' on' : '') + '" data-a="moveall">' + svg('view') + 'MOVE ALL ' + (ST.moveAll ? 'ON' : 'OFF') + '</button>';
+      html += '<h3 class="wide">' + (isBody ? 'THE WHOLE MONSTER' : allMode() ? 'ALL YOUR CLAY' : g.kind === 'free' ? 'THIS SHAPE' : 'THIS PART') + '</h3>' +
         '<div class="grid2 wide">' +
           '<button class="act nav" data-h="big">' + svg('big') + 'BIGGER</button>' +
           '<button class="act nav" data-h="small">' + svg('small') + 'SMALLER</button>' +
@@ -956,6 +974,10 @@
     } else if (a === 'bg') { ST.bg = +b.dataset.i; poke(); scheduleSave(); renderSide(); }
     else if (a === 'dice') randomMonster();
     else if (!g) return;
+    else if (a === 'moveall') {
+      ST.moveAll = !ST.moveAll; dirty = true; redraw = true; renderSide();
+      hint(ST.moveAll ? 'MOVE ALL: drag, pinch, turn or resize and your whole clay goes together.' : 'Back to moving one shape at a time.');
+    }
     else if (a === 'scoop') { pushUndo(); g.shapes[0].carve = !g.shapes[0].carve; if (g.shapes[0].carve) g.shapes[0].k = Math.min(g.shapes[0].k, 0.08); changed(); renderSide(); }
     else if (a === 'mirror') {
       pushUndo(); g.mirror = !g.mirror;
@@ -998,7 +1020,7 @@
   }
   function holdAct(a) {
     const g = selGroup(); if (!g) return;
-    const set = affected(g), about = g.pivot.slice(), b = E.basis(ST.cam);
+    const set = affected(g), about = aboutOf(g), b = E.basis(ST.cam);
     if (a === 'big' || a === 'small') { const f = a === 'big' ? 1.07 : 1 / 1.07; set.forEach((x) => scaleGroup(x, f, about)); }
     else if (a === 'tall' || a === 'flat') {
       const s = g.shapes[0], f = a === 'tall' ? 1.07 : 1 / 1.07;
@@ -1153,7 +1175,7 @@
       if (gest.type === 'shape') {
         if (!gest.moved) pushUndo();
         const set = affected(gest.g);
-        gest = { type: 'shapePinch', g: gest.g, set, base: set.map((x) => ({ g: x, shapes: copyShapes(x.shapes), pivot: x.pivot.slice(), n: x.n.slice() })), about: gest.g.pivot.slice(), d0: t2.d, a0: t2.ang };
+        gest = { type: 'shapePinch', g: gest.g, set, base: set.map((x) => ({ g: x, shapes: copyShapes(x.shapes), pivot: x.pivot.slice(), n: x.n.slice(), bq: x.bq ? x.bq.slice() : null })), about: aboutOf(gest.g), d0: t2.d, a0: t2.ang };
       } else gest = { type: 'camPinch', d0: t2.d, dist0: ST.cam.dist, a0: t2.ang, yaw0: ST.cam.yaw };
     }
   });
@@ -1225,7 +1247,7 @@
       const ang = t2.ang - gest.a0;
       const fwd = E.basis(ST.cam).f, q = Q.axis(fwd, ang);
       gest.base.forEach((b) => {
-        b.g.shapes = copyShapes(b.shapes); b.g.pivot = b.pivot.slice(); b.g.n = b.n.slice();
+        b.g.shapes = copyShapes(b.shapes); b.g.pivot = b.pivot.slice(); b.g.n = b.n.slice(); if (b.bq) b.g.bq = b.bq.slice();
         scaleGroup(b.g, f, gest.about); rotateGroup(b.g, q, gest.about);
       });
       dirty = true; redraw = true;
