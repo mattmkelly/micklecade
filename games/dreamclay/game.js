@@ -240,11 +240,50 @@
     const local = Q.mul(Q.axis([0, 1, 0], head.y), Q.axis([1, 0, 0], -head.p));
     return { q: Q.norm(Q.mul(Q.mul(F.q, local), Q.conj(F.q))), about: F.o };
   }
+  // ALIVE meadow: the monster walks after your finger. Only the picture moves; the build itself stays put.
+  const walk = { off: [0, 0, 0], wy: 0, target: null, move: 0, camSave: null };
+  function resetWalk() { walk.off = [0, 0, 0]; walk.wy = 0; walk.target = null; walk.move = 0; }
+  function walkTarget(R) {
+    const p = planeHit(R, [0, FLOOR, 0], [0, 1, 0]); if (!p) return null;
+    const b = bodyG(), c = b ? b.pivot : [0, 0, 0];
+    let d = [p[0] - c[0], 0, p[2] - c[2]]; const l = Math.hypot(d[0], d[2]); if (l > 9) d = V.mul(d, 9 / l);
+    return d;   // where the monster's middle should end up, as an offset from its studio spot
+  }
+  function stepWalk(t, dt) {
+    let moving = false;
+    if (walk.target) {
+      const d = [walk.target[0] - walk.off[0], 0, walk.target[2] - walk.off[2]], l = Math.hypot(d[0], d[2]);
+      if (l > 0.12) {
+        const st = Math.min(l, dt * (1.2 + Math.min(2.2, l * 1.4)));
+        walk.off = V.add(walk.off, V.mul(d, st / l)); moving = true;
+        const fr = Q.rot(mframe().q, [0, 0, 1]);
+        let want = Math.atan2(d[0], d[2]) - Math.atan2(fr[0], fr[2]), dy = want - walk.wy;
+        dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+        walk.wy += dy * Math.min(1, dt * 7);
+      } else walk.target = walk.target && gest && gest.type === 'walk' ? walk.target : null;
+    }
+    walk.move += ((moving ? 1 : 0) - walk.move) * Math.min(1, dt * 6);
+    // the camera strolls along, keeping its own angle and zoom
+    if (walk.camSave) {
+      const want = V.add(walk.camSave.target, [walk.off[0], 0, walk.off[2]]);
+      ST.cam.target = V.lerp(ST.cam.target, want, Math.min(1, dt * 3));
+    }
+  }
+  function walkXf(t, MF) {
+    if (!aliveScene() || t == null) return null;
+    if (!walk.wy && !walk.move && !walk.off[0] && !walk.off[2]) return null;
+    const m = walk.move, Qy = Q.axis([0, 1, 0], walk.wy);
+    const fw = Q.rot(Qy, Q.rot(MF.q, [0, 0, 1]));
+    const q = Q.norm(Q.mul(Q.axis([fw[0], 0, fw[2]], Math.sin(t * 11) * 0.11 * m), Qy));
+    return { q, about: [MF.o[0], FLOOR, MF.o[2]], add: V.add(walk.off, [0, Math.abs(Math.sin(t * 11)) * 0.07 * m, 0]) };
+  }
   function buildList(t, o) {
     o = o || {};
     const out = [];
     const anim = t != null, MF = mframe();
     let T = anim && ST.alive && ST.mode === 'monster' ? lookTarget(t) : null;
+    const WK = walkXf(t, MF);
+    if (WK && T) T = V.add(WK.about, Q.rot(Q.conj(WK.q), V.sub(V.sub(T, WK.add), WK.about)));
     const HEAD = T && ST.screen === 'studio' ? headTurn(t, T, MF) : null;
     if (HEAD) T = V.add(HEAD.about, Q.rot(Q.conj(HEAD.q), V.sub(T, HEAD.about)));   // the eyes finish what the head starts
     const bb = (T && ST.screen === 'studio') ? 0.035 * Math.sin(t * 2.6) : 0;
@@ -265,6 +304,7 @@
           if (side) r = reflectShapeData(r, MF);
           if (HEAD) r = { p: V.add(HEAD.about, Q.rot(HEAD.q, V.sub(r.p, HEAD.about))), q: Q.mul(HEAD.q, r.q), s: r.s, k: r.k, ec: r.ec };
           if (BOB) r = xf(r, BOB);
+          if (WK) r = { p: V.add(V.add(WK.about, Q.rot(WK.q, V.sub(r.p, WK.about))), WK.add), q: Q.mul(WK.q, r.q), s: r.s, k: r.k, ec: r.ec };
           out.push({ t: sh.t, p: r.p, s: r.s, q: r.q, k: r.k, col: resolveCol(sh.c, base), carve: sh.carve, round: sh.round, sel, gid: g.id });
         }
       }
@@ -423,7 +463,7 @@
   }
 
   // ---- SQUISH: pull lumps out of the monster or push dents into it, right on the skin
-  function squishing() { return ST.screen === 'studio' && ST.mode === 'monster' && ST.cat === 'squish'; }
+  function squishing() { return ST.screen === 'studio' && ST.mode === 'monster' && ST.cat === 'squish' && !ST.alive; }
   function squishHint() { hint(ST.squishMode === 'pull' ? 'PULL: drag on your monster to pull clay out of it. Tap for a little bump.' : 'PUSH: drag on your monster to press a dent in it. Tap for a little dimple.'); }
   function pickSquish(key) { ST.squishSize = +key.split('/')[2] || 2; sfx.click(); renderShelf(); squishHint(); }
   function newSquish(at, n) {
@@ -658,7 +698,7 @@
   function goStudio(mode) {
     closeSheet();
     ST.mode = mode; ST.screen = 'studio'; cur = { name: 'studio' };
-    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false;
+    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false; resetWalk(); walk.camSave = null;
     if (mode === 'monster' && MONSTER_TABS.indexOf(ST.cat) < 0) ST.cat = 'body';
     const saved = load(SCENE_KEY[mode]);
     if (saved && restore(saved)) { ST.galId = saved.galId || null; ST.groups.forEach((g) => { g.born = now() + 0.05; }); changed(); }
@@ -733,6 +773,10 @@
     else if (t === 'redo') redo();
     else if (t === 'alive') {
       ST.alive = !ST.alive; updateTop(); scheduleSave();
+      resetWalk();
+      if (ST.alive) walk.camSave = Object.assign({}, ST.cam, { target: ST.cam.target.slice() });
+      else if (walk.camSave) { ST.cam = walk.camSave; walk.camSave = null; }
+      dirty = true; redraw = true;
       els.st.classList.toggle('alive', ST.alive); ST.sel = -1; renderSide();
       requestAnimationFrame(() => { if (E.ok) E.resize(); poke(); });
       if (ST.alive) { sfx.boing(); hint('Your monster is ALIVE! It looks around at your finger. Tap ALIVE again to go back to building.'); }
@@ -1095,7 +1139,10 @@
     pointerBusy = true;
     if (ptrs.size === 1) {
       const p = pickAt(e);
-      if (squishing() && p.hit) gest = { type: 'squish', at: p.hit.p.slice(), n: (p.hit.n || [0, 0, 1]).slice(), x0: e.clientX, y0: e.clientY, moved: false, g: null };
+      if (aliveScene()) {
+        gest = { type: 'walk', x0: e.clientX, y0: e.clientY, moved: false, g: p.g };
+        if (!p.g) walk.target = walkTarget(p.ray);
+      } else if (squishing() && p.hit) gest = { type: 'squish', at: p.hit.p.slice(), n: (p.hit.n || [0, 0, 1]).slice(), x0: e.clientX, y0: e.clientY, moved: false, g: null };
       else if (p.g) {
         const was = ST.sel === p.g.id;
         ST.sel = p.g.id; dirty = true; redraw = true; renderSide();
@@ -1115,6 +1162,12 @@
     if (ST.alive) { const R = rayAt(e); lookPtr = V.add(R.ro, V.mul(R.rd, ST.cam.dist * 0.7)); lookPtrT = now(); }
     if (!ptrs.has(e.pointerId) || !gest) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gest.type === 'walk') {
+      if (!gest.moved && Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 7) return;
+      gest.moved = true;
+      const w = walkTarget(rayAt(e)); if (w) walk.target = w;
+      return;
+    }
     if (gest.type === 'squish') {
       if (!gest.moved) {
         if (Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 7) return;
@@ -1185,7 +1238,9 @@
   function ptrEnd(e) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
-    if (gest && gest.type === 'squish' && ptrs.size === 0) {
+    if (gest && gest.type === 'walk' && ptrs.size === 0) {
+      if (!gest.moved && gest.g) { gest.g.boing = now(); sfx.boing(); poke(); }
+    } else if (gest && gest.type === 'squish' && ptrs.size === 0) {
       if (!gest.moved) {
         pushUndo();
         const g = newSquish(gest.at, gest.n);
@@ -1351,6 +1406,7 @@
     }
     // ghosts that finished melting away
     if (ST.groups.some((g) => g.dying != null && t - g.dying > 0.32)) { ST.groups = ST.groups.filter((g) => !(g.dying != null && t - g.dying > 0.32)); dirty = true; }
+    if (aliveScene()) stepWalk(t, Math.min(0.1, dt));
     if (E.ok && (ST.screen === 'title' || ST.screen === 'studio')) {
       const animating = anyAnim(t);
       if (ST.screen === 'title') {
