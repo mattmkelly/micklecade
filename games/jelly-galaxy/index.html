@@ -37,6 +37,7 @@
   }
   #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
   #jelly { image-rendering: auto; }
+  #space { background: radial-gradient(circle at 75% 25%, rgba(160,70,255,.18), rgba(160,70,255,0) 45%), radial-gradient(circle at 18% 82%, rgba(40,180,255,.13), rgba(40,180,255,0) 42%), linear-gradient(#0d0628, #170a3a); }
   #stage.jelly-mode #space { visibility: hidden; }
   #stage:not(.jelly-mode) #jelly { visibility: hidden; }
   #flash { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(circle, #fff 0%, rgba(255, 240, 200, .6) 40%, rgba(255,255,255,0) 70%); opacity: 0; transition: opacity .35s; }
@@ -170,9 +171,10 @@
           <ul class="hw-tips">
             <li>Fling COMETS and ASTEROIDS at planets. Every crash makes a crater on the jelly world!</li>
             <li>Just a tap (no drag) puts a planet in a circle orbit while ORBIT HELP is on.</li>
-            <li>Pinch or use + and &minus; to zoom. GRAB moves things, ZAP takes them away.</li>
+            <li>It's 3D! Pick TURN and drag to look from any side (or right-drag with a mouse). TOP looks straight down. Pinch or + / &minus; to zoom in close and see your planets.</li>
+            <li>GRAB moves things (drag empty space to slide the view), ZAP takes them away.</li>
             <li>STAR SCHOOL has missions that teach how orbits really work.</li>
-            <li>Controller: stick moves the pointer, hold A and push the stick to aim, LB / RB change tools, Y visits a planet, B goes back, X pauses. Keys: 1-7 tools, Space pause, M music.</li>
+            <li>Controller: stick moves the pointer, hold A and push the stick to aim, LB / RB change tools, right stick turns the view, Y visits a planet, B goes back, X pauses. Keys: 1-8 tools, Q E W S turn, T top view, Space pause, M music.</li>
           </ul>
           <div class="hw-foot"><button id="btn-howto-close" type="button">GOT IT!</button></div>
         </div>
@@ -190,9 +192,11 @@
   <script src="../../shared/hires.js"></script>
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0"></script>
+  <script src="../../shared/three.min.js"></script>
   <script src="audio.js?v=1"></script>
   <script src="physics.js?v=9"></script>
-  <script src="jelly.js?v=4"></script>
-  <script src="game.js?v=12"></script>
+  <script src="jelly.js?v=5"></script>
+  <script src="space3d.js?v=1"></script>
+  <script src="game.js?v=14"></script>
 </body>
 </html>

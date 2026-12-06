@@ -102,6 +102,7 @@
       if (H[t] > MAXH) H[t] = MAXH; else if (H[t] < -MAXH) H[t] = -MAXH;
     }
     w.dirty = true;
+    w.ver = (w.ver || 0) + 1;     // the 3D space view rebuilds its planet mesh when this changes
   }
 
   // bilinear height at a direction (same mapping as the shader)
@@ -571,7 +572,7 @@ void main() {
 
   global.JellyWorld = {
     init, open, update, render, drawOver, pick, project, spin, poke, brush, impact, dropMeteor, addThing,
-    buildWorld, syncCraters, craterDir, setQuality,
+    buildWorld, syncCraters, craterDir, setQuality, heightAt, LOOKS,
     get ok() { return ok; }, get state() { return J; }, get texMode() { return texMode; }, QUALITY,
     set onImpact(f) { J.onImpact = f; },
     zoom(f) { J.dist = Math.max(2.1, Math.min(4.6, J.dist * f)); },

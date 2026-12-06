@@ -5,10 +5,11 @@
   'use strict';
   const P = window.GalaxyPhys, JW = window.JellyWorld, AU = window.GalaxyAudio;
   const W = 480, H = 270;
+  const TILT = 0.95, TOP = 1.55;   // camera pitch: tilted 3D view / straight down
   const stage = document.getElementById('stage');
   const cvSpace = document.getElementById('space'), cvJelly = document.getElementById('jelly'), cvOver = document.getElementById('over');
   const ui = document.getElementById('ui'), flashEl = document.getElementById('flash');
-  const ctx = HiRes.setup(cvSpace, W, H, null, { maxScale: 3 });
+  Space3D.init(cvSpace, { touch: ('ontouchstart' in window) || navigator.maxTouchPoints > 0 });
   const octx = HiRes.setup(cvOver, W, H, null, { maxScale: 3 });
   const isTouch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
   if (isTouch) document.documentElement.classList.add('fast');      // backdrop blur is slow on tablets
@@ -23,7 +24,7 @@
   // ---------- state ----------
   const S = {
     screen: 'title', bodies: [], tool: 'planet', kinds: { star: 'sun', planet: 'rocky' }, paused: false, speed: 1,
-    cam: { x: 0, y: 0, zoom: 0.75 }, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
+    cam: { x: 0, y: 0, zoom: 0.75, yaw: 0, pitch: TILT }, pitchGoal: null, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
     mission: null, demo: false, toast: null, toastQ: [], jellyFrom: null, cursor: { x: 240, y: 135, show: 0 },
     jellyTool: 'spin', time: 0, starsBg: [],
   };
@@ -31,8 +32,10 @@
   for (let i = 0; i < 170; i++) S.starsBg.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, tw: Math.random() * 6 });
 
   // ---------- world <-> screen ----------
-  const toScreen = (x, y) => ({ x: W / 2 + (x - S.cam.x) * S.cam.zoom, y: H / 2 + (y - S.cam.y) * S.cam.zoom });
-  const toWorld = (sx, sy) => ({ x: S.cam.x + (sx - W / 2) / S.cam.zoom, y: S.cam.y + (sy - H / 2) / S.cam.zoom });
+  // through the 3D camera: physics plane point -> frame point { x, y, k (pixels per step), behind }, and back
+  const toScreen = (x, y) => Space3D.project(x, y, 0);
+  const toWorld = (sx, sy) => Space3D.pick(sx, sy) || { x: S.cam.x, y: S.cam.y };
+  function camAt(zoom) { S.cam = { x: 0, y: 0, zoom, yaw: S.cam ? S.cam.yaw : 0, pitch: S.cam ? S.cam.pitch : TILT }; }
   const VK = 2.4;   // speed per space-step of drag
 
   // ---------- Pip, the friendly guide ----------
@@ -229,7 +232,8 @@
     const E = 0.5 * small.m * vRel * vRel;
     const size = Math.max(0.1, Math.min(0.42, 0.1 + 0.055 * Math.log10(Math.max(1, E / 1e5))));
     const ratio = small.m / big.m;
-    big.craters.push({ ang, lat: (Math.random() - 0.5) * 0.9, size: ratio > 0.25 ? 0.45 : size, t: S.time });
+    // the planet is turning: store the crater in the planet's own frame (three's rotation.y = spinA)
+    big.craters.push({ ang: ang + (big.spinA || 0), lat: (Math.random() - 0.5) * 0.9, size: ratio > 0.25 ? 0.45 : size, t: S.time });
     if (big.world) JW.syncCraters(big);
     // the smaller one's craters and jellings are lost in the crash, the bigger keeps its own
     P.merge(big, small);
@@ -314,44 +318,23 @@
   function flash() { flashEl.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => flashEl.classList.remove('on'))); }
 
   // ---------- drawing the space view ----------
+  // three.js (space3d.js) draws the stars, planets (their real jelly worlds), rings and trails;
+  // this 2D canvas on top draws labels, sparks, comet tails, the aim arrow and the path preview.
   function drawSpace(dt) {
-    const c = ctx;
-    c.save();
-    if (S.shake > 0) { c.translate((Math.random() - 0.5) * S.shake, (Math.random() - 0.5) * S.shake); S.shake *= Math.pow(0.02, dt); if (S.shake < 0.2) S.shake = 0; }
-    const bg = c.createLinearGradient(0, 0, 0, H); bg.addColorStop(0, '#0d0628'); bg.addColorStop(1, '#170a3a');
-    c.fillStyle = bg; c.fillRect(-10, -10, W + 20, H + 20);
-    // faint nebula
-    const neb = c.createRadialGradient(360, 70, 10, 360, 70, 220); neb.addColorStop(0, 'rgba(160,70,255,.16)'); neb.addColorStop(1, 'rgba(160,70,255,0)');
-    c.fillStyle = neb; c.fillRect(0, 0, W, H);
-    const neb2 = c.createRadialGradient(90, 220, 10, 90, 220, 200); neb2.addColorStop(0, 'rgba(40,180,255,.12)'); neb2.addColorStop(1, 'rgba(40,180,255,0)');
-    c.fillStyle = neb2; c.fillRect(0, 0, W, H);
-    // background stars, a little parallax
-    for (const s of S.starsBg) {
-      const x = ((s.x * 300 - S.cam.x * s.z * 0.15) % 300 + 300) % 300 * 1.6, y = ((s.y * 170 - S.cam.y * s.z * 0.15) % 170 + 170) % 170 * 1.6;
-      c.globalAlpha = 0.35 + 0.45 * s.z * (0.7 + 0.3 * Math.sin(S.time * 1.5 + s.tw));
-      c.fillStyle = '#fff'; c.fillRect(x, y, s.z * 1.3, s.z * 1.3);
-    }
-    c.globalAlpha = 1;
-    const z = S.cam.zoom;
-    // trails
-    if (save.trails) for (const b of S.bodies) {
-      if (b.trail.length < 2 || b.group === 'star') continue;
-      c.lineWidth = b.group === 'small' ? 0.8 : 1.2;
-      const n = b.trail.length;
-      for (let seg = 0; seg < 4; seg++) {
-        const i0 = Math.floor(n * seg / 4), i1 = Math.min(n - 1, Math.floor(n * (seg + 1) / 4) + 1);
-        c.globalAlpha = 0.1 + 0.15 * seg; c.strokeStyle = b.col === '#000000' ? '#b06bff' : b.col;
-        c.beginPath();
-        for (let i = i0; i <= i1; i++) { const p = toScreen(b.trail[i][0], b.trail[i][1]); if (i === i0) c.moveTo(p.x, p.y); else c.lineTo(p.x, p.y); }
-        c.stroke();
-      }
-    }
-    c.globalAlpha = 1;
-    // bodies
-    for (const b of S.bodies) drawBody(c, b, z);
+    if (S.shake > 0) {
+      S.cam.sx = (Math.random() - 0.5) * S.shake / S.cam.zoom; S.cam.sy = (Math.random() - 0.5) * S.shake / S.cam.zoom;
+      S.shake *= Math.pow(0.02, dt); if (S.shake < 0.2) S.shake = 0;
+    } else { S.cam.sx = 0; S.cam.sy = 0; }
+    Space3D.updateCamera(S.cam);
+    Space3D.sync(S.bodies, dt, { trails: save.trails });
+    Space3D.render();
+    const c = octx;
+    c.clearRect(0, 0, W, H);
+    for (const b of S.bodies) drawBodyOver(c, b);
     // particles
     for (const p of S.parts) {
       const q = p.world ? toScreen(p.x, p.y) : p;
+      if (q.behind) continue;
       const f = p.t / p.life;
       c.globalAlpha = 1 - f; c.fillStyle = p.col;
       const r = p.star ? 2.2 * (1 - f) + 0.6 : 1.4 * (1 - f) + 0.4;
@@ -361,7 +344,7 @@
     // pop-up words
     c.textAlign = 'center'; c.textBaseline = 'middle';
     for (const p of S.pops) {
-      const q = toScreen(p.x, p.y); const f = p.t / 1.6;
+      const q = toScreen(p.x, p.y); if (q.behind) continue; const f = p.t / 1.6;
       c.globalAlpha = Math.min(1, (1 - f) * 2); c.font = '900 10px system-ui, sans-serif';
       c.lineWidth = 3; c.strokeStyle = 'rgba(20,8,50,.9)'; c.strokeText(p.text, q.x, q.y - f * 16);
       c.fillStyle = '#ffe680'; c.fillText(p.text, q.x, q.y - f * 16);
@@ -370,13 +353,13 @@
     drawAim(c);
     // speed meter for the NEAR AND FAR mission
     for (const b of S.bodies) if (b.showSpeed && b.orbit) {
-      const q = toScreen(b.x, b.y);
-      c.font = '800 9px system-ui, sans-serif'; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3;
+      const q = toScreen(b.x, b.y); if (q.behind) continue; const rr = b.r * q.k;
+      c.font = '800 9px system-ui, sans-serif'; c.fillStyle = '#fff'; c.strokeStyle = 'rgba(0,0,0,.7)'; c.lineWidth = 3; c.textAlign = 'center';
       const txt = 'SPEED ' + Math.round(b.orbit.v);
-      c.strokeText(txt, q.x, q.y - b.r * z - 9); c.fillText(txt, q.x, q.y - b.r * z - 9);
+      c.strokeText(txt, q.x, q.y - rr - 9); c.fillText(txt, q.x, q.y - rr - 9);
       const w = Math.min(60, b.orbit.v / 6);
-      c.fillStyle = 'rgba(255,255,255,.2)'; c.fillRect(q.x - 30, q.y + b.r * z + 6, 60, 4);
-      c.fillStyle = '#4ade80'; c.fillRect(q.x - 30, q.y + b.r * z + 6, w, 4);
+      c.fillStyle = 'rgba(255,255,255,.2)'; c.fillRect(q.x - 30, q.y + rr + 6, 60, 4);
+      c.fillStyle = '#4ade80'; c.fillRect(q.x - 30, q.y + rr + 6, w, 4);
     }
     // controller cursor
     if (S.cursor.show > 0) {
@@ -387,89 +370,35 @@
       c.moveTo(S.cursor.x, S.cursor.y - 10); c.lineTo(S.cursor.x, S.cursor.y - 4); c.moveTo(S.cursor.x, S.cursor.y + 4); c.lineTo(S.cursor.x, S.cursor.y + 10); c.stroke();
       c.globalAlpha = 1;
     }
-    c.restore();
   }
 
-  function drawBody(c, b, z) {
+  // the 2D extras for one body: comet tail, crash flash, name + age label, the "tap me" ring
+  function drawBodyOver(c, b) {
     if (!b.title) nameFor(b);
+    if (b.flash > 0.01) b.flash *= b.group === 'star' ? 0.95 : 0.93;
     const q = toScreen(b.x, b.y);
-    const r = Math.max(b.group === 'small' ? 1.2 : 2, b.r * z);
-    if (q.x < -60 || q.x > W + 60 || q.y < -60 || q.y > H + 60) return;
-    if (b.group === 'star') {
-      const pulse = 1 + Math.sin(S.time * 2 + b.id) * 0.04 + b.flash * 0.3;
-      if (b.kind === 'hole') {
-        const g = c.createRadialGradient(q.x, q.y, r * 0.8, q.x, q.y, r * 4.5);
-        g.addColorStop(0, 'rgba(176,107,255,.9)'); g.addColorStop(0.35, 'rgba(255,140,60,.35)'); g.addColorStop(1, 'rgba(176,107,255,0)');
-        c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r * 4.5, 0, Math.PI * 2); c.fill();
-        // swirling disk
-        c.save(); c.translate(q.x, q.y); c.rotate(S.time * 0.8); c.scale(1, 0.45);
-        c.strokeStyle = 'rgba(255,190,110,.75)'; c.lineWidth = r * 0.5; c.beginPath(); c.arc(0, 0, r * 2.1, 0, Math.PI * 1.6); c.stroke();
-        c.restore();
-        c.fillStyle = '#000'; c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.fill();
-        c.strokeStyle = 'rgba(255,220,180,.8)'; c.lineWidth = 1; c.stroke();
-      } else {
-        const g = c.createRadialGradient(q.x, q.y, r * 0.3, q.x, q.y, r * 3.4 * pulse);
-        g.addColorStop(0, b.col); g.addColorStop(0.3, hexA(b.glow, 0.55)); g.addColorStop(1, hexA(b.glow, 0));
-        c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r * 3.4 * pulse, 0, Math.PI * 2); c.fill();
-        const g2 = c.createRadialGradient(q.x - r * 0.3, q.y - r * 0.3, r * 0.1, q.x, q.y, r);
-        g2.addColorStop(0, '#ffffff'); g2.addColorStop(0.5, b.col); g2.addColorStop(1, b.glow);
-        c.fillStyle = g2; c.beginPath(); c.arc(q.x, q.y, r * pulse, 0, Math.PI * 2); c.fill();
-      }
-      b.flash *= 0.95;
-      return;
-    }
+    if (q.behind || q.x < -60 || q.x > W + 60 || q.y < -60 || q.y > H + 60) return;
+    const r = Math.max(b.group === 'small' ? 1.2 : 2, b.r * q.k);
     if (b.kind === 'comet') {
       // tail points away from the nearest star, longer when close
       const st = nearestStar(b);
       if (st) {
         const dx = b.x - st.x, dy = b.y - st.y, d = Math.hypot(dx, dy) || 1;
-        const len = Math.min(60, 4000 / d) * z + 6;
-        const tx = q.x + dx / d * len, ty = q.y + dy / d * len;
-        const g = c.createLinearGradient(q.x, q.y, tx, ty); g.addColorStop(0, 'rgba(200,240,255,.9)'); g.addColorStop(1, 'rgba(120,200,255,0)');
-        c.strokeStyle = g; c.lineWidth = Math.max(2, r * 1.6); c.lineCap = 'round';
-        c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(tx, ty); c.stroke();
+        const len = Math.min(60, 4000 / d) + 6 / Math.max(0.2, q.k);
+        const t = toScreen(b.x + dx / d * len, b.y + dy / d * len);
+        if (!t.behind) {
+          const g = c.createLinearGradient(q.x, q.y, t.x, t.y); g.addColorStop(0, 'rgba(200,240,255,.9)'); g.addColorStop(1, 'rgba(120,200,255,0)');
+          c.strokeStyle = g; c.lineWidth = Math.max(2, r * 1.6); c.lineCap = 'round';
+          c.beginPath(); c.moveTo(q.x, q.y); c.lineTo(t.x, t.y); c.stroke();
+        }
       }
-      c.fillStyle = '#ffffff'; c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.fill();
       return;
     }
-    if (b.kind === 'rock') {
-      c.fillStyle = b.col; c.beginPath();
-      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2 + b.id, rr = r * (0.75 + 0.35 * Math.sin(i * 3.1 + b.seed)); c.lineTo(q.x + Math.cos(a) * rr, q.y + Math.sin(a) * rr); }
-      c.closePath(); c.fill();
-      return;
-    }
-    // planets and moons: shaded ball, lit from the nearest star
-    const st = nearestStar(b);
-    let lx = -0.5, ly = -0.5;
-    if (st) { const dx = st.x - b.x, dy = st.y - b.y, d = Math.hypot(dx, dy) || 1; lx = dx / d; ly = dy / d; }
-    if (b.kind === 'giant' && !b.noRing) {
-      c.save(); c.translate(q.x, q.y); c.rotate(-0.35); c.scale(1, 0.3);
-      c.strokeStyle = 'rgba(255,225,170,.55)'; c.lineWidth = r * 0.35; c.beginPath(); c.arc(0, 0, r * 1.7, Math.PI, Math.PI * 2); c.stroke(); c.restore();
-    }
-    const g = c.createRadialGradient(q.x + lx * r * 0.5, q.y + ly * r * 0.5, r * 0.1, q.x, q.y, r * 1.05);
-    g.addColorStop(0, lighten(b.col, 0.45)); g.addColorStop(0.6, b.col); g.addColorStop(1, darken(b.col, 0.55));
-    c.fillStyle = g; c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.fill();
-    if (b.kind === 'giant') {
-      c.save(); c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.clip();
-      c.fillStyle = 'rgba(160,80,30,.3)'; c.fillRect(q.x - r, q.y - r * 0.35, r * 2, r * 0.25); c.fillRect(q.x - r, q.y + r * 0.2, r * 2, r * 0.18);
-      c.restore();
-      c.save(); c.translate(q.x, q.y); c.rotate(-0.35); c.scale(1, 0.3);
-      c.strokeStyle = 'rgba(255,225,170,.7)'; c.lineWidth = r * 0.35; c.beginPath(); c.arc(0, 0, r * 1.7, 0, Math.PI); c.stroke(); c.restore();
-    }
-    if (b.kind === 'ocean' && r > 3) { c.fillStyle = 'rgba(90,210,110,.8)'; c.beginPath(); c.arc(q.x - r * 0.3, q.y - r * 0.1, r * 0.35, 0, Math.PI * 2); c.arc(q.x + r * 0.35, q.y + r * 0.35, r * 0.22, 0, Math.PI * 2); c.fill(); }
-    // craters from crashes show as dark dots (on the side facing us)
-    if (r > 3) for (const cr of b.craters.slice(-8)) {
-      const cx = q.x + Math.cos(cr.ang) * r * 0.62 * Math.cos(cr.lat), cy = q.y + Math.sin(cr.ang) * r * 0.62 * Math.cos(cr.lat);
-      c.fillStyle = 'rgba(30,15,20,.4)'; c.beginPath(); c.arc(cx, cy, Math.max(0.6, r * cr.size * 0.6), 0, Math.PI * 2); c.fill();
-    }
-    // night side
-    c.save(); c.beginPath(); c.arc(q.x, q.y, r, 0, Math.PI * 2); c.clip();
-    c.fillStyle = 'rgba(5,2,20,.45)'; c.beginPath(); c.arc(q.x - lx * r * 1.25, q.y - ly * r * 1.25, r * 1.15, 0, Math.PI * 2); c.fill();
-    c.restore();
-    if (b.flash > 0.02) { c.globalAlpha = b.flash; c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(q.x, q.y, r * 1.6, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; b.flash *= 0.93; }
+    if (b.group !== 'planet' && b.group !== 'moon') return;
+    if (b.flash > 0.02) { c.globalAlpha = b.flash; c.fillStyle = '#fff6d0'; c.beginPath(); c.arc(q.x, q.y, r * 1.6, 0, Math.PI * 2); c.fill(); c.globalAlpha = 1; }
     // name + age label (moons only when zoomed in, so it doesn't get crowded)
-    if (!S.demo && b.title && (b.group === 'planet' || z >= 1.4)) {
-      const ty = q.y - r - (b.kind === 'giant' ? 6 : 4);
+    if (!S.demo && b.title && (b.group === 'planet' || q.k >= 1.4)) {
+      const ty = q.y - r * (b.kind === 'giant' ? 1.5 : 1.1) - 3;
       c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
       const small = b.group === 'moon';
       c.font = '900 ' + (small ? 5.5 : 7) + 'px system-ui, sans-serif';
@@ -479,7 +408,7 @@
       c.strokeText(ageText(b), q.x, ty); c.fillStyle = '#ffd34d'; c.fillText(ageText(b), q.x, ty);
     }
     // "tap me" ring for planets when nothing else is happening
-    if ((b.group === 'planet') && !S.demo && !S.aim && r > 2.5) {
+    if (b.group === 'planet' && !S.demo && !S.aim && r > 2.5) {
       c.globalAlpha = 0.18 + 0.12 * Math.sin(S.time * 3 + b.id); c.strokeStyle = '#fff'; c.lineWidth = 0.8;
       c.beginPath(); c.arc(q.x, q.y, r + 3, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1;
     }
@@ -508,7 +437,8 @@
       a.escR = s.escape / VK;
       a.circR = s.circle / VK;
       // snap to a dot when close (in screen pixels)
-      for (const d of a.dots) { const ds = Math.hypot((d[0] - a.x2) * S.cam.zoom, (d[1] - a.y2) * S.cam.zoom); if (ds < 9) { a.x2 = d[0]; a.y2 = d[1]; a.snapped = true; } }
+      const q2 = toScreen(a.x2, a.y2);
+      for (const d of a.dots) { const qd = toScreen(d[0], d[1]); if (Math.hypot(qd.x - q2.x, qd.y - q2.y) < 9) { a.x2 = d[0]; a.y2 = d[1]; a.snapped = true; } }
     }
     const v = aimVelocity(a);
     const k = P.KINDS[a.kind];
@@ -517,13 +447,15 @@
   function drawAim(c) {
     const a = S.aim; if (!a) return;
     const p0 = toScreen(a.x, a.y), p1 = toScreen(a.x2, a.y2);
-    const z = S.cam.zoom;
     if (a.host && a.moved) {
       // dashed ESCAPE ring: push past it and it never comes back
       c.setLineDash([3, 4]); c.strokeStyle = 'rgba(255,120,120,.55)'; c.lineWidth = 1;
-      c.beginPath(); c.arc(p0.x, p0.y, a.escR * z, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+      // (a circle in the orbital plane, so it looks like an oval when the view is tilted)
+      c.beginPath(); let top = null;
+      for (let i = 0; i <= 48; i++) { const an = i / 48 * Math.PI * 2, q = toScreen(a.x + Math.cos(an) * a.escR, a.y + Math.sin(an) * a.escR); if (i === 0) c.moveTo(q.x, q.y); else c.lineTo(q.x, q.y); if (!top || q.y < top.y) top = q; }
+      c.stroke(); c.setLineDash([]);
       c.font = '800 7px system-ui, sans-serif'; c.fillStyle = 'rgba(255,150,150,.85)'; c.textAlign = 'center';
-      c.fillText('ESCAPE', p0.x, p0.y - a.escR * z - 4);
+      c.fillText('ESCAPE', top.x, top.y - 4);
       for (const d of a.dots) { const q = toScreen(d[0], d[1]); c.fillStyle = 'rgba(74,222,128,.9)'; c.beginPath(); c.arc(q.x, q.y, 3.2, 0, Math.PI * 2); c.fill(); c.strokeStyle = '#eafff0'; c.lineWidth = 0.8; c.stroke(); }
     }
     // the path it will take
@@ -550,7 +482,7 @@
       c.beginPath(); c.moveTo(p1.x, p1.y); c.lineTo(p1.x - Math.cos(an - 0.5) * 6, p1.y - Math.sin(an - 0.5) * 6); c.lineTo(p1.x - Math.cos(an + 0.5) * 6, p1.y - Math.sin(an + 0.5) * 6); c.fill();
     }
     c.globalAlpha = 0.85; c.fillStyle = k.col === '#000000' ? '#333' : k.col;
-    c.beginPath(); c.arc(p0.x, p0.y, Math.max(2, k.r * z), 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
+    c.beginPath(); c.arc(p0.x, p0.y, Math.max(2, k.r * p0.k), 0, Math.PI * 2); c.fill(); c.globalAlpha = 1;
   }
 
   // ---------- pointer input ----------
@@ -567,9 +499,12 @@
     const p = stagePt(e);
     pointers.set(e.pointerId, p);
     S.cursor.show = 0;
-    if (pointers.size === 2) { cancelAim(); startPinch(); return; }
+    if (pointers.size === 2) { cancelAim(); S.grab = null; startPinch(); return; }
+    // right / middle mouse button turns the view, whatever tool is picked
+    if (e.button === 1 || e.button === 2) { if (S.screen === 'space' || S.screen === 'mission') S.grab = { look: true, sx: p.x, sy: p.y }; return; }
     down(p.x, p.y);
   });
+  stage.addEventListener('contextmenu', (e) => e.preventDefault());
   stage.addEventListener('pointermove', (e) => {
     if (!pointers.has(e.pointerId)) return;
     const p = stagePt(e); pointers.set(e.pointerId, p);
@@ -594,21 +529,34 @@
     const [a, b] = [...pointers.values()];
     const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
     if (S.screen === 'jelly') { JW.zoom(pinch.d / d); JW.spin((mx - pinch.mx) * 0.012, (my - pinch.my) * 0.012); }
-    else { zoomAt({ x: mx, y: my }, d / pinch.d); S.cam.x -= (mx - pinch.mx) / S.cam.zoom; S.cam.y -= (my - pinch.my) / S.cam.zoom; S.camGoal = null; }
+    else { zoomAt({ x: mx, y: my }, d / pinch.d); panBy(pinch.mx, pinch.my, mx, my); }
     pinch.d = d; pinch.mx = mx; pinch.my = my;
   }
   function zoomAt(p, f) {
-    const before = toWorld(p.x, p.y);
-    S.cam.zoom = Math.max(0.18, Math.min(4, S.cam.zoom * f));
-    const after = toWorld(p.x, p.y);
-    S.cam.x += before.x - after.x; S.cam.y += before.y - after.y;
+    Space3D.updateCamera(S.cam);
+    const before = Space3D.pick(p.x, p.y);
+    S.cam.zoom = Math.max(0.18, Math.min(10, S.cam.zoom * f));
+    Space3D.updateCamera(S.cam);
+    const after = Space3D.pick(p.x, p.y);
+    if (before && after) { S.cam.x += before.x - after.x; S.cam.y += before.y - after.y; }
     if (S.camGoal) S.camGoal.zoom = null;
+  }
+  // drag the view: the plane point under (x0, y0) moves to under (x1, y1)
+  function panBy(x0, y0, x1, y1) {
+    Space3D.updateCamera(S.cam);
+    const a = Space3D.pick(x0, y0), b = Space3D.pick(x1, y1);
+    if (a && b) { S.cam.x += a.x - b.x; S.cam.y += a.y - b.y; }
+    S.camGoal = null;
+  }
+  // turn the view around the middle of the screen
+  function turnBy(dx, dy) {
+    S.cam.yaw -= dx; S.cam.pitch = Math.max(0.15, Math.min(TOP, S.cam.pitch + dy)); S.pitchGoal = null;
   }
 
   function bodyAt(sx, sy, slack) {
     let best = null, bd = Infinity;
     for (const b of S.bodies) {
-      const q = toScreen(b.x, b.y), r = Math.max(b.r * S.cam.zoom, 2) + (slack == null ? 7 : slack);
+      const q = toScreen(b.x, b.y); if (q.behind) continue; const r = Math.max(b.r * q.k, 2) + (slack == null ? 7 : slack);
       const d = Math.hypot(q.x - sx, q.y - sy);
       if (d < r && d < bd) { bd = d; best = b; }
     }
@@ -623,6 +571,7 @@
     const hit = bodyAt(sx, sy);
     downAt = { sx, sy, hit, t: S.time };
     const tool = S.tool;
+    if (tool === 'look') { S.grab = { look: true, sx, sy }; return; }
     if (tool === 'grab') {
       if (hit) { S.grab = { b: hit, last: toWorld(sx, sy), vx: 0, vy: 0, t: performance.now() }; }
       else S.grab = { pan: true, sx, sy };
@@ -639,7 +588,8 @@
   function move(sx, sy) {
     if (S.screen === 'jelly') { jellyMove(sx, sy); return; }
     if (S.grab) {
-      if (S.grab.pan) { S.cam.x -= (sx - S.grab.sx) / S.cam.zoom; S.cam.y -= (sy - S.grab.sy) / S.cam.zoom; S.grab.sx = sx; S.grab.sy = sy; S.camGoal = null; return; }
+      if (S.grab.look) { turnBy((sx - S.grab.sx) * 0.012, (sy - S.grab.sy) * 0.01); S.grab.sx = sx; S.grab.sy = sy; return; }
+      if (S.grab.pan) { panBy(S.grab.sx, S.grab.sy, sx, sy); S.grab.sx = sx; S.grab.sy = sy; return; }
       const w = toWorld(sx, sy), now = performance.now(), dt = Math.max(1, now - S.grab.t) / 1000;
       const b = S.grab.b;
       S.grab.vx = S.grab.vx * 0.5 + (w.x - S.grab.last.x) / dt * 0.5; S.grab.vy = S.grab.vy * 0.5 + (w.y - S.grab.last.y) / dt * 0.5;
@@ -656,7 +606,7 @@
   function up(sx, sy) {
     if (S.screen === 'jelly') { jellyUp(sx, sy); return; }
     if (S.grab) {
-      if (!S.grab.pan) { const b = S.grab.b; b.vx = S.grab.vx * 0.6; b.vy = S.grab.vy * 0.6; AU.sfx('fling'); }
+      if (!S.grab.pan && !S.grab.look) { const b = S.grab.b; b.vx = S.grab.vx * 0.6; b.vy = S.grab.vy * 0.6; AU.sfx('fling'); }
       S.grab = null; return;
     }
     const tapped = downAt && Math.hypot(sx - downAt.sx, sy - downAt.sy) < 6;
@@ -698,7 +648,7 @@
     const st = nearestStar(b);
     // the star's direction from the planet, as seen in the space view
     const ang = st ? Math.atan2(st.y - b.y, st.x - b.x) : -0.6;
-    JW.open(b, ang);
+    JW.open(b, ang + (b.spinA || 0));   // (in the turning planet's own frame)
     stage.classList.add('jelly-mode');
     AU.sfx('zoom'); flash();
     S.jellyTool = 'spin';
@@ -779,6 +729,7 @@
     rock: '<svg viewBox="0 0 32 32"><path d="M8 18 L11 9 L20 7 L26 13 L24 23 L14 26Z" fill="#a08c78" stroke="#5e4f42" stroke-width="1.5"/></svg>',
     comet: '<svg viewBox="0 0 32 32"><path d="M22 10 L4 26" stroke="#7fd3ff" stroke-width="5" stroke-linecap="round" opacity=".55"/><circle cx="23" cy="9" r="5" fill="#fff"/></svg>',
     grab: '<svg viewBox="0 0 32 32"><path d="M10 17 V9 a2 2 0 0 1 4 0 V15 V7 a2 2 0 0 1 4 0 V15 V9 a2 2 0 0 1 4 0 V19 q0 8 -7 8 q-5 0 -8 -5 l-3 -5 a2 2 0 0 1 3 -2Z" fill="#ffe0bd" stroke="#8a5a3c" stroke-width="1.4"/></svg>',
+    look: '<svg viewBox="0 0 32 32"><ellipse cx="16" cy="18" rx="13" ry="5" fill="none" stroke="#67e8f9" stroke-width="2"/><circle cx="16" cy="18" r="5" fill="#ffd34d"/><path d="M6 8 a12 12 0 0 1 20 0" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/><path d="M26 3 v5 h-5" fill="none" stroke="#fff" stroke-width="2.2"/></svg>',
     zap: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="11" fill="none" stroke="#c4b5fd" stroke-width="2.5"/><path d="M11 11 L21 21 M21 11 L11 21" stroke="#c4b5fd" stroke-width="3" stroke-linecap="round"/></svg>',
     spin: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9" fill="#5fd38a"/><path d="M4 14 a12 12 0 0 1 22 -5 M28 18 a12 12 0 0 1 -22 5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><path d="M26 4 v6 h-6 M6 28 v-6 h6" fill="none" stroke="#fff" stroke-width="2.4"/></svg>',
     dig: '<svg viewBox="0 0 32 32"><path d="M4 22 Q16 32 28 22" fill="#5a3a2a"/><path d="M4 22 Q16 12 28 22" fill="none" stroke="#7bdc8a" stroke-width="3"/><path d="M20 4 L14 16" stroke="#ddd" stroke-width="3" stroke-linecap="round"/></svg>',
@@ -788,7 +739,7 @@
   };
   const TOOLS = [
     { id: 'star', label: 'STAR', key: '1' }, { id: 'planet', label: 'PLANET', key: '2' }, { id: 'moon', label: 'MOON', key: '3' },
-    { id: 'rock', label: 'ASTEROID', key: '4' }, { id: 'comet', label: 'COMET', key: '5' }, { id: 'grab', label: 'GRAB', key: '6' }, { id: 'zap', label: 'ZAP', key: '7' },
+    { id: 'rock', label: 'ASTEROID', key: '4' }, { id: 'comet', label: 'COMET', key: '5' }, { id: 'grab', label: 'GRAB', key: '6' }, { id: 'zap', label: 'ZAP', key: '7' }, { id: 'look', label: 'TURN', key: '8' },
   ];
   const SUBKINDS = { star: ['sun', 'red', 'blue', 'hole'], planet: ['rocky', 'ocean', 'lava', 'ice', 'giant'] };
 
@@ -802,14 +753,14 @@
     renderScreen();
   }
   function newSandbox(preset) {
-    S.bodies = []; S.parts = []; S.pops = []; S.cam = { x: 0, y: 0, zoom: 0.75 }; S.camGoal = null; S.paused = false; S.demo = false;
+    S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
   }
   function startDemo() {
     S.demo = true; S.bodies = []; S.parts = []; S.pops = []; S.paused = false; S.speed = 1; S.aim = null;
     PRESETS.mini.make();
-    S.cam = { x: 0, y: 0, zoom: 0.62 }; S.camGoal = null;
+    camAt(0.62); S.cam.pitch = TILT; S.camGoal = null;
     demoT = 4;
   }
   let demoT = 0;
@@ -836,7 +787,7 @@
     const def = MISSIONS[i];
     closeJellyView();
     S.mission = { def, i, won: false, guess: null };
-    S.demo = false; S.bodies = []; S.parts = []; S.pops = []; S.cam = { x: 0, y: 0, zoom: 0.75 }; S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
+    S.demo = false; S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
     S.jellyChecks = {};
     def.setup();
     S.tool = def.tools[0] || 'grab';
@@ -880,6 +831,7 @@
           '<div class="row"><button class="btn primary" data-act="guess" data-v="near">NEAR THE STAR</button><button class="btn hot" data-act="guess" data-v="far">FAR FROM THE STAR</button></div></div></div>';
       }
       h += '<div class="side"><button class="btn" data-act="pause">' + (S.paused ? '▶' : '❚❚') + '</button><button class="btn" data-act="speed">' + S.speed + 'x</button>' +
+        '<button class="btn" data-act="view" style="font-size:.75em">' + (S.cam.pitch > 1.3 && S.pitchGoal == null || S.pitchGoal === TOP ? '3D' : 'TOP') + '</button>' +
         '<button class="btn" data-act="zin">+</button><button class="btn" data-act="zout">&minus;</button></div>';
       h += '</div>';
     } else if (s === 'jelly') {
@@ -950,6 +902,7 @@
       case 'speed': S.speed = SPEEDS[(SPEEDS.indexOf(S.speed) + 1) % SPEEDS.length]; AU.sfx('tap'); renderScreen(); break;
       case 'zin': zoomAt({ x: 240, y: 135 }, 1.3); break;
       case 'zout': zoomAt({ x: 240, y: 135 }, 1 / 1.3); break;
+      case 'view': S.pitchGoal = S.cam.pitch > 1.3 ? TILT : TOP; AU.sfx('tap'); renderScreen(); break;
       case 'jzin': JW.zoom(1 / 1.15); break;
       case 'jzout': JW.zoom(1.15); break;
       case 'backspace': AU.sfx('zoom'); leaveJelly(); break;
@@ -982,6 +935,11 @@
     if (S.screen === 'space' || S.screen === 'mission') {
       const t = TOOLS.find((x) => x.key === k); if (t && toolAllowed(t.id)) { act('tool', t.id); return; }
       if (k === ' ') { act('pause'); e.preventDefault(); return; }
+      if (k === 'q' || k === 'Q') { turnBy(-0.15, 0); return; }
+      if (k === 'e' || k === 'E') { turnBy(0.15, 0); return; }
+      if (k === 'w' || k === 'W') { turnBy(0, 0.1); return; }
+      if (k === 's' || k === 'S') { turnBy(0, -0.1); return; }
+      if (k === 't' || k === 'T') { act('view'); return; }
       if (k === '+' || k === '=') { act('zin'); return; }
       if (k === '-' || k === '_') { act('zout'); return; }
       if (k === 'Escape') { if (S.aim) cancelAim(); else act(S.mission ? 'school' : 'home'); return; }
@@ -1047,7 +1005,10 @@
       if (Pad360.pressed(B.B)) act('backspace');
       return;
     }
-    if (rx || ry) { S.cam.x += rx * 260 * dt / S.cam.zoom; S.cam.y += ry * 260 * dt / S.cam.zoom; S.camGoal = null; }
+    if (rx || ry) turnBy(rx * 2 * dt, ry * 1.5 * dt);
+    // pointer pushed against the edge of the screen: slide the view
+    const ex = cur.x <= 2 ? -1 : cur.x >= W - 2 ? 1 : 0, ey = cur.y <= 2 ? -1 : cur.y >= H - 2 ? 1 : 0;
+    if ((ex || ey) && (lx || ly)) panBy(240, 135, 240 - ex * 200 * dt, 135 - ey * 200 * dt);
     if (Pad360.down(B.RT)) zoomAt({ x: 240, y: 135 }, Math.pow(2, dt)); if (Pad360.down(B.LT)) zoomAt({ x: 240, y: 135 }, Math.pow(0.5, dt));
     if (Pad360.pressed(B.LB) || Pad360.pressed(B.RB)) {
       const tools = TOOLS.filter((t) => toolAllowed(t.id)); const i = tools.findIndex((t) => t.id === S.tool);
@@ -1078,6 +1039,7 @@
       simulate(dt);
       if (S.screen !== 'title' && S.screen !== 'school' && S.screen !== 'facts' && S.screen !== 'ready') track(dt);
       else if (S.demo) { track(dt); demoTick(dt); }
+      for (const b of S.bodies) if (b.group === 'planet' || b.group === 'moon') b.spinA = (b.spinA || 0) + dt * S.speed * 0.45;
       trailT += dt * S.speed;
       if (trailT > 0.05) { trailT = 0; for (const b of S.bodies) { if (b.group === 'star') continue; b.trail.push([b.x, b.y]); if (b.trail.length > 140) b.trail.shift(); } }
       if (S.aim && S.aim.moved && (Math.floor(S.time * 10) !== Math.floor((S.time - dt) * 10))) updateAim();
@@ -1087,7 +1049,8 @@
     for (const p of S.pops) p.t += dt;
     S.pops = S.pops.filter((p) => p.t < 1.6);
     // camera: the title drifts gently; missions can follow a planet
-    if (S.demo) { S.cam.zoom += (0.62 + Math.sin(S.time * 0.07) * 0.08 - S.cam.zoom) * dt * 0.5; }
+    if (S.demo) { S.cam.zoom += (0.62 + Math.sin(S.time * 0.07) * 0.08 - S.cam.zoom) * dt * 0.5; S.cam.yaw += dt * 0.06; }
+    if (S.pitchGoal != null) { S.cam.pitch += (S.pitchGoal - S.cam.pitch) * Math.min(1, dt * 5); if (Math.abs(S.pitchGoal - S.cam.pitch) < 0.002) S.pitchGoal = null; }
     if (S.camGoal) {
       const g = S.camGoal;
       if (g.follow) { const b = S.bodies.find((x) => x.id === g.follow); if (b) { S.cam.x += (b.x - S.cam.x) * Math.min(1, dt * 3); S.cam.y += (b.y - S.cam.y) * Math.min(1, dt * 3); } }
