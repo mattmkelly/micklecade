@@ -22,6 +22,27 @@
     giant: { c0: '#f2b66c', c1: '#c9713a', c2: '#fff1d6', amp: 0.012, wl: -9, bands: 1, rim: '#ffd9a0' },
     moon:  { c0: '#77738a', c1: '#bdb8d0', c2: '#f4f2fb', amp: 0.04, wl: -9, rim: '#e8e4ff', pits: 14 },
   };
+  // kid paint choices (game.js CHANGE panel): land = [low, middle, peaks], sea = water colour
+  const LAND = [
+    ['#2f7a46', '#73d36a', '#fff6c8'], ['#a8327a', '#ff8ad0', '#fff0fa'], ['#3d2a8a', '#9b6bff', '#f0e6ff'], ['#8a4a1a', '#f0a040', '#fff1c8'],
+    ['#5a1414', '#d8402e', '#ffc0a0'], ['#1a3a8a', '#4aa8ff', '#e8f6ff'], ['#7a5a10', '#ffd34d', '#fffbe0'], ['#1a7a6a', '#7af0c8', '#ffffff'],
+    ['#4a4658', '#a8a4bc', '#f4f2fb'], ['#202030', '#3a3a58', '#9090c0'],
+  ];
+  const SEA = ['#2f86ff', '#20c8b0', '#8a4dff', '#ff5aa8', '#ff5a18', '#ffc23a', '#f4f8ff'];
+  // a body's look: its kind's look plus whatever the kid painted (body.paint = { land, sea, style, ring })
+  function lookFor(body) {
+    const L = Object.assign({}, LOOKS[body.kind] || LOOKS.rocky), p = body.paint;
+    if (!p) return L;
+    if (p.land != null && LAND[p.land]) { [L.c0, L.c1, L.c2] = LAND[p.land]; L.rim = L.c2; }
+    if (p.sea === 'none') L.wl = -9;
+    else if (p.sea != null && SEA[p.sea]) { L.w = SEA[p.sea]; if (L.wl <= -1) L.wl = 0; }
+    if (p.style === 'plain') { L.bands = 0; L.glow = 0; }
+    else if (p.style === 'stripes') { L.bands = 1; L.glow = 0; }
+    else if (p.style === 'spots') { L.bands = 0; L.spots = 1; L.glow = 0; }
+    else if (p.style === 'glow') { L.bands = 0; L.glow = 1; L.glowL = 1; }
+    return L;
+  }
+  function repaint(body) { if (body.world) { body.world.look = lookFor(body); body.world.ver = (body.world.ver || 0) + 1; } }
   function hex(c) { const n = parseInt(c.slice(1), 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; }
 
   // ---- seeded noise for each planet's own bumps ----
@@ -51,7 +72,7 @@
 
   // A planet's world: height (h), scorch (sc, dark crater floors), glow (fresh lava in a crater).
   function buildWorld(body) {
-    const look = LOOKS[body.kind] || LOOKS.rocky;
+    const look = lookFor(body);
     const w = { h: new Float32Array(N), sc: new Float32Array(N), gl: new Float32Array(N), look, applied: 0 };
     const n = noise3(body.seed);
     for (let t = 0; t < N; t++) {
@@ -140,7 +161,8 @@ uniform vec2 uRes;
 uniform mat3 uRot;
 uniform float uDist, uTan, uTime;
 uniform vec3 uSun, uC0, uC1, uC2, uW, uRim;
-uniform float uWL, uGlow, uBands;
+uniform float uWL, uGlow, uBands, uSpots, uGlowL;
+uniform vec3 uGC;
 uniform vec4 uRip;     // xyz = where, w = strength
 uniform float uRipT;
 const float RB = 1.0 + ${(MAXH + 0.08).toFixed(2)};
@@ -202,6 +224,7 @@ void main() {
         float band = sin(d.y * 15.0 + h * 60.0 + sin(d.x * 3.0 + d.z * 2.0) * 1.2) * 0.5 + 0.5;
         base = mix(uC0, uC1, band); base = mix(base, uC2, smoothstep(0.7, 1.0, sin(d.y * 7.0 + 1.3) * 0.5 + 0.5) * 0.7);
       }
+      if (uSpots > 0.5) base = mix(base, uC2, smoothstep(0.2, 0.35, sin(d.x * 13.0 + 1.0) * sin(d.y * 13.0) * sin(d.z * 13.0 + 2.0)));
       if (water) { base = uW; n = normalize(n + 0.03 * vec3(sin(d.x * 40.0 + uTime * 2.0), 0.0, cos(d.z * 40.0 + uTime * 1.7))); }
       base *= 1.0 - tx.b * 0.55;
       float ndl = dot(n, uSun);
@@ -211,8 +234,9 @@ void main() {
       float fres = pow(clamp(1.0 + dot(n, rd), 0.0, 1.0), 2.5);
       col = base * (0.16 + 0.95 * wrap * wrap) + spec + uRim * fres * 0.35;
       col += mix(base, uRim, 0.5) * 0.06 * (1.0 - wrap);   // jelly glow from inside on the night side
-      float glow = tx.a + (water ? uGlow * 0.9 : 0.0);
-      col += vec3(1.0, 0.45, 0.1) * glow * (0.75 + 0.25 * sin(uTime * 3.0 + d.x * 9.0));
+      float pulse = 0.75 + 0.25 * sin(uTime * 3.0 + d.x * 9.0);
+      col += vec3(1.0, 0.45, 0.1) * tx.a * pulse;
+      col += uGC * (water ? uGlow * 0.9 : uGlowL * (1.0 - k) * 0.55) * pulse;
     }
   }
   gl_FragColor = vec4(pow(col, vec3(0.92)), 1.0);
@@ -238,7 +262,7 @@ void main() {
     const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    ['uH', 'uRes', 'uRot', 'uDist', 'uTan', 'uTime', 'uSun', 'uC0', 'uC1', 'uC2', 'uW', 'uRim', 'uWL', 'uGlow', 'uBands', 'uRip', 'uRipT'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
+    ['uH', 'uRes', 'uRot', 'uDist', 'uTan', 'uTime', 'uSun', 'uC0', 'uC1', 'uC2', 'uW', 'uRim', 'uWL', 'uGlow', 'uBands', 'uSpots', 'uGlowL', 'uGC', 'uRip', 'uRipT'].forEach((n) => { U[n] = gl.getUniformLocation(prog, n); });
     tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -455,6 +479,7 @@ void main() {
     gl.uniform3fv(U.uC0, hex(L.c0)); gl.uniform3fv(U.uC1, hex(L.c1)); gl.uniform3fv(U.uC2, hex(L.c2));
     gl.uniform3fv(U.uW, hex(L.w || '#3070ff')); gl.uniform3fv(U.uRim, hex(L.rim));
     gl.uniform1f(U.uWL, L.wl); gl.uniform1f(U.uGlow, L.glow || 0); gl.uniform1f(U.uBands, L.bands || 0);
+    gl.uniform1f(U.uSpots, L.spots || 0); gl.uniform1f(U.uGlowL, L.glowL || 0); gl.uniform3fv(U.uGC, hex(L.wl > -1 ? (L.w || '#3070ff') : L.c1));
     gl.uniform4f(U.uRip, J.rip[0], J.rip[1], J.rip[2], J.ripA); gl.uniform1f(U.uRipT, J.ripT);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
@@ -572,7 +597,7 @@ void main() {
 
   global.JellyWorld = {
     init, open, update, render, drawOver, pick, project, spin, poke, brush, impact, dropMeteor, addThing,
-    buildWorld, syncCraters, craterDir, setQuality, heightAt, LOOKS,
+    buildWorld, syncCraters, craterDir, setQuality, heightAt, LOOKS, LAND, SEA, lookFor, repaint,
     get ok() { return ok; }, get state() { return J; }, get texMode() { return texMode; }, QUALITY,
     set onImpact(f) { J.onImpact = f; },
     zoom(f) { J.dist = Math.max(2.1, Math.min(4.6, J.dist * f)); },

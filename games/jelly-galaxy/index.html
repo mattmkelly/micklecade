@@ -96,10 +96,36 @@
   .side { position: absolute; right: .55em; bottom: .6em; display: flex; flex-direction: column; gap: .3em; }
   .side .btn { width: 2.6em; height: 2.6em; padding: 0; font-size: 1.1em; border-radius: 50%; }
 
+  .kinds.sizes { bottom: 9.1em; }
+  .kinds.sizes.low { bottom: 6.2em; }
+  .kinds .klbl { align-self: center; font-weight: 900; font-size: .7em; color: var(--muted); letter-spacing: .1em; padding: 0 .2em; }
+  .kind.dot { width: 2.1em; justify-content: center; padding: .4em 0; }
+
+  /* the CHANGE panel (one planet: name, size, paint, crater) */
+  .edit { position: absolute; left: .5em; top: 2.9em; width: 25.5em; max-height: calc(100% - 9.6em); overflow: auto; padding: .55em .7em; display: flex; flex-direction: column; gap: .45em; font-size: .86em; }
+  .edit .eh, .edit .er { display: flex; align-items: center; gap: .35em; flex-wrap: wrap; }
+  .edit .sp { flex: 1; }
+  .edit .nm { font-size: 1.35em; font-weight: 900; color: var(--gold); letter-spacing: .04em; min-height: 1.2em; }
+  .edit .el { width: 3.3em; font-weight: 900; font-size: .78em; color: var(--muted); letter-spacing: .1em; }
+  .edit .szn { min-width: 4.6em; text-align: center; font-weight: 900; }
+  .edit .btn[disabled] { opacity: .35; }
+  .sw { width: 1.75em; height: 1.75em; border-radius: 50%; border: 2px solid rgba(255,255,255,.35) !important; font-weight: 900; font-size: .9em; text-shadow: 0 0 .3em #000; }
+  .sw.none { width: auto; padding: 0 .55em; border-radius: .8em; font-size: .62em; background: rgba(255,255,255,.08); }
+  .sw.on { border-color: #fff !important; box-shadow: 0 0 0 .14em var(--cyan); transform: scale(1.12); }
+  .edit.kb { width: 30em; }
+  .keys { display: grid; grid-template-columns: repeat(9, 1fr); gap: .3em; }
+  .key { height: 2.3em; border-radius: .6em; font-weight: 900; font-size: 1em; background: rgba(255,255,255,.1); border: 1px solid var(--line) !important; }
+  .key:active { transform: scale(.92); }
+  .key.wide { grid-column: span 2; font-size: .85em; }
+  .key.go { grid-column: span 3; background: var(--go); }
+  .caret { display: inline-block; width: .12em; height: 1em; background: #fff; margin-left: .1em; vertical-align: -.1em; animation: blink 1s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
   /* Pip's learn cards */
   .toast { position: absolute; left: 50%; top: 3.4em; transform: translateX(-50%); width: min(34em, 86%); display: flex; gap: .8em; align-items: center;
     padding: .6em .9em; pointer-events: auto; animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
   @keyframes pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+  #ui.editing .toast { left: 23em; right: 4em; width: auto; transform: none; animation: none; }
   .toast svg.pip { width: 3.6em; height: 3.6em; flex: none; }
   .toast .tx { flex: 1; }
   .toast b { display: block; font-size: 1.05em; font-weight: 900; color: var(--gold); margin-bottom: .1em; }
@@ -173,6 +199,7 @@
             <li>Just a tap (no drag) puts a planet in a circle orbit while ORBIT HELP is on.</li>
             <li>It's 3D! Pick TURN and drag to look from any side (or right-drag with a mouse). TOP looks straight down. Pinch or + / &minus; to zoom in close and see your planets.</li>
             <li>GRAB moves things (drag empty space to slide the view), ZAP takes them away.</li>
+            <li>CHANGE, then tap a planet or moon: give it a NAME, make it GROW or SHRINK, paint its land and sea, pick a look (stripes, spots, glowy, a ring) or make a crater. Bigger planets pull harder! Pick a SIZE before you place one, too.</li>
             <li>STAR SCHOOL has missions that teach how orbits really work.</li>
             <li>Controller: stick moves the pointer, hold A and push the stick to aim, LB / RB change tools, right stick turns the view, Y visits a planet, B goes back, X pauses. Keys: 1-8 tools, Q E W S turn, T top view, Space pause, M music.</li>
           </ul>
@@ -194,9 +221,9 @@
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0"></script>
   <script src="../../shared/three.min.js"></script>
   <script src="audio.js?v=1"></script>
-  <script src="physics.js?v=9"></script>
-  <script src="jelly.js?v=5"></script>
-  <script src="space3d.js?v=1"></script>
-  <script src="game.js?v=14"></script>
+  <script src="physics.js?v=10"></script>
+  <script src="jelly.js?v=6"></script>
+  <script src="space3d.js?v=2"></script>
+  <script src="game.js?v=17"></script>
 </body>
 </html>

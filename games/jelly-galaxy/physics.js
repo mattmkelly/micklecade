@@ -58,8 +58,13 @@
         // except a moon and its OWN planet (b.host), which pull at full strength. Stars, asteroids and
         // comets are full Newtonian gravity, and planets stay heavy enough to hold on to moons.
         if (ORB[a.group] && ORB[c.group] && a.host !== c.id && c.host !== a.id) inv *= PP;
-        a.ax += dx * inv * c.m; a.ay += dy * inv * c.m;
-        c.ax -= dx * inv * a.m; c.ay -= dy * inv * a.m;
+        // ...and a star only feels its planets at PP strength too, so a HUGE planet doesn't shake its star
+        // and fling the other planets out (a game.js size change). Planets still feel the star fully.
+        let ia = inv, ic = inv;            // ia: how a feels c, ic: how c feels a
+        if (a.group === 'star' && ORB[c.group]) ia *= PP;
+        if (c.group === 'star' && ORB[a.group]) ic *= PP;
+        a.ax += dx * ia * c.m; a.ay += dy * ia * c.m;
+        c.ax -= dx * ic * a.m; c.ay -= dy * ic * a.m;
       }
     }
   }

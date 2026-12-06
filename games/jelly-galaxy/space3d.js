@@ -104,10 +104,6 @@
       o.base = g.attributes.position.array.slice();
       o.mesh = new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true }));
       o.group.add(o.mesh);
-      if (b.kind === 'giant') {
-        const ring = new T.Mesh(new T.RingGeometry(1.45, 2.3, 64), new T.MeshLambertMaterial({ color: 0xf2d6a8, side: T.DoubleSide, transparent: true, opacity: 0.7 }));
-        ring.rotation.x = -Math.PI / 2 + 0.35; o.ring = ring; o.group.add(ring);
-      }
     } else if (b.kind === 'rock') {
       const g = new T.IcosahedronGeometry(1, 0); const p = g.attributes.position;
       for (let i = 0; i < p.count; i++) { const s = 0.75 + Math.random() * 0.45; p.setXYZ(i, p.getX(i) * s, p.getY(i) * s, p.getZ(i) * s); }
@@ -139,6 +135,16 @@
   function buildPlanet(o, b) {
     const w = b.world, L = w.look, JW = global.JellyWorld;
     const c0 = col(L.c0), c1 = col(L.c1), c2 = col(L.c2), cw = col(L.w || '#3070ff');
+    const gc = L.wl > -1 ? cw : c1;
+    // glowing planets shine a little on their night side too
+    o.mesh.material.emissive.copy(L.glow ? gc : c0).multiplyScalar(L.glow ? 0.22 : 0);
+    // rings: gas giants have one unless painted off; any planet can be given one
+    const wantRing = b.paint && b.paint.ring != null ? b.paint.ring : b.kind === 'giant';
+    if (wantRing && !o.ring) {
+      const ring = new T.Mesh(new T.RingGeometry(1.45, 2.3, 64), new T.MeshLambertMaterial({ color: 0xf2d6a8, side: T.DoubleSide, transparent: true, opacity: 0.7 }));
+      ring.rotation.x = -Math.PI / 2 + 0.35; o.ring = ring; o.group.add(ring);
+    }
+    if (o.ring) { o.ring.visible = !!wantRing; o.ring.material.color.copy(c2).lerp(c1, 0.35); }
     const g = o.mesh.geometry, pos = g.attributes.position.array, cl = g.attributes.color.array, base = o.base;
     const tc = new T.Color();
     for (let i = 0; i < pos.length; i += 3) {
@@ -154,7 +160,10 @@
       } else {
         const k = sstep(-0.09, 0.13, h);
         tc.copy(c0).lerp(c1, sstep(0, 0.5, k)).lerp(c2, sstep(0.6, 1, k));
+        if (L.spots) tc.lerp(c2, sstep(0.2, 0.35, Math.sin(x * 13 + 1) * Math.sin(y * 13) * Math.sin(z * 13 + 2)));
+        if (L.glowL) tc.lerp(gc, (1 - k) * 0.45);
       }
+      if (water && L.glow) tc.lerp(gc, 0.3);
       // dark crater floors (same lookup as heightAt but for scorch: nearest texel is plenty here)
       const u = Math.atan2(z, x) / (Math.PI * 2) + 0.5, v = Math.acos(Math.max(-1, Math.min(1, y))) / Math.PI;
       const ti = Math.min(127, Math.floor(v * 128)) * 256 + Math.min(255, Math.floor(u * 256));

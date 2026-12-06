@@ -26,7 +26,7 @@
     screen: 'title', bodies: [], tool: 'planet', kinds: { star: 'sun', planet: 'rocky' }, paused: false, speed: 1,
     cam: { x: 0, y: 0, zoom: 0.75, yaw: 0, pitch: TILT }, pitchGoal: null, camGoal: null, aim: null, grab: null, parts: [], pops: [], shake: 0,
     mission: null, demo: false, toast: null, toastQ: [], jellyFrom: null, cursor: { x: 240, y: 135, show: 0 },
-    jellyTool: 'spin', time: 0, starsBg: [],
+    jellyTool: 'spin', time: 0, starsBg: [], size: { planet: 2, moon: 2 }, edit: null,
   };
   const SPEEDS = [0.5, 1, 2, 4];
   for (let i = 0; i < 170; i++) S.starsBg.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: 0.15 + Math.random() * 0.85, tw: Math.random() * 6 });
@@ -61,6 +61,7 @@
     smash: { t: 'BIG SMASH!', p: 'Two planets crashed and became one bigger planet. Scientists think our Moon was made by a crash like this!' },
     binary: { t: 'TWO SUNS!', p: 'Lots of real stars come in pairs that orbit each other. A planet there could see two sunsets!' },
     hole: { t: 'BLACK HOLE!', p: 'A black hole squeezes so much stuff into such a tiny space that not even light can escape once it gets too close.' },
+    size: { t: 'BIGGER PULLS HARDER!', p: 'A bigger planet has more stuff in it, so its gravity pulls harder. Shrink a planet that has a moon and the moon might drift away!' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
   function learn(id, force) {
@@ -114,6 +115,15 @@
     } else AU.sfx(b.group === 'small' ? 'fling' : 'place');
     return b;
   }
+  // sizes: radius times s, and mass times s cubed (a bigger ball holds a lot more stuff), so a bigger planet pulls harder
+  const SIZES = [{ n: 'TINY', s: 0.6 }, { n: 'SMALL', s: 0.8 }, { n: 'MEDIUM', s: 1 }, { n: 'BIG', s: 1.3 }, { n: 'HUGE', s: 1.6 }];
+  function sizeOf(b) { return b.sizeI == null ? 2 : b.sizeI; }
+  function setSize(b, i) {
+    i = Math.max(0, Math.min(SIZES.length - 1, i));
+    const f = SIZES[i].s / SIZES[sizeOf(b)].s;
+    b.r = Math.min(22, b.r * f); b.m *= f * f * f; b.sizeI = i;
+  }
+  function placeSize(kind) { const g = P.KINDS[kind].group; return S.mission || !S.size[g] ? 2 : S.size[g]; }
   function stars() { return S.bodies.filter((b) => b.group === 'star'); }
   function hostAt(x, y, m) { return P.hostOf({ x, y, m, r: 1 }, S.bodies); }
 
@@ -407,6 +417,10 @@
       c.font = '800 ' + (small ? 4.5 : 5.5) + 'px system-ui, sans-serif';
       c.strokeText(ageText(b), q.x, ty); c.fillStyle = '#ffd34d'; c.fillText(ageText(b), q.x, ty);
     }
+    if (S.edit && S.edit.b === b) {
+      c.strokeStyle = '#67e8f9'; c.lineWidth = 1.4; c.setLineDash([3, 2.5]); c.lineDashOffset = -S.time * 8;
+      c.beginPath(); c.arc(q.x, q.y, r + 4.5, 0, Math.PI * 2); c.stroke(); c.setLineDash([]);
+    }
     // "tap me" ring for planets when nothing else is happening
     if (b.group === 'planet' && !S.demo && !S.aim && r > 2.5) {
       c.globalAlpha = 0.18 + 0.12 * Math.sin(S.time * 3 + b.id); c.strokeStyle = '#fff'; c.lineWidth = 0.8;
@@ -441,8 +455,8 @@
       for (const d of a.dots) { const qd = toScreen(d[0], d[1]); if (Math.hypot(qd.x - q2.x, qd.y - q2.y) < 9) { a.x2 = d[0]; a.y2 = d[1]; a.snapped = true; } }
     }
     const v = aimVelocity(a);
-    const k = P.KINDS[a.kind];
-    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m, r: k.r, group: k.group }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
+    const k = P.KINDS[a.kind], sz = SIZES[placeSize(a.kind)].s;
+    a.pred = P.predict(S.bodies, { x: a.x, y: a.y, vx: v.vx, vy: v.vy, m: k.m * sz * sz * sz, r: k.r * sz, group: k.group }, a.kind === 'comet' || a.kind === 'rock' ? 8 : 12, 1 / 50);
   }
   function drawAim(c) {
     const a = S.aim; if (!a) return;
@@ -577,7 +591,7 @@
       else S.grab = { pan: true, sx, sy };
       return;
     }
-    if (tool === 'zap') return;
+    if (tool === 'zap' || tool === 'paint') return;
     if (hit && hit.group !== 'small') return;         // a tap on a planet visits it (on release)
     if (!toolAllowed(tool)) return;
     const w = toWorld(sx, sy);
@@ -610,6 +624,12 @@
       S.grab = null; return;
     }
     const tapped = downAt && Math.hypot(sx - downAt.sx, sy - downAt.sy) < 6;
+    if (S.tool === 'paint' && downAt) {
+      const b = tapped ? bodyAt(sx, sy, 10) : null;
+      if (b && (b.group === 'planet' || b.group === 'moon')) openEdit(b);
+      else if (tapped && S.edit) closeEdit();
+      downAt = null; return;
+    }
     if (S.tool === 'zap' && downAt) {
       const b = bodyAt(sx, sy);
       if (b) { b.eaten = true; burst(b.x, b.y, '#c4b5fd', 16, 40); AU.sfx('poof'); }
@@ -630,6 +650,7 @@
         else v = { vx: a.host ? a.host.vx : 0, vy: a.host ? a.host.vy : 0 };
       } else v = aimVelocity(a);
       const b = addBody(a.kind, a.x, a.y, v.vx, v.vy);
+      if (placeSize(a.kind) !== 2) setSize(b, placeSize(a.kind));
       if (a.host && b.group !== 'star' && b.group !== 'small') { if (!save.learned.includes('pull')) learn('pull'); }
       S.aim = null;
     }
@@ -659,6 +680,7 @@
   function closeJellyView() { if (!stage.classList.contains('jelly-mode')) return; JW.close(); stage.classList.remove('jelly-mode'); octx.clearRect(0, 0, W, H); }
   function leaveJelly() {
     closeJellyView();
+    S.edit = null;
     S.screen = S.jellyFrom || 'space';
     if (S.mission && S.mission.def.jelly) { showScreen('school'); return; }
     renderScreen();
@@ -723,6 +745,7 @@
 
   // ---------- icons (drawn, no image files) ----------
   const ICONS = {
+    paint: '<svg viewBox="0 0 32 32"><circle cx="13" cy="17" r="10" fill="#ff8ad0"/><circle cx="9" cy="14" r="2.4" fill="#ffd34d"/><circle cx="14" cy="11" r="2.4" fill="#67e8f9"/><circle cx="10" cy="20" r="2.4" fill="#4ade80"/><path d="M19 22 L29 6" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M19 22 l-2 4 l4 -2z" fill="#ffd34d"/></svg>',
     star: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="13" fill="rgba(255,190,60,.25)"/><circle cx="16" cy="16" r="8" fill="#ffd34d"/></svg>',
     planet: '<svg viewBox="0 0 32 32"><ellipse cx="16" cy="16" rx="14" ry="4.5" fill="none" stroke="#f0c48a" stroke-width="2" transform="rotate(-20 16 16)"/><circle cx="16" cy="16" r="8" fill="#5fd38a"/></svg>',
     moon: '<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="9" fill="#d8d4e8"/><circle cx="13" cy="13" r="2" fill="#a9a4bf"/><circle cx="19" cy="19" r="1.5" fill="#a9a4bf"/></svg>',
@@ -740,6 +763,7 @@
   const TOOLS = [
     { id: 'star', label: 'STAR', key: '1' }, { id: 'planet', label: 'PLANET', key: '2' }, { id: 'moon', label: 'MOON', key: '3' },
     { id: 'rock', label: 'ASTEROID', key: '4' }, { id: 'comet', label: 'COMET', key: '5' }, { id: 'grab', label: 'GRAB', key: '6' }, { id: 'zap', label: 'ZAP', key: '7' }, { id: 'look', label: 'TURN', key: '8' },
+    { id: 'paint', label: 'CHANGE', key: '9' },
   ];
   const SUBKINDS = { star: ['sun', 'red', 'blue', 'hole'], planet: ['rocky', 'ocean', 'lava', 'ice', 'giant'] };
 
@@ -749,10 +773,12 @@
     if (s === 'space') { S.demo = false; S.mission = null; if (S.screen === 'title' || S.screen === 'ready' || !S.bodies.length) newSandbox(); }
     if (s === 'school') { S.mission = null; startDemo(); }
     if (s !== 'won') closeJellyView();
+    S.edit = null;
     S.screen = s;
     renderScreen();
   }
   function newSandbox(preset) {
+    S.edit = null;
     S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
@@ -786,7 +812,7 @@
   function startMission(i) {
     const def = MISSIONS[i];
     closeJellyView();
-    S.mission = { def, i, won: false, guess: null };
+    S.mission = { def, i, won: false, guess: null }; S.edit = null;
     S.demo = false; S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.speed = 1; S.aim = null;
     S.jellyChecks = {};
     def.setup();
@@ -796,6 +822,74 @@
     renderScreen();
     if (save.read) say(def.goal);
     if (def.jelly) { const b = S.bodies.find((x) => x.group === 'planet'); enterJelly(b, true); }
+  }
+
+  // ---------- the CHANGE panel: name, size, paint, craters for one planet or moon ----------
+  const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+  function openEdit(b) { S.edit = { b, kb: false }; AU.sfx('tool'); renderScreen(); }
+  function closeEdit() { if (!S.edit) return; S.edit = null; renderScreen(); }
+  function paintOf(b) { return b.paint || (b.paint = {}); }
+  function swatch(cols) { return 'background:linear-gradient(135deg,' + cols.join(',') + ')'; }
+  function editHTML() {
+    const e = S.edit, b = e.b;
+    if (e.kb) {
+      return '<div class="edit kb glass"><div class="eh"><b class="nm">' + esc(e.text || '') + '<i class="caret"></i></b></div>' +
+        '<div class="keys">' + LETTERS.map((L) => '<button class="key" data-act="key" data-v="' + L + '">' + L + '</button>').join('') +
+        '<button class="key wide" data-act="key" data-v=" ">SPACE</button><button class="key wide" data-act="kback">⌫</button><button class="key wide" data-act="kdice">🎲</button>' +
+        '<button class="key wide go" data-act="kdone">✓ DONE</button></div></div>';
+    }
+    const p = b.paint || {}, L = JW.LOOKS[b.kind] || JW.LOOKS.rocky, look = JW.lookFor(b), si = sizeOf(b);
+    const style = p.style || (L.bands ? 'stripes' : L.glow ? 'glow' : 'plain');
+    const ring = p.ring != null ? p.ring : b.kind === 'giant';
+    let h = '<div class="edit glass">';
+    h += '<div class="eh"><b class="nm">' + esc(b.title || b.name) + '</b><button class="btn small" data-act="ename">✏️ NAME IT</button><span class="sp"></span><button class="btn small" data-act="eclose">✕</button></div>';
+    h += '<div class="er"><span class="el">SIZE</span><button class="btn small" data-act="esize" data-v="-1"' + (si === 0 ? ' disabled' : '') + '>− SHRINK</button>' +
+      '<span class="szn">' + SIZES[si].n + '</span><button class="btn small" data-act="esize" data-v="1"' + (si === SIZES.length - 1 ? ' disabled' : '') + '>+ GROW</button></div>';
+    h += '<div class="er"><span class="el">LAND</span><button class="sw' + (p.land == null ? ' on' : '') + '" data-act="eland" data-v="-1" style="' + swatch([L.c0, L.c1, L.c2]) + '">↺</button>' +
+      JW.LAND.map((c, i) => '<button class="sw' + (p.land === i ? ' on' : '') + '" data-act="eland" data-v="' + i + '" style="' + swatch(c) + '"></button>').join('') + '</div>';
+    if (b.kind !== 'giant') {
+      h += '<div class="er"><span class="el">SEA</span><button class="sw none' + (p.sea === 'none' || (p.sea == null && look.wl <= -1) ? ' on' : '') + '" data-act="esea" data-v="none">NO SEA</button>' +
+        JW.SEA.map((c, i) => '<button class="sw' + (p.sea === i || (p.sea == null && look.wl > -1 && look.w === c) ? ' on' : '') + '" data-act="esea" data-v="' + i + '" style="background:' + c + '"></button>').join('') + '</div>';
+    }
+    h += '<div class="er"><span class="el">LOOK</span>' + [['plain', 'PLAIN'], ['stripes', 'STRIPES'], ['spots', 'SPOTS'], ['glow', 'GLOWY']].map((x) => '<button class="btn small' + (style === x[0] ? ' on' : '') + '" data-act="estyle" data-v="' + x[0] + '">' + x[1] + '</button>').join('') +
+      '<button class="btn small' + (ring ? ' on' : '') + '" data-act="ering">💍 RING</button></div>';
+    h += '<div class="er"><button class="btn small hot" data-act="ecrater">☄️ MAKE A CRATER</button>' + (S.screen === 'jelly' ? '' : '<button class="btn small primary" data-act="evisit">🔍 VISIT</button>') + '</div>';
+    return h + '</div>';
+  }
+  function editAct(a, v) {
+    const e = S.edit; if (!e) return;
+    const b = e.b;
+    switch (a) {
+      case 'eclose': AU.sfx('tap'); closeEdit(); return;
+      case 'ename': AU.sfx('tool'); e.kb = true; e.text = ''; break;
+      case 'key': if ((e.text || '').length < 10) e.text = (e.text || '') + v; AU.sfx('tap'); break;
+      case 'kback': e.text = (e.text || '').slice(0, -1); AU.sfx('tap'); break;
+      case 'kdice': { const used = new Set(S.bodies.map((c) => c.title)); const free = NAMES.filter((n) => !used.has(n)); e.text = free[Math.floor(Math.random() * free.length)] || 'ZOOBA'; AU.sfx('boing'); break; }
+      case 'kdone': if (e.text && e.text.trim()) b.title = e.text.trim(); e.kb = false; AU.sfx('place'); break;
+      case 'esize': {
+        const was = sizeOf(b); setSize(b, was + (+v)); if (sizeOf(b) === was) return;
+        b.flash = 1; AU.sfx(+v > 0 ? 'squish' : 'dig'); burst(b.x, b.y, '#bfe9ff', 10, 30);
+        learn('size'); break;
+      }
+      case 'eland': paintOf(b).land = +v < 0 ? null : +v; JW.repaint(b); AU.sfx('squish'); break;
+      case 'esea': paintOf(b).sea = v === 'none' ? 'none' : +v; JW.repaint(b); AU.sfx('boing'); break;
+      case 'estyle': paintOf(b).style = v; JW.repaint(b); AU.sfx('tool'); break;
+      case 'ering': { const p = paintOf(b); p.ring = !(p.ring != null ? p.ring : b.kind === 'giant'); JW.repaint(b); AU.sfx('tool'); break; }
+      case 'ecrater': makeCrater(b); return;
+      case 'evisit': S.edit = null; enterJelly(b); return;
+    }
+    renderScreen();
+  }
+  // a little asteroid flies in and hits it (it moves along with the planet, so it can't miss)
+  function makeCrater(b) {
+    if (S.screen === 'jelly') {
+      const d = JW.pick(W / 2 + (Math.random() - 0.5) * 60, H / 2 + (Math.random() - 0.5) * 40) || JW.pick(W / 2, H / 2);
+      if (d) { JW.dropMeteor(d); AU.sfx('fling'); }
+      return;
+    }
+    const a = Math.random() * Math.PI * 2, d = b.r * 6 + 16, sp = 130;
+    S.bodies.push(P.makeBody('rock', b.x + Math.cos(a) * d, b.y + Math.sin(a) * d, b.vx - Math.cos(a) * sp, b.vy - Math.sin(a) * sp));
+    S.paused = false; AU.sfx('fling'); renderScreen();
   }
 
   const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
@@ -824,8 +918,14 @@
       if (!(m && m.def.predict)) {
         const tools = TOOLS.filter((t) => !m || m.def.tools.includes(t.id) || t.id === 'grab');
         h += '<div class="tools glass">' + tools.map((t) => '<button class="tool' + (S.tool === t.id ? ' on' : '') + '" data-act="tool" data-v="' + t.id + '">' + ICONS[t.id] + '<span>' + t.label + '</span></button>').join('') + '</div>';
-        const sub = SUBKINDS[S.tool];
-        if (sub && (!m || m.def.tools.includes(S.tool))) h += '<div class="kinds glass">' + sub.map((k) => { const K = P.KINDS[k]; return '<button class="kind' + (S.kinds[S.tool] === k ? ' on' : '') + '" data-act="kind" data-v="' + k + '"><i style="background:' + (k === 'hole' ? 'radial-gradient(#000 45%, #b06bff)' : K.col) + '"></i>' + K.name + '</button>'; }).join('') + '</div>';
+        const sub = SUBKINDS[S.tool], sized = !m && (S.tool === 'planet' || S.tool === 'moon');
+        let kh = '';
+        if (sub && (!m || m.def.tools.includes(S.tool))) kh += sub.map((k) => { const K = P.KINDS[k]; return '<button class="kind' + (S.kinds[S.tool] === k ? ' on' : '') + '" data-act="kind" data-v="' + k + '"><i style="background:' + (k === 'hole' ? 'radial-gradient(#000 45%, #b06bff)' : K.col) + '"></i>' + K.name + '</button>'; }).join('');
+        let sh = '';
+        if (sized) sh = '<span class="klbl">SIZE: ' + SIZES[S.size[S.tool]].n + '</span>' + SIZES.map((z, i) => '<button class="kind dot' + (S.size[S.tool] === i ? ' on' : '') + '" data-act="psize" data-v="' + i + '" title="' + z.n + '"><i style="width:' + (0.45 + i * 0.22) + 'em;height:' + (0.45 + i * 0.22) + 'em;background:#fff"></i></button>').join('');
+        if (kh) h += '<div class="kinds glass">' + kh + '</div>';
+        if (sh) h += '<div class="kinds sizes glass' + (kh ? '' : ' low') + '">' + sh + '</div>';
+        if (S.edit) h += editHTML();
       } else if (!m.guess) {
         h += '<div class="center"><div class="panel glass"><h2>WHERE IS IT FASTEST?</h2><p>This planet goes round on a long oval. Make a guess, then watch its speed!</p>' +
           '<div class="row"><button class="btn primary" data-act="guess" data-v="near">NEAR THE STAR</button><button class="btn hot" data-act="guess" data-v="far">FAR FROM THE STAR</button></div></div></div>';
@@ -839,8 +939,9 @@
       const m = S.mission;
       h = '<div class="scr">';
       if (m && m.def.jelly) h += '<div class="goal glass"><b>GOAL</b><span>' + esc(m.def.goal) + '</span><div class="checks"></div></div>';
-      h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span><button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
+      h += '<div class="hud-top"><span class="lbl">' + esc(b ? (b.title ? b.title + ' · ' : '') + b.name + (b.title ? ' · ' + ageText(b) : '') : '') + '</span><span class="sp"></span>' + (S.mission ? '' : '<button class="btn small" data-act="echange">🎨 CHANGE</button>') + '<button class="btn small primary" data-act="backspace">🚀 BACK TO SPACE</button></div>';
       h += '<div class="tools glass">' + JTOOLS.map((t) => '<button class="tool' + (S.jellyTool === t.id ? ' on' : '') + '" data-act="jtool" data-v="' + t.id + '">' + ICONS[t.icon] + '<span>' + t.label + '</span></button>').join('') + '</div>';
+      if (S.edit) h += editHTML();
       h += '<div class="side"><button class="btn" data-act="jzin">+</button><button class="btn" data-act="jzout">&minus;</button></div>';
       if (!JW.ok) h += '<div class="center"><div class="panel glass"><h2>NO JELLY HERE</h2><p>This browser can\'t draw the jelly world (it needs WebGL).</p><button class="btn primary" data-act="backspace">BACK TO SPACE</button></div></div>';
       h += '</div>';
@@ -870,6 +971,7 @@
         '</div></div></div></div>';
     }
     ui.innerHTML = h;
+    ui.classList.toggle('editing', !!S.edit);
     if (keepToast && S.toast) ui.appendChild(keepToast);
     if (s === 'jelly') renderChecks();
     padSel = null;
@@ -882,7 +984,10 @@
     act(btn.dataset.act, btn.dataset.v, btn);
   });
   function act(a, v) {
+    if (a && a[0] === 'e' && a !== 'echange' && S.edit || a === 'key' || a === 'kback' || a === 'kdice' || a === 'kdone') { editAct(a, v); return; }
     switch (a) {
+      case 'echange': if (JW.state.body) openEdit(JW.state.body); break;
+      case 'psize': AU.sfx('tool'); S.size[S.tool] = +v; renderScreen(); break;
       case 'play': AU.sfx('tool'); showScreen('space'); break;
       case 'school': AU.sfx('tool'); showScreen('school'); break;
       case 'facts': AU.sfx('tool'); S.screen = 'facts'; renderScreen(); break;
@@ -892,7 +997,7 @@
       case 'howto': openHowto(); break;
       case 'mission': AU.sfx('tool'); startMission(+v); break;
       case 'reset': AU.sfx('tool'); startMission(S.mission.i); break;
-      case 'tool': AU.sfx('tool'); S.tool = v; renderScreen(); break;
+      case 'tool': AU.sfx('tool'); S.tool = v; if (v !== 'paint') S.edit = null; renderScreen(); break;
       case 'kind': AU.sfx('tool'); S.kinds[S.tool] = v; renderScreen(); break;
       case 'jtool': AU.sfx('tool'); S.jellyTool = v; renderScreen(); break;
       case 'helper': save.helper = !save.helper; store(); AU.sfx('tool'); renderScreen(); break;
@@ -931,6 +1036,15 @@
     AU.unlock();
     const k = e.key;
     if (!howto.hidden) { if (k === 'Escape' || k === 'Enter' || k === ' ') { closeHowto(); e.preventDefault(); } return; }
+    if (S.edit && S.edit.kb) {   // typing a planet's name
+      if (/^[a-zA-Z]$/.test(k)) editAct('key', k.toUpperCase());
+      else if (k === ' ') { if (S.edit.text && S.edit.text.length < 10 && !/ $/.test(S.edit.text)) { S.edit.text += ' '; renderScreen(); } }
+      else if (k === 'Backspace') editAct('kback');
+      else if (k === 'Enter') editAct('kdone');
+      else if (k === 'Escape') { S.edit.kb = false; renderScreen(); }
+      e.preventDefault(); return;
+    }
+    if (S.edit && k === 'Escape') { closeEdit(); return; }
     if (k === 'm' || k === 'M') { AU.toggleMusic(); return; }
     if (S.screen === 'space' || S.screen === 'mission') {
       const t = TOOLS.find((x) => x.key === k); if (t && toolAllowed(t.id)) { act('tool', t.id); return; }
@@ -1034,6 +1148,7 @@
     pollPad(dt);
     AU.tick();
     if (S.toast && S.time > S.toast.until && !(window.speechSynthesis && speechSynthesis.speaking)) nextToast();
+    if (S.edit && !S.bodies.includes(S.edit.b)) closeEdit();   // it crashed or was zapped
     const running = S.screen !== 'jelly';
     if (!S.paused && howto.hidden && (running || S.screen === 'jelly')) {
       simulate(dt);
