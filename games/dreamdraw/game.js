@@ -23,6 +23,9 @@
 
   const ROOM_BY = {}, LESSON_BY = {};
   L.rooms.forEach((r) => { ROOM_BY[r.id] = r; r.lessons.forEach((l, i) => { LESSON_BY[l.id] = l; l.room = r; l.idx = i; }); });
+  // PIXEL ART is its own section (pixel.js), not one of the drawing rooms, but its lessons run the same way
+  ROOM_BY.pixel = window.DrawPixel.room;
+  window.DrawPixel.lessons.forEach((l, i) => { LESSON_BY[l.id] = l; l.room = ROOM_BY.pixel; l.idx = i; l.pixel = true; if (l.frames) l.flip = true; });
 
   // ---------------------------------------------------------------- sizing
   function fit() {
@@ -326,6 +329,7 @@
   }
   // a finished lesson picture on any canvas (cards, title)
   function thumb(cv, les) {
+    if (les.pixel) { pixThumb(cv, les); return; }
     const c = cv.getContext('2d'), s = cv.width / 400;
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fffdf7'; c.fillRect(0, 0, cv.width, cv.height);
     c.setTransform(s, 0, 0, s, 0, 0);
@@ -342,7 +346,7 @@
   const PW = 960, PH = 720, BS = PW / 400;     // paper pixels, and paper pixels per board unit
   const COLORS = ['#2a2238', '#7c8494', '#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#f472b6', '#92400e'];
   const SIZES = { pencil: [3, 6, 11], marker: [9, 17, 30], eraser: [16, 32, 64] };
-  const tools = { tool: 'pencil', color: 0, size: 1, grid: !!save.grid };
+  const tools = { tool: 'pencil', color: 0, size: 1, grid: !!save.grid, ptool: 'pen', pcolor: 0, mirror: false, pgrid: save.pgrid !== false };
 
   // PAINT BUCKET: fills the area under (sx, sy) that matches the colour there, stopping at lines. Empty paper is filled
   // BEHIND the lines (so their soft edges stay crisp); an already-coloured area is recoloured in place. Fills are stored
@@ -455,7 +459,13 @@
         x.imageSmoothingQuality = 'high'; x.drawImage(t, 0, 0, w, h);
         return c;
       },
-      setFrame(k) { this.cur = Math.max(0, Math.min(this.frames.length - 1, k)); this.redraw(); }
+      setFrame(k) { this.cur = Math.max(0, Math.min(this.frames.length - 1, k)); this.redraw(); },
+      // the same small interface the pixel paper has (frames, thumbnails, playback)
+      kind: 'ink', blank: () => [],
+      frameEmpty(k) { let n = 0; for (const q of this.frames[k]) { if (q.t === 'clear') n = 0; else if (q.t !== 'eraser') n++; } return n === 0; },
+      thumb(cv, k) { const x = cv.getContext('2d'); x.clearRect(0, 0, cv.width, cv.height); x.drawImage(this.image(cv.width, cv.height, false, k), 0, 0); },
+      frameImage(k) { return this.image(PW, PH, false, k); },
+      show(img) { const x = this.ink.getContext('2d'); x.clearRect(0, 0, PW, PH); x.drawImage(img, 0, 0); }
     };
     let onion = null;
     function onionCanvas() { if (!onion) onion = makeCanvas(PW, PH); return onion; }
@@ -513,7 +523,320 @@
     return P;
   }
 
+  // ================================================================ PIXEL ART (its data is in pixel.js)
+  const PX = window.DrawPixel;
+  const PIXC = {}; PX.PIX.forEach((q) => { PIXC[q[0]] = q[1]; });
+  const PIX_KEY = 'dreamDraw.pixel', PIX_SIZES = [8, 12, 16, 24, 32, 48];
+  // rows of letters -> { n, g: n*n letters }; half rows get their mirror image added on the right
+  function pixGrid(rows, half) {
+    const r = half ? rows.map((q) => q + q.split('').reverse().join('')) : rows;
+    const n = Math.max(r.length, ...r.map((q) => q.length)), g = new Array(n * n).fill('.');
+    r.forEach((q, y) => { for (let x = 0; x < q.length; x++) g[y * n + x] = q[x]; });
+    return { n, g };
+  }
+  function pixPrep(les) {
+    if (!les._px) { const gs = (les.frames || [les.art]).map((a) => pixGrid(a, les.half)); les._px = { n: gs[0].n, frames: gs.map((o) => o.g) }; }
+    return les._px;
+  }
+  const palOf = (les, ch) => (les && les.alias && les.alias[ch]) || ch;      // a lesson's letter -> its palette letter
+  const pcol = (les, ch) => (ch === '.' ? null : PIXC[palOf(les, ch)] || null);
+  function checker(c, n, x0, y0, size) {
+    const cs = size / n;
+    // empty pixels are a soft lavender checkerboard, so white pixels still show up
+    c.fillStyle = '#dcd6ea'; c.fillRect(x0, y0, size, size);
+    c.fillStyle = '#cfc8e0';
+    for (let y = 0; y < n; y++) for (let x = (y & 1); x < n; x += 2) c.fillRect(x0 + x * cs, y0 + y * cs, cs, cs);
+  }
+  function drawCells(c, g, n, x0, y0, size, colOf, keep) {
+    const cs = size / n;
+    for (let i = 0; i < g.length; i++) {
+      const col = colOf(g[i]); if (!col || (keep && !keep(i, g[i]))) continue;
+      const x = i % n, y = (i / n) | 0, X = Math.floor(x0 + x * cs), Y = Math.floor(y0 + y * cs);
+      c.fillStyle = col; c.fillRect(X, Y, Math.floor(x0 + (x + 1) * cs) - X, Math.floor(y0 + (y + 1) * cs) - Y);
+    }
+  }
+  function pixLines(c, n, x0, y0, size, col, lw) {
+    const cs = size / n;
+    c.save(); c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
+    for (let k = 0; k <= n; k++) { c.moveTo(x0 + k * cs, y0); c.lineTo(x0 + k * cs, y0 + size); c.moveTo(x0, y0 + k * cs); c.lineTo(x0 + size, y0 + k * cs); }
+    c.stroke(); c.restore();
+  }
+  // the teacher board for a pixel lesson (400x300 board units): the pixels from earlier steps, this step's popping in
+  function drawPixBoard(c, les, i, t) {
+    const P = pixPrep(les), n = P.n, size = 270, x0 = 65, y0 = 12, st = les.steps[i];
+    checker(c, n, x0, y0, size);
+    const colOf = (ch) => pcol(les, ch);
+    const pop = (all) => all.slice(0, Math.min(all.length, Math.floor(t * Math.max(all.length / 1.6, 14))));
+    let fresh = [];
+    if (les.frames) {
+      const k = st.play ? Math.floor(t * (les.fps || 6)) % P.frames.length : st.frame, g = P.frames[k];
+      if (st.play) drawCells(c, g, n, x0, y0, size, colOf);
+      else {
+        if (k > 0) { c.globalAlpha = 0.25; drawCells(c, P.frames[k - 1], n, x0, y0, size, colOf); c.globalAlpha = 1; }
+        const all = []; g.forEach((ch, j) => { if (ch !== '.') all.push(j); });
+        const set = new Set(pop(all)); drawCells(c, g, n, x0, y0, size, colOf, (j) => set.has(j));
+      }
+      c.fillStyle = 'rgba(124,58,237,.85)'; c.font = '900 15px system-ui, sans-serif';
+      c.fillText(st.play ? '▶ PLAYING  ' + (k + 1) + '/' + P.frames.length : 'FRAME ' + (k + 1), 6, 296);
+    } else {
+      const before = les.steps.slice(0, i).map((q) => q.keys).join(''), keys = st.keys || '', g = P.frames[0];
+      drawCells(c, g, n, x0, y0, size, colOf, (j, ch) => before.indexOf(ch) >= 0);
+      g.forEach((ch, j) => { if (keys.indexOf(ch) >= 0) fresh.push(j); });
+      fresh = pop(fresh);
+      const set = new Set(fresh); drawCells(c, g, n, x0, y0, size, colOf, (j) => set.has(j));
+    }
+    pixLines(c, n, x0, y0, size, 'rgba(46,26,71,.16)', 0.6);
+    // a ring round each pixel this step adds
+    if (fresh.length) {
+      const cs = size / n; c.strokeStyle = '#e11d48'; c.lineWidth = 1.3;
+      fresh.forEach((j) => c.strokeRect(x0 + (j % n) * cs + 0.7, y0 + ((j / n) | 0) * cs + 0.7, cs - 1.4, cs - 1.4));
+    }
+  }
+  function pixThumb(cv, les, frame) {
+    const P = pixPrep(les), c = cv.getContext('2d'), W = cv.width, H = cv.height, size = Math.round(H * 0.84), x0 = Math.round((W - size) / 2), y0 = Math.round((H - size) / 2);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fffdf7'; c.fillRect(0, 0, W, H);
+    checker(c, P.n, x0, y0, size);
+    drawCells(c, P.frames[frame || 0], P.n, x0, y0, size, (ch) => pcol(les, ch));
+  }
+
+  // The pixel paper: an n x n grid of palette letters per frame ('.' = empty), with the same outside interface as makePad.
+  // Next to it, the REAL SIZE box shows the art at 1x, 2x and 4x (and plays the frames).
+  const PXR = 768;      // canvas pixels across
+  function makePixPad(box, opts) {
+    const paper = document.createElement('div'); paper.className = 'paper sq';
+    const cv = makeCanvas(PXR, PXR); cv.className = 'ink'; paper.appendChild(cv); box.appendChild(paper);
+    const prev = document.createElement('div'); prev.className = 'pxprev';
+    const pal = document.createElement('div'); pal.className = 'pxpal'; pal.innerHTML = palInner();
+    box.insertBefore(pal, paper); box.appendChild(prev); box.classList.add('pxbox');
+    const c = cv.getContext('2d');
+    const undoStack = [];
+    const P = {
+      kind: 'pix', paper, ink: cv, n: opts.n || 16, frames: opts.frames, cur: 0, trace: false, onion: true, playing: false, fps: opts.fps || 8,
+      used: { trace: false, color: false, play: false }, target: null, onChange: opts.onChange || (() => {}),
+      strokes() { return this.frames[this.cur]; },
+      blank() { return new Array(this.n * this.n).fill('.'); },
+      geom() { const cs = Math.floor(PXR / this.n); return { cs, off: Math.floor((PXR - cs * this.n) / 2) }; },
+      zooms() { return this.n <= 16 ? [1, 2, 4] : this.n <= 24 ? [1, 2, 3] : [1, 2]; },
+      buildPrev() {
+        prev.innerHTML = '<b>REAL SIZE</b>' + this.zooms().map((z) => '<div><canvas data-z="' + z + '"></canvas><span>' + z + '×</span></div>').join('');
+        this.preview();
+      },
+      fit() {
+        const r = box.getBoundingClientRect();
+        // sideways: colours | paper | REAL SIZE in a row; upright (a grid): the paper, with colours and REAL SIZE under it
+        const col = getComputedStyle(box).display === 'grid';
+        const s = Math.floor(col ? Math.min(r.width, r.height - Math.max(prev.offsetHeight, pal.offsetHeight) - 8) : Math.min(r.width - prev.offsetWidth - pal.offsetWidth - 16, r.height));
+        paper.style.width = s + 'px'; paper.style.height = s + 'px';
+      },
+      renderFrame(x, k, o) {
+        o = o || {};
+        const { cs, off } = this.geom(), size = cs * this.n;
+        x.clearRect(0, 0, PXR, PXR);
+        checker(x, this.n, off, off, size);
+        if (o.trace && this.target) { const tg = this.target(); if (tg) { x.globalAlpha = 0.3; drawCells(x, tg.g, this.n, off, off, size, (ch) => pcol(tg.les, ch)); x.globalAlpha = 1; } }
+        if (o.onion && k > 0) { x.globalAlpha = 0.28; drawCells(x, this.frames[k - 1], this.n, off, off, size, (ch) => PIXC[ch]); x.globalAlpha = 1; }
+        drawCells(x, this.frames[k], this.n, off, off, size, (ch) => PIXC[ch]);
+        if (o.lines) {
+          pixLines(x, this.n, off, off, size, 'rgba(46,26,71,.3)', Math.max(1.5, cs * 0.05));
+          // a darker line every 8 pixels helps with counting on the big grids
+          if (this.n >= 16) {
+            x.save(); x.strokeStyle = 'rgba(46,26,71,.5)'; x.lineWidth = Math.max(3, cs * 0.1); x.beginPath();
+            for (let q = 8; q < this.n; q += 8) { x.moveTo(off + q * cs, off); x.lineTo(off + q * cs, off + size); x.moveTo(off, off + q * cs); x.lineTo(off + size, off + q * cs); }
+            x.stroke(); x.restore();
+          }
+        }
+        if (o.mirror) { x.save(); x.strokeStyle = '#e11d48'; x.lineWidth = 3; x.setLineDash([10, 8]); x.beginPath(); x.moveTo(PXR / 2, off); x.lineTo(PXR / 2, off + size); x.stroke(); x.restore(); }
+      },
+      redraw() {
+        if (this.playing) return;
+        this.renderFrame(c, this.cur, { trace: this.trace, onion: this.onion && this.frames.length > 1, lines: tools.pgrid, mirror: tools.mirror });
+        this.preview();
+      },
+      drawUnder() { this.redraw(); },
+      preview(k) {
+        const f = this.frames[k == null ? this.cur : k]; if (!f) return;
+        prev.querySelectorAll('canvas').forEach((pc) => {
+          const z = +pc.dataset.z, w = this.n * z;
+          if (pc.width !== w) { pc.width = w; pc.height = w; pc.style.width = w + 'px'; pc.style.height = w + 'px'; }
+          const x = pc.getContext('2d'); x.clearRect(0, 0, w, w);
+          for (let i = 0; i < f.length; i++) { const col = PIXC[f[i]]; if (col) { x.fillStyle = col; x.fillRect((i % this.n) * z, ((i / this.n) | 0) * z, z, z); } }
+        });
+      },
+      snap() { undoStack.push({ k: this.cur, data: this.strokes().slice() }); if (undoStack.length > 60) undoStack.shift(); },
+      undo() {
+        const u = undoStack.pop(); if (!u) return false;
+        if (u.k < this.frames.length && u.data.length === this.n * this.n) { this.frames[u.k] = u.data; this.cur = u.k; }
+        this.redraw(); this.onChange(); return true;
+      },
+      clear() { if (this.empty()) return; this.snap(); this.frames[this.cur] = this.blank(); this.redraw(); this.onChange(); },
+      empty() { return this.frameEmpty(this.cur); },
+      frameEmpty(k) { return this.frames[k].every((ch) => ch === '.'); },
+      // the art alone, crisp, fitted into w x h (see-through unless white)
+      image(w, h, white, frame) {
+        const out = makeCanvas(w, h), x = out.getContext('2d');
+        if (white) { x.fillStyle = '#fffdf7'; x.fillRect(0, 0, w, h); }
+        const cs = Math.max(1, Math.floor(Math.min(w, h) * 0.9 / this.n)), size = cs * this.n;
+        drawCells(x, this.frames[frame == null ? this.cur : frame], this.n, Math.round((w - size) / 2), Math.round((h - size) / 2), size, (ch) => PIXC[ch]);
+        return out;
+      },
+      thumb(tc, k) {
+        const x = tc.getContext('2d'), W = tc.width, H = tc.height, size = H - 6, x0 = Math.round((W - size) / 2);
+        x.clearRect(0, 0, W, H); checker(x, this.n, x0, 3, size); drawCells(x, this.frames[k], this.n, x0, 3, size, (ch) => PIXC[ch]);
+      },
+      frameImage(k) { const t = makeCanvas(PXR, PXR); this.renderFrame(t.getContext('2d'), k, { lines: tools.pgrid }); return t; },
+      show(img) { c.clearRect(0, 0, PXR, PXR); c.drawImage(img, 0, 0); },
+      setFrame(k) { this.cur = Math.max(0, Math.min(this.frames.length - 1, k)); this.redraw(); },
+      // the same art on a bigger or smaller grid, kept in the middle
+      resize(n) {
+        const o = this.n, d = Math.floor((n - o) / 2);
+        this.frames = this.frames.map((f) => {
+          const g = new Array(n * n).fill('.');
+          for (let y = 0; y < o; y++) for (let x = 0; x < o; x++) { const X = x + d, Y = y + d; if (X >= 0 && Y >= 0 && X < n && Y < n) g[Y * n + X] = f[y * o + x]; }
+          return g;
+        });
+        this.n = n; undoStack.length = 0; this.buildPrev();
+      }
+    };
+    // tap or drag paints pixels (with a line between drag points, so fast drags leave no gaps); FILL floods the area
+    // of one colour; PICK takes the colour under your finger; MIRROR paints the same pixel on the other side too
+    let down = false, last = null, pid = null;
+    function cellOf(e) {
+      const r = cv.getBoundingClientRect(), { cs, off } = P.geom();
+      const x = Math.floor(((e.clientX - r.left) * PXR / r.width - off) / cs), y = Math.floor(((e.clientY - r.top) * PXR / r.height - off) / cs);
+      return x < 0 || y < 0 || x >= P.n || y >= P.n ? null : [x, y];
+    }
+    function paint(x, y, ch) {
+      const f = P.strokes(); f[y * P.n + x] = ch;
+      if (tools.mirror) f[y * P.n + (P.n - 1 - x)] = ch;
+    }
+    function lineTo(a, b, ch) {
+      let [x0, y0] = a; const [x1, y1] = b, dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let err = dx + dy;
+      for (;;) { paint(x0, y0, ch); if (x0 === x1 && y0 === y1) break; const e2 = 2 * err; if (e2 >= dy) { err += dy; x0 += sx; } if (e2 <= dx) { err += dx; y0 += sy; } }
+    }
+    function flood(x, y, ch) {
+      const f = P.strokes(), n = P.n, from = f[y * n + x]; if (from === ch) return;
+      const st = [x, y];
+      while (st.length) {
+        const yy = st.pop(), xx = st.pop();
+        if (xx < 0 || yy < 0 || xx >= n || yy >= n || f[yy * n + xx] !== from) continue;
+        f[yy * n + xx] = ch; st.push(xx + 1, yy, xx - 1, yy, xx, yy + 1, xx, yy - 1);
+      }
+    }
+    const curCh = () => (tools.ptool === 'eraser' ? '.' : PX.PIX[tools.pcolor][0]);
+    cv.addEventListener('pointerdown', (e) => {
+      if (P.playing) { if (opts.onTapWhilePlaying) opts.onTapWhilePlaying(); return; }
+      if (down) return;
+      const cell = cellOf(e); if (!cell) return;
+      e.preventDefault();
+      const [x, y] = cell, t = tools.ptool;
+      if (t === 'pick') {
+        const k = PX.PIX.findIndex((q) => q[0] === P.strokes()[y * P.n + x]);
+        if (k >= 0) { tools.pcolor = k; tools.ptool = 'pen'; refreshTools(toolOpts()); toast('PICKED ' + PX.PIX[k][2], 1400); } else toast('That pixel is empty.', 1400);
+        return;
+      }
+      P.snap();
+      if (t === 'fill') { flood(x, y, curCh()); if (tools.mirror) flood(P.n - 1 - x, y, curCh()); blip(520, 0.08); P.redraw(); P.onChange(); return; }
+      down = true; pid = e.pointerId; last = cell;
+      try { cv.setPointerCapture(pid); } catch (er) { /* */ }
+      paint(x, y, curCh()); P.redraw(); blip(t === 'eraser' ? 300 : 600 + tools.pcolor * 20, 0.03, 'square', 0.02);
+    });
+    cv.addEventListener('pointermove', (e) => {
+      if (!down || e.pointerId !== pid) return;
+      const cell = cellOf(e); if (!cell || (cell[0] === last[0] && cell[1] === last[1])) return;
+      lineTo(last, cell, curCh()); last = cell; P.redraw();
+    });
+    function up(e) { if (!down || e.pointerId !== pid) return; down = false; pid = null; P.onChange(); }
+    cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+    P.buildPrev();
+    requestAnimationFrame(() => { P.fit(); P.redraw(); });
+    return P;
+  }
+  // the 20 pixel colours sit in their own box beside the paper (see makePixPad)
+  function palInner() {
+    return PX.PIX.map((q, k) => '<button class="sw nav' + (tools.pcolor === k ? ' on' : '') + '" data-act="pcolor" data-v="' + k + '" title="' + q[2] + '" style="background:' + q[1] + '"></button>').join('');
+  }
+  function pixToolsHTML(o) {
+    return '<div class="tools px">' +
+      [['pen', '✏️', 'PEN'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER'], ['pick', '💧', 'PICK']].map((t) =>
+        '<button class="tbtn nav' + (tools.ptool === t[0] ? ' on' : '') + '" data-act="ptool" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
+      '<button class="tbtn nav' + (tools.mirror ? ' on' : '') + '" data-act="mirror"><i>🦋</i>MIRROR</button>' +
+      '<span class="tsep"></span>' +
+      '<button class="tbtn nav" data-act="undo"><i>↶</i>UNDO</button>' +
+      '<button class="tbtn nav" data-act="clear"><i>🗑️</i>CLEAR</button>' +
+      (o.trace ? '<button class="tbtn nav' + (pad && pad.trace ? ' on' : '') + '" data-act="trace"><i>👻</i>TRACE</button>' : '') +
+      '<button class="tbtn nav' + (tools.pgrid ? ' on' : '') + '" data-act="grid"><i>#</i>GRID</button>' +
+      (o.flip ? '<button class="tbtn nav' + (pad && pad.onion ? ' on' : '') + '" data-act="onion"><i>🧅</i>ONION</button>' : '') +
+      '</div>';
+  }
+
+  // --- the PIXEL ART section: its own lessons, the pixel studio and example art
+  function goPixel() {
+    const r = ROOM_BY.pixel, ex = PX.examples;
+    const next = r.lessons.find((l) => !(starsOf(l.id) & 1));
+    show('pixel', '<div class="list-scr" style="--rc:' + r.color + '"><div class="head"><h2>PIXEL ART</h2><span class="sub">' + r.age + ' · ★ ' + roomStars(r) + '</span><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="lessons">' +
+        '<button class="lcard nav" data-act="pixstudio"><canvas width="240" height="180"></canvas><b>PIXEL STUDIO</b><span class="w">MAKE YOUR OWN + ANIMATE</span></button>' +
+        '<button class="lcard nav" data-act="pixex"><canvas width="240" height="180"></canvas><b>EXAMPLE ART</b><span class="w">OPEN ONE AND CHANGE IT</span></button>' +
+        r.lessons.map((l, k) => {
+          const b = starsOf(l.id);
+          return '<button class="lcard nav' + (l === next ? ' next' : '') + '" data-act="lesson" data-id="' + l.id + '"><canvas width="240" height="180"></canvas><span class="num">' + (k + 1) + '</span>' +
+            '<span class="st">' + [1, 2, 4].map((m) => (b & m ? '★' : '<i>★</i>')).join('') + '</span><b>' + esc(l.name) + '</b><span class="w">' + esc(l.word) + '</span></button>';
+        }).join('') + '</div></div>');
+    const cvs = [...screen.querySelectorAll('.lcard canvas')];
+    pixThumb(cvs[0], ex[PX.studioPic || 0]); pixThumb(cvs[1], ex[PX.examplesPic || 1]);
+    r.lessons.forEach((l, k) => pixThumb(cvs[k + 2], l));
+    navFirst();
+  }
+  function goPixStudio(data) {
+    const saved = data || load(PIX_KEY);
+    let n = 16, frames = null, fps = 8;
+    if (saved && saved.n >= 4 && saved.n <= 64 && Array.isArray(saved.frames) && saved.frames.length) {
+      n = saved.n; fps = saved.fps || 8;
+      frames = saved.frames.map((f) => (typeof f === 'string' ? f.split('') : f.slice())).filter((f) => f.length === n * n);
+      if (!frames.length) frames = null;
+    }
+    show('pixstudio', '<div class="lesson free pxstudio" style="--rc:#10b981">' +
+      '<div class="head"><h2>PIXEL STUDIO</h2><button class="chip nav pxsize" data-act="pixnew">▦ ' + n + '×' + n + '</button><button class="chip nav" data-act="pixex">EXAMPLES</button>' +
+        '<button class="chip nav" data-act="tobook">★ SAVE</button><button class="chip nav" data-act="paintit">🎨 PAINT IT</button><button class="chip nav" data-act="pixel">BACK</button></div>' +
+      '<div class="work"><div class="paperbox"></div>' + stripHTML() + pixToolsHTML({ flip: true }) + '</div></div>');
+    pad = makePixPad(screen.querySelector('.paperbox'), { n, frames: frames || [new Array(n * n).fill('.')], fps, onChange: () => { updateThumb(); freeSaveSoon(); }, onTapWhilePlaying: stopPlay });
+    lessonState = null;
+    renderStrip();
+    if (data) freeSaveSoon();
+    else if (!saved) toast('Tap a square to color it. Pick a size, or open some EXAMPLES!', 4500);
+  }
+  function pixSizeSheet() {
+    openSheet('<h2>HOW BIG?</h2><p>Small grids are quick and chunky. Big grids fit in more detail.</p><div class="btns pxsizes">' +
+      PIX_SIZES.map((z) => '<button class="go ' + (pad && z === pad.n ? 'teal ' : 'blue ') + 'nav" data-act="pixsize" data-v="' + z + '">' + z + ' × ' + z + '</button>').join('') + '</div>' +
+      '<p>Your picture stays in the middle. Want a blank page? Tap CLEAR after.</p>' +
+      '<div class="btns"><button class="go ghost nav" data-act="closesheet">CANCEL</button></div>');
+  }
+  function pixSize(z) {
+    closeSheet(); if (!pad || pad.kind !== 'pix' || z === pad.n) return;
+    stopPlay(); pad.resize(z);
+    const el = screen.querySelector('.pxsize'); if (el) el.textContent = '▦ ' + z + '×' + z;
+    pad.fit(); pad.redraw(); renderStrip(); freeSaveSoon();
+  }
+  function pixExamples() {
+    openSheet('<h2>EXAMPLE ART</h2><p>Open one in the Pixel Studio, then change it any way you like! ▶ ones move.</p>' +
+      '<div class="pxex">' + PX.examples.map((e, k) => '<button class="nav" data-act="pixload" data-v="' + k + '"><canvas width="120" height="100"></canvas><b>' + esc(e.name) + (e.frames ? ' ▶' : '') + '</b></button>').join('') + '</div>' +
+      '<div class="btns"><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
+    sheet.querySelectorAll('.pxex canvas').forEach((cv, k) => pixThumb(cv, PX.examples[k]));
+  }
+  function pixLoad(k) {
+    const e = PX.examples[k]; if (!e) return;
+    const P = pixPrep(e);
+    const data = { n: P.n, fps: e.fps || 8, frames: P.frames.map((g) => g.map((ch) => (ch === '.' ? '.' : palOf(e, ch)))) };
+    const go = () => { goPixStudio(data); toast(e.name + (e.frames ? ': press PLAY!' : ''), 2500); };
+    const mine = cur.name === 'pixstudio' && pad ? pad.frames.some((f, j) => !pad.frameEmpty(j))
+      : ((load(PIX_KEY) || {}).frames || []).some((f) => /[^.]/.test(typeof f === 'string' ? f : f.join('')));
+    if (mine) { confirmSheet('SWAP YOUR PIXEL ART FOR ' + e.name + '?', go); return; }
+    go();
+  }
+
   function toolsHTML(o) {
+    if (o && o.pixel) return pixToolsHTML(o);
     o = o || {};
     const szDot = (k) => [0.45, 0.75, 1.15][k];
     return '<div class="tools">' +
@@ -536,28 +859,31 @@
   }
   function renderStrip() {
     const el = screen.querySelector('.strip'); if (!el || !pad) return;
-    const want = lessonState && lessonState.les.flip ? lessonState.les.steps[lessonState.i].frame : -1;
+    const want = lessonState && cur.name === 'lesson' && lessonState.les.flip ? lessonState.les.steps[lessonState.i].frame : -1;
     el.innerHTML = '<button class="tbtn nav" data-act="fnew"><i>➕</i>NEW</button>' +
       '<button class="tbtn nav" data-act="fcopy"><i>⧉</i>COPY</button>' +
       '<button class="tbtn nav" data-act="fdel"><i>✖</i>DELETE</button>' +
       '<button class="tbtn nav' + (pad.playing ? ' on' : '') + '" data-act="play"><i>' + (pad.playing ? '⏹' : '▶') + '</i>' + (pad.playing ? 'STOP' : 'PLAY') + '</button>' +
       '<button class="tbtn nav" data-act="speed"><i>' + ({ 4: '🐢', 8: '🚶', 12: '🐇' }[pad.fps] || '🚶') + '</i>' + ({ 4: 'SLOW', 8: 'MEDIUM', 12: 'FAST' }[pad.fps] || 'MEDIUM') + '</button><span class="tsep"></span>' +
       pad.frames.map((f, k) => '<button class="frame nav' + (k === pad.cur ? ' on' : '') + (k === want && k !== pad.cur ? ' want' : '') + '" data-act="frame" data-v="' + k + '"><canvas width="96" height="72"></canvas><span>' + (k + 1) + '</span></button>').join('');
-    el.querySelectorAll('.frame canvas').forEach((cv, k) => { const x = cv.getContext('2d'); x.drawImage(pad.image(96, 72, false, k), 0, 0); });
+    el.querySelectorAll('.frame canvas').forEach((cv, k) => pad.thumb(cv, k));
     const on = el.querySelector('.frame.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   function updateThumb() {
     const el = screen.querySelector('.strip .frame.on canvas'); if (!el || !pad) return;
-    const x = el.getContext('2d'); x.clearRect(0, 0, 96, 72); x.drawImage(pad.image(96, 72, false), 0, 0);
+    pad.thumb(el, pad.cur);
   }
-  function refreshTools(o) { const el = screen.querySelector('.tools'); if (el) el.outerHTML = toolsHTML(o); }
+  function refreshTools(o) {
+    const el = screen.querySelector('.tools'); if (el) el.outerHTML = toolsHTML(o);
+    const pal = screen.querySelector('.pxpal'); if (pal) pal.innerHTML = palInner();
+  }
 
   // flipbook playback
   let playT = 0, playK = 0, playCache = null;
   function startPlay() {
     if (!pad || pad.frames.length < 2) { toast('Make at least 2 frames, then PLAY!'); return; }
     pad.playing = true; pad.used.play = true; playT = 0; playK = 0;
-    playCache = pad.frames.map((f, k) => pad.image(PW, PH, false, k));
+    playCache = pad.frames.map((f, k) => pad.frameImage(k));
     pad.drawUnder(); renderStrip();
   }
   function stopPlay() { if (!pad || !pad.playing) return; pad.playing = false; playCache = null; pad.redraw(); renderStrip(); }
@@ -567,7 +893,8 @@
     const k = Math.floor(playT * pad.fps) % playCache.length;
     if (k === playK && playT > dt) return;
     playK = k;
-    const c = pad.ink.getContext('2d'); c.clearRect(0, 0, PW, PH); c.drawImage(playCache[k], 0, 0);
+    pad.show(playCache[k]);
+    if (pad.kind === 'pix') pad.preview(k);
   }
 
   // ================================================================ screens
@@ -587,7 +914,8 @@
     show('title', '<div class="title-scr">' +
       '<div class="title-art"><canvas width="600" height="600"></canvas></div>' +
       '<div class="title-col"><div class="logo">DREAM<br>DRAW</div><div class="tagline">Learn to draw, step by step</div>' +
-      '<button class="go nav" data-act="rooms">DRAWING LESSONS<small>4 rooms, from little artists to big ones</small></button>' +
+      '<div class="row2 big"><button class="go nav" data-act="rooms">DRAWING LESSONS<small>4 rooms, little artists to big ones</small></button>' +
+      '<button class="go teal nav" data-act="pixel">PIXEL ART<small>pixel lessons, a studio + animation</small></button></div>' +
       '<div class="row2"><button class="go blue nav" data-act="free">FREE DRAW</button><button class="go pink nav" data-act="flipfree">FLIPBOOK</button></div>' +
       '<div class="row2"><button class="go purple nav" data-act="book">MY SKETCHBOOK</button><button class="go gold nav" data-act="canvas">DREAMCANVAS</button></div>' +
       '</div></div>');
@@ -636,6 +964,7 @@
   // --- lessons in a room
   let lastRoom = 'zoo';
   function goRoom(id) {
+    if (id === 'pixel') { goPixel(); return; }
     const r = ROOM_BY[id] || ROOM_BY.zoo; lastRoom = r.id;
     const next = r.lessons.find((l) => !(starsOf(l.id) & 1));
     show('list', '<div class="list-scr" style="--rc:' + r.color + '"><div class="head"><h2>' + esc(r.name) + '</h2><span class="sub">' + r.age + ' · ★ ' + roomStars(r) + '</span><button class="chip nav" data-act="rooms">BACK</button></div>' +
@@ -656,9 +985,9 @@
   const wip = {};      // drawings in progress this visit, by lesson id
   function goLesson(id, fresh) {
     const les = LESSON_BY[id]; if (!les) return;
-    lessonItems(les);
+    if (les.pixel) pixPrep(les); else lessonItems(les);
     const r = les.room;
-    if (fresh || !wip[id]) wip[id] = { frames: [[]], i: 0, used: { trace: false, color: false, play: false } };
+    if (fresh || !wip[id]) wip[id] = { frames: [les.pixel ? new Array(pixPrep(les).n * pixPrep(les).n).fill('.') : []], i: 0, used: { trace: false, color: false, play: false } };
     const w = wip[id];
     show('lesson', '<div class="lesson" style="--rc:' + r.color + '">' +
       '<div class="head"><h2>' + esc(les.name) + '</h2><span class="sub">' + esc(r.name) + ' · LESSON ' + (les.idx + 1) + '</span>' +
@@ -667,8 +996,19 @@
       '<div class="teach glass"><div class="board"><canvas width="800" height="600"></canvas><span class="word">' + esc(les.word) + '</span><button class="replay nav" data-act="replay">↻ SHOW ME AGAIN</button></div>' +
         '<div class="say"></div><div class="dots"></div>' +
         '<div class="stepnav"><button class="go ghost nav" data-act="prev">◀</button><button class="go next nav" data-act="next">NEXT ▶</button></div></div>' +
-      '<div class="work"><div class="paperbox"></div>' + (les.flip ? stripHTML() : '') + toolsHTML({ trace: true, flip: les.flip }) + '</div></div>');
-    pad = makePad(screen.querySelector('.paperbox'), { frames: w.frames, fps: les.fps || 8, onChange: () => { if (les.flip) updateThumb(); }, onTapWhilePlaying: stopPlay });
+      '<div class="work"><div class="paperbox"></div>' + (les.flip ? stripHTML() : '') + toolsHTML({ trace: true, flip: les.flip, pixel: les.pixel }) + '</div></div>');
+    const padOpts = { frames: w.frames, fps: les.fps || 8, onChange: () => { if (les.flip) updateThumb(); }, onTapWhilePlaying: stopPlay };
+    if (les.pixel) {
+      padOpts.n = pixPrep(les).n;
+      pad = makePixPad(screen.querySelector('.paperbox'), padOpts);
+      // TRACE shows the lesson's pixels up to this step (animations: the frame you are on), in its palette colours
+      pad.target = () => {
+        const P = pixPrep(les);
+        if (les.frames) return { les, g: P.frames[Math.min(pad.cur, P.frames.length - 1)] };
+        const keys = les.steps.slice(0, lessonState.i + 1).map((q) => q.keys).join('');
+        return { les, g: P.frames[0].map((ch) => (keys.indexOf(ch) >= 0 ? ch : '.')) };
+      };
+    } else pad = makePad(screen.querySelector('.paperbox'), padOpts);
     pad.used = w.used;
     lessonState = { les, i: w.i, t: 0, w };
     boardAnim = { cv: screen.querySelector('.board canvas') };
@@ -679,20 +1019,20 @@
     const s = lessonState, les = s.les;
     s.i = Math.max(0, Math.min(les.steps.length - 1, i)); s.w.i = s.i; s.t = 0;
     const st = les.steps[s.i], last = s.i === les.steps.length - 1;
-    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say) + (st.color && !les.flip ? '<span class="tip">🪣 Tip: pick a color, tap FILL, then tap inside a shape to fill it in. Gaps in the lines let the paint leak out, so close them up first!</span>' : '');
+    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say) + (les.pixel && !les.flip && s.i === 0 ? '<span class="tip">Tip: count squares on the board. TRACE shows where they go.</span>' : '') + (st.color && !les.flip ? '<span class="tip">🪣 Tip: pick a color, tap FILL, then tap inside a shape to fill it in. Gaps in the lines let the paint leak out, so close them up first!</span>' : '');
     screen.querySelector('.dots').innerHTML = les.steps.map((x, k) => '<i class="' + (k === s.i ? 'on' : k < s.i ? 'done' : '') + '"></i>').join('');
     const nb = screen.querySelector('[data-act="next"]');
     nb.textContent = last ? 'I DID IT! ★' : 'NEXT ▶'; nb.classList.toggle('gold', last);
     screen.querySelector('[data-act="prev"]').classList.toggle('dim', s.i === 0);
     // the trace guide shows the lesson up to this step (flipbooks: the frame you are on)
-    pad.guide = (c) => {
+    if (pad.kind === 'ink') pad.guide = (c) => {
       c.globalAlpha = 1;
       if (les.flip) { const k = Math.min(pad.cur, les.frames.length - 1); drawFlipFrame(c, les, k, { alpha: 0.25, color: '#7c8494' }); }
       else drawLesson(c, les, s.i, { faint: true, alpha: 0.25 });
     };
     if (les.flip && !st.play) {
       const k = st.frame;
-      while (pad.frames.length <= k && pad.frames.length < FRAMES_MAX) pad.frames.push([]);
+      while (pad.frames.length <= k && pad.frames.length < FRAMES_MAX) pad.frames.push(pad.blank());
       stopPlay(); pad.setFrame(k); renderStrip();
     } else pad.drawUnder();
     if (st.play && les.flip) s.playT = 0;
@@ -704,6 +1044,7 @@
     s.t += dt;
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillStyle = '#fffdf7'; c.fillRect(0, 0, 800, 600);
     c.setTransform(2, 0, 0, 2, 0, 0);
+    if (les.pixel) { drawPixBoard(c, les, s.i, s.t); return; }
     if (tools.grid) drawGrid(c, 400, 300);
     const st = les.steps[s.i];
     if (les.flip) {
@@ -719,21 +1060,30 @@
   }
   function finishLesson() {
     const s = lessonState, les = s.les;
-    if (les.flip ? pad.frames.every((f) => !f.some((k) => k.t !== 'clear')) : pad.empty()) { toast('Draw it on the paper first!'); return; }
+    if (les.flip ? pad.frames.every((f, k) => pad.frameEmpty(k)) : pad.empty()) { toast('Draw it on the paper first!'); return; }
     stopPlay();
-    const got = 1 | (pad.used.trace ? 0 : 2) | ((les.flip ? pad.used.play : pad.used.color) ? 4 : 0);
+    // still pixel lessons: the third star is SPOT ON, 85% of the pixels matching the lesson's picture
+    let match = 0;
+    if (les.pixel && !les.flip) {
+      const tg = pixPrep(les).frames[0], f = pad.frames[0]; let same = 0, tot = 0;
+      for (let i = 0; i < tg.length; i++) { const a = tg[i] === '.' ? '.' : palOf(les, tg[i]); if (a === '.' && f[i] === '.') continue; tot++; if (a === f[i]) same++; }
+      match = tot ? same / tot : 0;
+    }
+    const third = les.pixel && !les.flip ? match >= 0.85 : les.flip ? pad.used.play : pad.used.color;
+    const got = 1 | (pad.used.trace ? 0 : 2) | (third ? 4 : 0);
     const before = starsOf(les.id);
     save.stars[les.id] = before | got; store();
     fanfare();
     const img = pad.image(480, 360, true, les.flip ? 0 : null).toDataURL('image/png');
+    if (les.pixel) pad.preview();
     const next = les.room.lessons[les.idx + 1];
     openSheet('<h2>YOU DID IT!</h2><img src="' + img + '" alt="">' +
       '<div class="bigstars">' +
         '<div class="got"><b>★</b>FINISHED</div>' +
         '<div class="' + (got & 2 ? 'got' : '') + '"><b>★</b>' + (got & 2 ? 'NO TRACING' : 'TRY IT WITHOUT TRACE') + '</div>' +
-        '<div class="' + (got & 4 ? 'got' : '') + '"><b>★</b>' + (les.flip ? (got & 4 ? 'PLAYED IT' : 'PRESS PLAY') : (got & 4 ? 'ADDED COLOR' : 'ADD SOME COLOR')) + '</div></div>' +
+        '<div class="' + (got & 4 ? 'got' : '') + '"><b>★</b>' + (les.pixel && !les.flip ? (got & 4 ? 'SPOT ON! ' + Math.round(match * 100) + '%' : Math.round(match * 100) + '% THE SAME: GET 85%') : les.flip ? (got & 4 ? 'PLAYED IT' : 'PRESS PLAY') : (got & 4 ? 'ADDED COLOR' : 'ADD SOME COLOR')) + '</div></div>' +
       '<div class="btns">' +
-        (les.flip ? '' : '<button class="go purple nav" data-act="tobook">SAVE TO SKETCHBOOK</button><button class="go gold nav" data-act="paintit">PAINT IT 🎨</button>') +
+        (les.flip && !les.pixel ? '' : '<button class="go purple nav" data-act="tobook">SAVE TO SKETCHBOOK</button><button class="go gold nav" data-act="paintit">PAINT IT 🎨</button>') +
         (next ? '<button class="go nav" data-act="lesson" data-id="' + next.id + '" data-fresh="1">NEXT LESSON ▶</button>' : '<button class="go nav" data-act="room" data-id="' + les.room.id + '">ALL LESSONS</button>') +
         '<button class="go ghost nav" data-act="closesheet">KEEP DRAWING</button></div>');
     say(les.flip ? 'You made an animation! Great job.' : 'You did it! Great drawing.');
@@ -756,6 +1106,7 @@
       if (!pad) return;
       if (cur.name === 'free') { if (!put(FREE_KEY, pad.frames[0])) localStorage.removeItem(FREE_KEY); }
       if (cur.name === 'flipfree') { if (!put(FLIP_KEY, { frames: pad.frames, fps: pad.fps })) localStorage.removeItem(FLIP_KEY); }
+      if (cur.name === 'pixstudio') put(PIX_KEY, { n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) });
     }, 800);
   }
   function goFlipFree() {
@@ -772,11 +1123,12 @@
     if (!saved) toast('Draw frame 1, then tap COPY or NEW for the next frame. PLAY makes it move!', 5000);
   }
 
-  // --- sketchbook
+  // --- sketchbook (the pixel art section's screens are up with the pixel paper)
   function book() { const b = load(BOOK_KEY); return Array.isArray(b) ? b : []; }
   function addToBook(name) {
     if (!pad || pad.empty()) { toast('Draw something first!'); return false; }
     const b = book();
+    if (pad.kind === 'pix' && !lessonState) name = 'PIXEL ART';
     b.unshift({ at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false).toDataURL('image/png') });
     while (b.length > BOOK_MAX) b.pop();
     let ok = put(BOOK_KEY, b);
@@ -811,8 +1163,7 @@
   }
   function paintIt() {
     if (!pad || pad.empty()) { toast('Draw something first!'); return; }
-    const t = makeCanvas(PW, PH); renderStrokes(t.getContext('2d'), pad.strokes());
-    sendToCanvas(t);
+    sendToCanvas(pad.image(PW, PH, false));
   }
   function paintBook(k) {
     const e = book()[k]; if (!e) return;
@@ -871,35 +1222,51 @@
       case 'tool': tools.tool = v; refreshTools(toolOpts()); break;
       case 'size': tools.size = +v; refreshTools(toolOpts()); break;
       case 'color': tools.color = +v; if (tools.tool === 'eraser') tools.tool = 'pencil'; refreshTools(toolOpts()); break;
-      case 'undo': if (pad && !pad.undo()) toast('Nothing to undo'); if (pad && lessonState && lessonState.les.flip) updateThumb(); break;
-      case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (cur.name === 'flipfree' || (lessonState && lessonState.les.flip)) updateThumb(); }); break;
+      case 'undo': if (pad && !pad.undo()) toast('Nothing to undo'); if (pad && screen.querySelector('.strip')) { renderStrip(); afterFlipEdit(); } break;
+      case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (screen.querySelector('.strip')) { updateThumb(); afterFlipEdit(); } }); break;
       case 'trace': if (pad) { pad.trace = !pad.trace; if (pad.trace) pad.used.trace = true; pad.drawUnder(); refreshTools(toolOpts()); if (pad.trace) toast('TRACE is on: draw over the light lines. Try it without for a bonus star!'); } break;
-      case 'grid': tools.grid = !tools.grid; save.grid = tools.grid; store(); if (pad) pad.drawUnder(); refreshTools(toolOpts()); break;
+      case 'grid':
+        if (pad && pad.kind === 'pix') { tools.pgrid = !tools.pgrid; save.pgrid = tools.pgrid; } else { tools.grid = !tools.grid; save.grid = tools.grid; }
+        store(); if (pad) pad.drawUnder(); refreshTools(toolOpts()); break;
+      case 'ptool': tools.ptool = v; refreshTools(toolOpts()); break;
+      case 'pcolor': tools.pcolor = +v; if (tools.ptool === 'eraser' || tools.ptool === 'pick') tools.ptool = 'pen'; refreshTools(toolOpts()); break;
+      case 'mirror': tools.mirror = !tools.mirror; if (pad) pad.redraw(); refreshTools(toolOpts()); if (tools.mirror) toast('MIRROR is on: what you draw on one side shows up on the other side too!'); break;
+      // the pixel art section
+      case 'pixel': goPixel(); break;
+      case 'pixstudio': goPixStudio(); break;
+      case 'pixnew': pixSizeSheet(); break;
+      case 'pixsize': pixSize(+v); break;
+      case 'pixex': pixExamples(); break;
+      case 'pixload': pixLoad(+v); break;
       case 'onion': if (pad) { pad.onion = !pad.onion; pad.drawUnder(); refreshTools(toolOpts()); } break;
       // flipbook
       case 'frame': stopPlay(); pad.setFrame(+v); renderStrip(); break;
-      case 'fnew': stopPlay(); if (pad.frames.length >= FRAMES_MAX) { toast('That is the most frames (' + FRAMES_MAX + ').'); break; } pad.frames.splice(pad.cur + 1, 0, []); pad.cur++; flipRefresh(); afterFlipEdit(); break;
+      case 'fnew': stopPlay(); if (pad.frames.length >= FRAMES_MAX) { toast('That is the most frames (' + FRAMES_MAX + ').'); break; } pad.frames.splice(pad.cur + 1, 0, pad.blank()); pad.cur++; flipRefresh(); afterFlipEdit(); break;
       case 'fcopy': {
         stopPlay();
         // an empty frame gets a copy of the frame before it; otherwise a copy goes in after this one
-        const src = pad.cur > 0 && !pad.strokes().length ? pad.frames[pad.cur - 1] : pad.strokes();
+        const blankHere = pad.cur > 0 && pad.frameEmpty(pad.cur);
+        const src = blankHere ? pad.frames[pad.cur - 1] : pad.strokes();
         const copy = JSON.parse(JSON.stringify(src));
-        if (!pad.strokes().length && pad.cur > 0) pad.frames[pad.cur] = copy;
+        if (blankHere) pad.frames[pad.cur] = copy;
         else { if (pad.frames.length >= FRAMES_MAX) { toast('That is the most frames (' + FRAMES_MAX + ').'); break; } pad.frames.splice(pad.cur + 1, 0, copy); pad.cur++; }
         flipRefresh(); afterFlipEdit(); toast('Copied! Now erase and change what moves.');
         break;
       }
       case 'fdel':
         stopPlay();
-        if (pad.frames.length <= 1) { pad.frames[0] = []; flipRefresh(); afterFlipEdit(); break; }
+        if (pad.frames.length <= 1) { pad.frames[0] = pad.blank(); flipRefresh(); afterFlipEdit(); break; }
         confirmSheet('DELETE FRAME ' + (pad.cur + 1) + '?', () => { pad.frames.splice(pad.cur, 1); pad.cur = Math.min(pad.cur, pad.frames.length - 1); flipRefresh(); afterFlipEdit(); });
         break;
       case 'play': if (pad.playing) stopPlay(); else startPlay(); break;
       case 'speed': pad.fps = pad.fps === 4 ? 8 : pad.fps === 8 ? 12 : 4; renderStrip(); afterFlipEdit(); break;
     }
   }
-  function afterFlipEdit() { if (cur.name === 'flipfree') freeSaveSoon(); }
-  function toolOpts() { return { trace: !!lessonState && cur.name === 'lesson', flip: cur.name === 'flipfree' || !!(lessonState && lessonState.les.flip && cur.name === 'lesson') }; }
+  function afterFlipEdit() { if (cur.name === 'flipfree' || cur.name === 'pixstudio') freeSaveSoon(); }
+  function toolOpts() {
+    return { trace: !!lessonState && cur.name === 'lesson', pixel: !!pad && pad.kind === 'pix',
+      flip: cur.name === 'flipfree' || cur.name === 'pixstudio' || !!(lessonState && lessonState.les.flip && cur.name === 'lesson') };
+  }
 
   // ---------------------------------------------------------------- keyboard + controller
   let focusEl = null;
@@ -917,7 +1284,8 @@
     if (sheet) { closeSheet(); return; }
     if (pad && pad.playing) { stopPlay(); return; }
     switch (cur.name) {
-      case 'rooms': case 'free': case 'flipfree': case 'book': goTitle(); break;
+      case 'rooms': case 'free': case 'flipfree': case 'book': case 'pixel': goTitle(); break;
+      case 'pixstudio': goPixel(); break;
       case 'list': goRooms(); break;
       case 'lesson': goRoom(lessonState.les.room.id); break;
       case 'title': if (window.MickleMenu && MickleMenu.backToArcade) MickleMenu.backToArcade(); break;
@@ -955,20 +1323,22 @@
   }
 
   // ---------------------------------------------------------------- loop
-  let last = performance.now();
+  let last = performance.now(), pvT = 0, pvK = -1;
   function loop(now) {
     const dt = Math.min(0.1, (now - last) / 1000); last = now;
     padTick();
     if (cur.name === 'title') titleTick(dt);
     if (cur.name === 'lesson') boardTick(dt);
     playTick(dt);
+    // the REAL SIZE box plays a pixel animation all the time
+    if (pad && pad.kind === 'pix' && !pad.playing && pad.frames.length > 1) { pvT += dt; const k = Math.floor(pvT * pad.fps) % pad.frames.length; if (k !== pvK) { pvK = k; pad.preview(k); } }
     raf = requestAnimationFrame(loop);
   }
-  document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); if (cur.name === 'free' || cur.name === 'flipfree') { clearTimeout(freeT); freeSaveSoon(); } } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { hush(); if (cur.name === 'free' || cur.name === 'flipfree' || cur.name === 'pixstudio') { clearTimeout(freeT); freeSaveSoon(); } } });
 
   fit();
   goTitle();
   raf = requestAnimationFrame(loop);
 
-  window.DreamDrawDebug = { L, save, act, goLesson, goRoom, goRooms, goTitle, goFree, goFlipFree, goBook, setStep, pad: () => pad, state: () => lessonState, thumb };
+  window.DreamDrawDebug = { PX, goPixel, goPixStudio, pixLoad, L, save, act, goLesson, goRoom, goRooms, goTitle, goFree, goFlipFree, goBook, setStep, pad: () => pad, state: () => lessonState, thumb };
 })();

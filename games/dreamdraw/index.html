@@ -62,6 +62,7 @@
   .go.purple { background: linear-gradient(#c084fc, #9333ea); box-shadow: 0 .2em 0 #6b21a8; }
   .go.pink { background: linear-gradient(#f9a8d4, #db2777); box-shadow: 0 .2em 0 #9d174d; }
   .go.red { background: linear-gradient(#fb7185, #e11d48); box-shadow: 0 .2em 0 #9f1239; }
+  .go.teal { background: linear-gradient(#22d3ee, #0891b2); box-shadow: 0 .2em 0 #155e75; }
   .go.ghost { background: rgba(255,255,255,.2); box-shadow: 0 .2em 0 rgba(0,0,0,.35); }
   .go.dim { opacity: .35; pointer-events: none; }
   .chip {
@@ -84,6 +85,8 @@
   .title-col .go small { display: block; font-size: .55em; font-weight: 700; opacity: .9; }
   .title-col .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
   .title-col .row2 .go { font-size: 1.05em; padding: .6em .4em; }
+  .title-col .row2.big .go { font-size: 1.15em; padding: .55em .4em; }
+  .title-col .row2.big .go small { font-size: .52em; }
 
   /* ---- head bar ---- */
   .head { display: flex; align-items: center; gap: .8em; color: #fff; min-height: 2.6em; }
@@ -106,7 +109,7 @@
 
   /* ---- lesson list ---- */
   .list-scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1em 1.4em 1em 4em; gap: .7em; }
-  .lessons { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: .9em; padding: .3em .3em 1em; align-content: start; scrollbar-width: thin; }
+  .lessons { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: max-content; gap: .9em; padding: .3em .3em 1em; align-content: start; scrollbar-width: thin; }
   .lcard { display: flex; flex-direction: column; border-radius: .9em; overflow: hidden; text-align: left; background: #fffdf7; box-shadow: 0 .3em 0 rgba(0,0,0,.35); position: relative; }
   .lcard canvas { width: 100%; aspect-ratio: 4 / 3; display: block; }
   .lcard b { padding: .35em .6em 0; font-size: 1.05em; font-weight: 900; }
@@ -171,7 +174,7 @@
 
   /* ---- sketchbook ---- */
   .gal-scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1em 1.4em 1em 4em; gap: .7em; }
-  .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: .9em; padding: .3em .3em 1em; align-content: start; }
+  .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: max-content; gap: .9em; padding: .3em .3em 1em; align-content: start; }
   .gal button { border-radius: .4em; overflow: hidden; background: #fffdf7; box-shadow: 0 .3em 0 rgba(0,0,0,.35); }
   .gal img { width: 100%; aspect-ratio: 4 / 3; display: block; object-fit: contain; }
   .empty { color: #f5e8ff; font-weight: 800; font-size: 1.3em; text-align: center; margin-top: 4em; grid-column: 1 / -1; }
@@ -184,6 +187,24 @@
   .sheet img { max-width: 100%; max-height: 10em; border-radius: .3em; background: #fff; box-shadow: 0 .2em .8em rgba(0,0,0,.3); }
   .sheet .btns { display: flex; gap: .6em; flex-wrap: wrap; justify-content: center; }
   .sheet .btns .go { font-size: 1em; }
+  .sheet .go.ghost { background: rgba(46,26,71,.55); }
+  /* PIXEL ART: a square paper with the REAL SIZE box beside it */
+  .paperbox.pxbox { gap: .5em; }
+  .paper.sq { aspect-ratio: 1; }
+  .paper.sq canvas.ink { image-rendering: pixelated; }
+  .pxprev { flex: none; display: flex; flex-direction: column; align-items: center; gap: .35em; padding: .45em .5em; border-radius: .7em;
+    background: rgba(255,255,255,.14); max-height: 100%; overflow: hidden; }
+  .pxprev b { font-size: .62em; font-weight: 900; letter-spacing: .06em; }
+  .pxprev div { display: flex; flex-direction: column; align-items: center; gap: .1em; }
+  .pxprev canvas { image-rendering: pixelated; background: #dcd6ea; box-shadow: 0 0 0 2px #dcd6ea; }
+  .pxprev span { font-size: .6em; font-weight: 900; opacity: .85; }
+  .pxpal { flex: none; display: grid; grid-template-columns: repeat(2, 1.6em); grid-auto-flow: row; gap: .25em; padding: .4em; border-radius: .7em; background: rgba(255,255,255,.14); }
+  .pxpal .sw { width: 1.6em; height: 1.6em; border-radius: .35em; }
+  .pxex { display: grid; grid-template-columns: repeat(4, 7.5em); gap: .5em; overflow-y: auto; }
+  .pxex button { display: flex; flex-direction: column; align-items: center; background: #fff; border-radius: .6em; padding: .3em; box-shadow: 0 .15em 0 rgba(0,0,0,.25); }
+  .pxex canvas { width: 100%; border-radius: .3em; image-rendering: pixelated; }
+  .pxex b { font-size: .7em; font-weight: 900; padding-top: .2em; }
+  .pxsizes .go { min-width: 6em; }
   .bigstars { display: flex; gap: .8em; }
   .bigstars div { display: flex; flex-direction: column; align-items: center; gap: .2em; width: 7.5em; text-align: center; font-weight: 800; font-size: .82em; }
   .bigstars div b { font-size: 2.4em; line-height: 1; color: #d6d3d1; }
@@ -210,6 +231,17 @@
   html.tall .teach .stepnav { grid-column: 2; flex-wrap: wrap; }
   html.tall .teach .say { font-size: 1.05em; }
   html.tall .teach .dots { display: none; }
+  html.tall .pxex { grid-template-columns: repeat(3, 7em); }
+  html.tall .paperbox.pxbox { display: grid; grid-template-columns: auto auto; grid-template-areas: "paper paper" "pal prev"; justify-content: center; align-content: center; }
+  html.tall .paperbox.pxbox .paper { grid-area: paper; justify-self: center; }
+  html.tall .pxpal { grid-area: pal; grid-template-columns: repeat(10, 1.35em); gap: .22em; }
+  html.tall .pxpal .sw { width: 1.35em; height: 1.35em; }
+  html.tall .pxprev b { display: none; }
+  html.tall .lesson.pxstudio { grid-template-columns: minmax(0, 1fr); }
+  html.tall .pxstudio .head h2 { display: none; }
+  html.tall .pxstudio .head { gap: .3em; }
+  html.tall .pxstudio .head .chip { font-size: .78em; padding-left: .55em; padding-right: .55em; }
+  html.tall .pxprev { grid-area: prev; flex-direction: row; align-items: flex-end; }
 </style>
 </head>
 <body>
@@ -218,13 +250,14 @@
     <div id="stage">
       <div id="screen"></div>
     </div>
-    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, FILL is a paint bucket that colors in a shape, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas!</div>
+    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, FILL is a paint bucket that colors in a shape, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas! PIXEL ART has its own lessons and a Pixel Studio for pixel pictures and pixel animations.</div>
   </div>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="lessons.js?v=1"></script>
-  <script src="game.js?v=3"></script>
+  <script src="pixel.js?v=1"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>
