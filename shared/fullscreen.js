@@ -35,6 +35,9 @@
     '.mc-full-btn.left { left: max(6px, env(safe-area-inset-left)); }',
     '.mc-full-btn.on { border-color: #4ff0ff; color: #4ff0ff; }',
     '.mc-full-btn[hidden] { display: none; }',
+    // no pull-to-refresh or scroll chaining: a drag that moves the page slides the browser's bars in
+    'html, body { overscroll-behavior: none; }',
+    'canvas, img { -webkit-touch-callout: none; }',
   ].join('\n');
 
   function supported() { return !!(root.requestFullscreen || root.webkitRequestFullscreen); }
@@ -93,7 +96,10 @@
     // Left full screen with Esc or the back gesture? Then stop bringing it back -- unless the
     // page is just going away (moving to another page drops full screen too).
     // (the on-screen keyboard can also drop it while someone types -- that isn't a choice)
-    if (!apiFull()) setTimeout(function () { if (!leaving && !apiFull() && !typing()) setWanted(false); }, 400);
+    // On a tablet it never counts: a hand brushing the screen edge is Android's back gesture,
+    // which drops full screen and leaves the bar with the exit buttons up -- the next tap
+    // brings full screen back. There only the EXIT FULL SCREEN button turns it off.
+    if (!apiFull() && !TABLET) setTimeout(function () { if (!leaving && !apiFull() && !typing()) setWanted(false); }, 400);
   }
 
   function addButton() {
@@ -131,6 +137,13 @@
     if (wanted() && !isFull() && canSwitch()) set(true);
   }
   document.addEventListener('pointerdown', onGesture, true);
+  // A finger held still on a picture pops up the browser's "save image" menu, which stops the
+  // drawing. Text boxes keep theirs (paste).
+  if (TABLET) document.addEventListener('contextmenu', function (e) {
+    var t = e.target;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    e.preventDefault();
+  });
   document.addEventListener('keydown', onGesture, true);
   if (embedded) {
     global.addEventListener('message', function (e) {
