@@ -14,303 +14,148 @@
     --neon-pink: #ff4fd8;
     --neon-cyan: #4ff0ff;
     --neon-yellow: #ffe14f;
-    --bg-dark: #120b28;
-    --bg-darker: #0a0618;
-    --card-w: clamp(220px, 34vw, 340px);
+    --accent: var(--neon-pink);
+    --x0: max(5vw, 20px);
   }
+  /* each row has its own accent: variations on the arcade's neon colors */
+  body[data-row="play"]   { --accent: #ff4fd8; }
+  body[data-row="create"] { --accent: #4ff0ff; }
+  body[data-row="learn"]  { --accent: #ffe14f; }
+  body[data-row="arcade"] { --accent: #b48cff; }
 
   * { box-sizing: border-box; }
-
-  html, body { height: 100%; }
-
+  html, body { height: 100%; margin: 0; overflow: hidden; }
   body {
-    margin: 0;
-    min-height: 100vh;
-    overflow-x: hidden;
-    background:
-      radial-gradient(circle at 50% 0%, #2a1a5e 0%, var(--bg-darker) 70%);
-    font-family: 'Courier New', Courier, monospace;
+    background: #0a0618;
     color: #fff;
+    font-family: "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    padding: 28px 0 32px;
     user-select: none;
     -webkit-user-select: none;
     -webkit-touch-callout: none;
     -webkit-tap-highlight-color: transparent;
   }
 
-  .marquee {
-    text-align: center;
-    padding: 0 16px;
+  /* ---- Background: one layer per row, crossfaded; soft rings; curved floor ---- */
+  .bg { position: fixed; inset: 0; opacity: 0; transition: opacity .5s; z-index: -2; }
+  .bg.on { opacity: 1; }
+  .bg-play   { background: radial-gradient(ellipse at 70% 0%, #6a1d5c 0%, #2a0b2c 45%, #12051a 80%); }
+  .bg-create { background: radial-gradient(ellipse at 70% 0%, #145a78 0%, #0a2a40 45%, #04101c 80%); }
+  .bg-learn  { background: radial-gradient(ellipse at 70% 0%, #6e5414 0%, #2e2008 45%, #140c04 80%); }
+  .bg-arcade { background: radial-gradient(ellipse at 70% 0%, #3a2580 0%, #1a1040 45%, #0a0618 80%); }
+  .rings { position: fixed; inset: 0; z-index: -1; pointer-events: none; opacity: .18;
+    background:
+      radial-gradient(circle at 82% 22%, transparent 38px, rgba(255,255,255,.5) 40px, transparent 42px),
+      radial-gradient(circle at 82% 22%, transparent 70px, rgba(255,255,255,.3) 72px, transparent 74px),
+      radial-gradient(circle at 12% 70%, transparent 50px, rgba(255,255,255,.35) 52px, transparent 54px),
+      radial-gradient(circle at 60% 12%, transparent 18px, rgba(255,255,255,.5) 20px, transparent 22px); }
+  .floor { position: fixed; left: -20%; right: -20%; bottom: 0; height: 42%; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 0%, rgba(255,255,255,.10) 0%, rgba(255,255,255,.04) 40%, transparent 70%);
+    border-top: 1px solid rgba(255,255,255,.12); border-radius: 50% 50% 0 0 / 30% 30% 0 0; }
+
+  /* ---- Top: row names (left), player badge + FULL SCREEN (right) ---- */
+  .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    padding: max(14px, 3vh) var(--x0) 0; }
+  .rows { display: flex; flex-direction: column; align-items: flex-start; }
+  .rows button {
+    all: unset; cursor: pointer; line-height: 1.15; color: rgba(255,255,255,.45);
+    font-size: clamp(.8rem, 2.2vh, 1.05rem); font-weight: 600; letter-spacing: .5px;
+    transition: color .3s, font-size .3s; touch-action: manipulation;
+  }
+  .rows button.current { color: #fff; font-size: clamp(1.6rem, 5.5vh, 2.6rem); font-weight: 700;
+    text-shadow: 0 0 18px var(--accent); }
+  .rows button.current::before { content: ""; display: inline-block; width: .22em; height: .22em;
+    background: #fff; margin: 0 .25em .2em 0; vertical-align: middle; }
+  #topbar { display: flex; align-items: center; gap: 10px; flex-direction: row-reverse; }
+  .player-badge { all: unset; cursor: pointer; text-align: right; font-weight: 600; font-size: clamp(.9rem, 2.6vh, 1.2rem);
+    display: flex; align-items: center; gap: 10px; touch-action: manipulation; max-width: 50vw; }
+  .player-badge > span:first-child { min-width: 0; }
+  .player-badge .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player-badge small { display: block; font-size: .7em; color: rgba(255,255,255,.6); font-weight: 400; white-space: nowrap; }
+  /* narrow phones held upright: FULL SCREEN goes under the badge */
+  @media (max-width: 520px) {
+    #topbar { flex-direction: column; align-items: flex-end; }
+    .player-badge small { display: none; }
+  }
+  .player-badge .pic { flex: none; width: clamp(34px, 7vh, 52px); aspect-ratio: 1; border-radius: 8px; border: 2px solid var(--accent);
+    background: radial-gradient(circle at 50% 38%, #fff 0 18%, transparent 19%), radial-gradient(circle at 50% 100%, #fff 0 38%, transparent 39%), #2a1a5e; }
+  .player-badge:focus-visible .pic { box-shadow: 0 0 14px var(--accent); }
+
+  /* ---- The cards: left-anchored looping carousel, one track per row ---- */
+  .stage { position: relative; flex: 1; min-height: 0; perspective: 1400px; touch-action: none; }
+  .track { position: absolute; inset: 0; opacity: 0; visibility: hidden;
+    transition: transform .38s ease, opacity .38s ease, visibility 0s .38s; }
+  .track.above { transform: translateY(-30%); }
+  .track.below { transform: translateY(30%); }
+  .track.current { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+  .card {
+    position: absolute; left: 0; top: 50%; width: var(--card-w, 300px); aspect-ratio: 4 / 3;
+    transform-origin: left center; border-radius: 10px; overflow: hidden; cursor: pointer;
+    background: #000; border: 2px solid rgba(255,255,255,.35); color: #fff;
+    box-shadow: 0 10px 30px rgba(0,0,0,.5);
+    -webkit-box-reflect: below 4px linear-gradient(transparent 80%, rgba(255,255,255,.12));
+    will-change: transform, opacity;
+  }
+  .card.selected { border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--accent), 0 0 34px var(--accent), 0 14px 40px rgba(0,0,0,.6); }
+  .card img, .card svg { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; -webkit-user-drag: none; }
+  .card .shine { position: absolute; inset: 0; background: linear-gradient(160deg, rgba(255,255,255,.22), transparent 40%); pointer-events: none; }
+  .card.special { background: radial-gradient(circle at 50% 40%, #3a2580, #0c0624 75%); }
+  .card:focus { outline: none; }
+
+  /* ---- Bottom: count, title, description, controls ---- */
+  .info { padding: 0 var(--x0) max(14px, 3vh); }
+  .count { font-size: .8rem; color: rgba(255,255,255,.6); letter-spacing: 1px; }
+  .now { margin: 2px 0 0; font-size: clamp(1.4rem, 5vh, 2.4rem); font-weight: 800; font-style: italic; letter-spacing: .5px;
+    text-shadow: 0 0 16px var(--accent); }
+  .info .blurb { margin: 4px 0 0; font-size: clamp(.85rem, 2.4vh, 1.1rem); color: rgba(255,255,255,.8); line-height: 1.35; min-height: 2.7em; }
+  .hints { margin-top: 8px; font-size: .75rem; color: rgba(255,255,255,.5); letter-spacing: .5px; }
+  .hints .touch { display: none; }
+  @media (hover: none) { .hints .pad { display: none; } .hints .touch { display: inline; } }
+
+  /* upright screens: a bigger card, with the text right under it in the middle of the screen */
+  @media (orientation: portrait) {
+    .stage { flex: 0 0 auto; height: calc(var(--card-w, 300px) * 0.75 * 1.5); margin-top: auto; }
+    .info { margin-bottom: auto; padding-top: 2vh; }
+  }
+  /* phones on their side: squeeze so nothing scrolls */
+  @media (max-height: 440px) {
+    .rows button { font-size: .72rem; }
+    .rows button.current { font-size: 1.3rem; }
+    .info .blurb, .hints { display: none; }
+    .now { font-size: 1.2rem; }
+    .player-badge small { display: none; }
   }
 
-  .marquee h1 {
-    font-size: clamp(2.2rem, 7vw, 4.2rem);
-    margin: 0;
-    letter-spacing: 6px;
-    color: var(--neon-yellow);
-    text-shadow:
-      0 0 6px var(--neon-yellow),
-      0 0 18px var(--neon-pink),
-      0 0 32px var(--neon-pink);
-    animation: flicker 3.5s infinite;
-  }
+  /* ---- A game, opened over the launcher (so full screen stays on from game to game) ---- */
+  .game-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 200; background: #000; }
 
-  .marquee p {
-    margin: 8px 0 0;
-    letter-spacing: 3px;
-    color: var(--neon-cyan);
-    text-shadow: 0 0 8px var(--neon-cyan);
-    font-size: 0.9rem;
-  }
-
-  @keyframes flicker {
-    0%, 96%, 100% { opacity: 1; }
-    97% { opacity: 0.85; }
-    98% { opacity: 1; }
-    99% { opacity: 0.7; }
-  }
-
-  /* ---- Carousel: a horizontal strip, the centered cabinet is the selected one ---- */
-
-  .shelf {
-    position: relative;
-    width: 100%;
-    margin-top: clamp(16px, 4vh, 40px);
-  }
-
-  /* glowing floor line the cabinets sit on, like the 360 dashboard */
-  .shelf::after {
-    content: '';
-    position: absolute;
-    left: 0; right: 0;
-    bottom: 18px;
-    height: 2px;
-    background: linear-gradient(90deg, transparent, var(--neon-cyan) 20%, var(--neon-pink) 50%, var(--neon-cyan) 80%, transparent);
-    box-shadow: 0 0 12px var(--neon-cyan);
-    opacity: 0.55;
-    pointer-events: none;
-  }
-
-  /* The sideways scrolling, tilt and fade come from shared/carousel.js. */
-  .cabinet-strip {
-    --mc-card-w: var(--card-w);
-    padding: 36px 0 44px;
-  }
-
-  .cabinet {
-    background: linear-gradient(180deg, #1e1440 0%, #140c30 100%);
-    border: 3px solid var(--neon-cyan);
-    border-radius: 14px;
-    padding: 16px;
-    text-align: center;
-    text-decoration: none;
-    color: #fff;
-    box-shadow:
-      0 0 10px rgba(79, 240, 255, 0.5),
-      inset 0 0 20px rgba(79, 240, 255, 0.08);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 10px;
-    -webkit-box-reflect: below 6px linear-gradient(transparent 72%, rgba(255, 255, 255, 0.14));
-  }
-
-  .cabinet.selected {
-    border-color: var(--neon-pink);
-    box-shadow:
-      0 0 26px var(--neon-pink),
-      0 0 60px rgba(255, 79, 216, 0.35),
-      inset 0 0 26px rgba(255, 79, 216, 0.15);
-  }
-
-  .cabinet .art {
-    width: 100%;
-    aspect-ratio: 4 / 3;
-    border-radius: 8px;
-    background: #000;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 4rem;
-    overflow: hidden;
-  }
-
-  .cabinet .art img {
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    object-position: center 25%;
-    pointer-events: none;
-    -webkit-user-drag: none;
-  }
-
-  .cabinet .title {
-    font-size: 1.1rem;
-    letter-spacing: 2px;
-    color: var(--neon-yellow);
-    text-shadow: 0 0 6px var(--neon-yellow);
-  }
-
-  /* the blurb shows big under the strip for the selected game instead */
-  .cabinet .blurb { display: none; }
-
-  .cabinet.locked { filter: grayscale(0.6); cursor: default; }
-  .cabinet.locked .title { color: #999; text-shadow: none; }
-
-  /* ---- Side arrows ---- */
-
-  .nav {
-    position: absolute;
-    top: 50%;
-    transform: translateY(-60%);
-    z-index: 20;
-    width: 52px;
-    height: 52px;
-    border-radius: 50%;
-    border: 2px solid var(--neon-cyan);
-    background: rgba(10, 6, 24, 0.75);
-    color: var(--neon-cyan);
-    font: bold 1.6rem 'Courier New', Courier, monospace;
-    text-shadow: 0 0 8px var(--neon-cyan);
-    box-shadow: 0 0 10px rgba(79, 240, 255, 0.5);
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    touch-action: manipulation;
-  }
-  .nav:hover { border-color: var(--neon-pink); color: var(--neon-pink); box-shadow: 0 0 16px var(--neon-pink); }
-  .nav.prev { left: max(12px, calc(50vw - var(--card-w) * 1.45 - 26px)); }
-  .nav.next { right: max(12px, calc(50vw - var(--card-w) * 1.45 - 26px)); }
-  .nav[disabled] { opacity: 0.2; cursor: default; }
-
-  /* ---- Info panel for the selected game ---- */
-
-  .info {
-    text-align: center;
-    padding: 0 16px;
-    min-height: 6.5em;
-  }
-
-  .info .now {
-    font-size: clamp(1.3rem, 4vw, 2rem);
-    letter-spacing: 4px;
-    color: var(--neon-yellow);
-    text-shadow: 0 0 8px var(--neon-yellow), 0 0 22px var(--neon-pink);
-    margin: 0;
-  }
-
-  .info .blurb {
-    margin: 10px 0 0;
-    font-size: 0.95rem;
-    color: #b9b0e0;
-    letter-spacing: 1px;
-    line-height: 1.5;
-  }
-
-  .dots {
-    display: flex;
-    justify-content: center;
-    gap: 10px;
-    margin-top: 16px;
-  }
-  .dots span {
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: #3a2e6e;
-    transition: background 0.15s, box-shadow 0.15s, transform 0.15s;
-  }
-  .dots span.on {
-    background: var(--neon-cyan);
-    box-shadow: 0 0 8px var(--neon-cyan);
-    transform: scale(1.3);
-  }
-
-  /* ---- A game, opened over the shelf (so full screen stays on from game to game) ---- */
-
-  .game-frame {
-    position: fixed;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    border: 0;
-    z-index: 200;
-    background: #000;
-  }
-
-  /* ---- HIGH SCORES and CREDITS: tiles on the shelf that open a full-screen sheet ---- */
-
-  .cabinet.special .art { background: radial-gradient(circle at 50% 40%, #2a1660 0%, #0c0624 75%); }
-  .cabinet.special .art svg { width: 100%; height: 100%; }
-
-  .sheet {
-    position: fixed;
-    inset: 0;
-    z-index: 90;
-    background: rgba(5, 3, 14, 0.9);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-  }
+  /* ---- HIGH SCORES and CREDITS sheets ---- */
+  .sheet { position: fixed; inset: 0; z-index: 90; background: rgba(5, 3, 14, 0.9);
+    display: flex; align-items: center; justify-content: center; padding: 16px; }
   .sheet[hidden] { display: none; }
   .sheet-panel {
-    width: min(720px, 100%);
-    max-height: 100%;
-    display: flex;
-    flex-direction: column;
+    width: min(720px, 100%); max-height: 100%; display: flex; flex-direction: column;
     background: linear-gradient(180deg, #1e1440 0%, #140c30 100%);
-    border: 3px solid var(--neon-cyan);
-    border-radius: 14px;
-    box-shadow: 0 0 30px rgba(79, 240, 255, 0.45);
-    padding: 18px 20px;
+    border: 3px solid var(--neon-cyan); border-radius: 14px;
+    box-shadow: 0 0 30px rgba(79, 240, 255, 0.45); padding: 18px 20px;
   }
-  .sheet h2 {
-    margin: 0 0 12px;
-    text-align: center;
-    font-size: 1.6rem;
-    letter-spacing: 4px;
-    color: var(--neon-yellow);
-    text-shadow: 0 0 8px var(--neon-yellow), 0 0 22px var(--neon-pink);
-  }
+  .sheet h2 { margin: 0 0 12px; text-align: center; font-size: 1.6rem; letter-spacing: 4px; color: var(--neon-yellow);
+    text-shadow: 0 0 8px var(--neon-yellow), 0 0 22px var(--neon-pink); }
   .sheet-body { overflow-y: auto; padding-right: 4px; }
   .sheet .close {
-    align-self: center;
-    margin-top: 14px;
-    padding: 10px 26px;
-    font: bold 1rem 'Courier New', Courier, monospace;
-    letter-spacing: 2px;
-    color: #fff;
-    background: rgba(10, 6, 24, 0.8);
-    border: 2px solid var(--neon-pink);
-    border-radius: 999px;
-    cursor: pointer;
-    touch-action: manipulation;
+    align-self: center; margin-top: 14px; padding: 10px 26px;
+    font-weight: bold; font-size: 1rem; font-family: inherit; letter-spacing: 2px; color: #fff;
+    background: rgba(10, 6, 24, 0.8); border: 2px solid var(--neon-pink); border-radius: 999px;
+    cursor: pointer; touch-action: manipulation;
   }
   .sheet .close:hover, .sheet .close:focus-visible { outline: none; box-shadow: 0 0 14px var(--neon-pink); }
-
-  /* every game's boards, one section per game */
   .hs-game { margin-bottom: 14px; }
-  .hs-game h3 {
-    margin: 0 0 6px;
-    font-size: 1rem;
-    letter-spacing: 3px;
-    color: var(--neon-pink);
-    text-shadow: 0 0 6px var(--neon-pink);
-    border-bottom: 1px solid rgba(255, 79, 216, 0.3);
-    padding-bottom: 4px;
-  }
+  .hs-game h3 { margin: 0 0 6px; font-size: 1rem; letter-spacing: 3px; color: var(--neon-pink);
+    text-shadow: 0 0 6px var(--neon-pink); border-bottom: 1px solid rgba(255, 79, 216, 0.3); padding-bottom: 4px; }
   .hs-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; }
-  .hs-board {
-    border: 1px solid rgba(79, 240, 255, 0.35);
-    border-radius: 8px;
-    background: rgba(10, 6, 24, 0.5);
-    padding: 6px 10px 8px;
-  }
+  .hs-board { border: 1px solid rgba(79, 240, 255, 0.35); border-radius: 8px; background: rgba(10, 6, 24, 0.5); padding: 6px 10px 8px; }
   .hs-board .cat { font-size: 0.72rem; letter-spacing: 2px; color: var(--neon-cyan); margin-bottom: 2px; }
   .hs-board ol { list-style: none; margin: 0; padding: 0; }
   .hs-board li { display: grid; grid-template-columns: 1.6em 1fr auto; gap: 6px; font-size: 0.85rem; letter-spacing: 1px; color: #d9d2ff; padding: 1px 0; }
@@ -319,369 +164,135 @@
   .hs-board li.first .rank { color: var(--neon-yellow); text-shadow: 0 0 6px var(--neon-yellow); }
   .hs-board li.me .name { color: var(--neon-pink); text-shadow: 0 0 6px var(--neon-pink); }
   .hs-empty { font-size: 0.85rem; letter-spacing: 1px; color: #8a7fc0; }
-
-  /* credits */
   .credits { text-align: center; letter-spacing: 2px; line-height: 1.6; color: #d9d2ff; }
   .credits .big { font-size: 1.3rem; color: var(--neon-yellow); text-shadow: 0 0 8px var(--neon-yellow); margin: 4px 0 12px; }
   .credits h3 { margin: 16px 0 4px; font-size: 0.85rem; letter-spacing: 3px; color: var(--neon-cyan); }
   .credits ul { list-style: none; margin: 0; padding: 0; font-size: 0.9rem; }
   .credits .small { font-size: 0.75rem; color: #8a7fc0; }
 
-  /* ---- Player badge + "who's playing?" picker ---- */
-
-  .player-badge {
-    position: absolute;
-    top: 14px;
-    right: 16px;
-    z-index: 30;
-    max-width: 46vw;
-    padding: 8px 14px;
-    border: 2px solid var(--neon-pink);
-    border-radius: 999px;
-    background: rgba(10, 6, 24, 0.8);
-    color: #fff;
-    font: bold 0.85rem 'Courier New', Courier, monospace;
-    letter-spacing: 2px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    box-shadow: 0 0 12px rgba(255, 79, 216, 0.5);
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  .player-badge .star { color: var(--neon-yellow); text-shadow: 0 0 6px var(--neon-yellow); }
-  .player-badge:hover, .player-badge:focus-visible { outline: none; box-shadow: 0 0 20px var(--neon-pink); }
-
-  .picker {
-    position: fixed;
-    inset: 0;
-    z-index: 100;
-    background: rgba(5, 3, 14, 0.86);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 16px;
-  }
+  /* ---- "Who's playing?" picker ---- */
+  .picker { position: fixed; inset: 0; z-index: 100; background: rgba(5, 3, 14, 0.86);
+    display: flex; align-items: center; justify-content: center; padding: 16px; }
   .picker[hidden] { display: none; }
-
-  .picker-panel {
-    width: min(520px, 100%);
-    max-height: 100%;
-    overflow-y: auto;
-    background: linear-gradient(180deg, #1e1440 0%, #140c30 100%);
-    border: 3px solid var(--neon-pink);
-    border-radius: 14px;
-    box-shadow: 0 0 30px rgba(255, 79, 216, 0.5);
-    padding: 20px;
-    text-align: center;
-  }
-  .picker h2 {
-    margin: 0 0 16px;
-    font-size: 1.6rem;
-    letter-spacing: 4px;
-    color: var(--neon-yellow);
-    text-shadow: 0 0 8px var(--neon-yellow), 0 0 22px var(--neon-pink);
-  }
-
+  .picker-panel { width: min(520px, 100%); max-height: 100%; overflow-y: auto;
+    background: linear-gradient(180deg, #1e1440 0%, #140c30 100%); border: 3px solid var(--neon-pink); border-radius: 14px;
+    box-shadow: 0 0 30px rgba(255, 79, 216, 0.5); padding: 20px; text-align: center; }
+  .picker h2 { margin: 0 0 16px; font-size: 1.6rem; letter-spacing: 4px; color: var(--neon-yellow);
+    text-shadow: 0 0 8px var(--neon-yellow), 0 0 22px var(--neon-pink); }
   .player-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
   .prow { display: flex; }
-  .picker button, .picker input {
-    font: bold 1rem 'Courier New', Courier, monospace;
-    letter-spacing: 2px;
-    touch-action: manipulation;
-  }
-  .picker button {
-    background: rgba(10, 6, 24, 0.8);
-    color: #fff;
-    border: 2px solid var(--neon-cyan);
-    border-radius: 10px;
-    padding: 12px 10px;
-    cursor: pointer;
-  }
+  .picker button, .picker input { font-weight: bold; font-size: 1rem; font-family: inherit; letter-spacing: 2px; touch-action: manipulation; }
+  .picker button { background: rgba(10, 6, 24, 0.8); color: #fff; border: 2px solid var(--neon-cyan); border-radius: 10px;
+    padding: 12px 10px; cursor: pointer; }
   .picker button:focus { outline: none; }
-  .picker button:hover, .picker button:focus-visible, .picker button.focused {
-    border-color: var(--neon-pink);
-    box-shadow: 0 0 14px var(--neon-pink);
-  }
+  .picker button:hover, .picker button:focus-visible, .picker button.focused { border-color: var(--neon-pink); box-shadow: 0 0 14px var(--neon-pink); }
   .prow .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .prow .pname.current { color: var(--neon-yellow); border-color: var(--neon-yellow); }
   .prow .premove { margin-left: 4px; padding: 12px 8px; color: #8a7fc0; border-color: #3a2e6e; }
-
   .picker .new-player { width: 100%; margin-top: 14px; color: var(--neon-cyan); }
   .picker form { display: flex; gap: 8px; margin-top: 14px; }
   .picker form[hidden] { display: none; }
-  .picker input {
-    flex: 1;
-    min-width: 0;
-    padding: 12px;
-    border: 2px solid var(--neon-yellow);
-    border-radius: 10px;
-    background: #0a0618;
-    color: var(--neon-yellow);
-    text-transform: uppercase;
-    outline: none;
-    user-select: text;
-    -webkit-user-select: text;
-  }
+  .picker input { flex: 1; min-width: 0; padding: 12px; border: 2px solid var(--neon-yellow); border-radius: 10px;
+    background: #0a0618; color: var(--neon-yellow); text-transform: uppercase; outline: none;
+    user-select: text; -webkit-user-select: text; }
   .picker .close { margin-top: 16px; color: #b9b0e0; border-color: #3a2e6e; }
 
-  /* While a game is open the shelf underneath is not drawn at all, so a slow tablet spends
-     nothing on it (visibility, not display: the carousel still needs its sizes). */
+  /* While a game is open nothing under it is drawn, so a slow tablet spends nothing on it
+     (visibility, not display: the cards keep their sizes). */
   body.playing > :not(.game-frame) { visibility: hidden; }
-  body.playing .marquee h1 { animation: none; }
 
-  /* Tablets (html.lite, set by the script at the bottom): the glows, the mirror under each
-     cabinet and the flicker are what make the shelf slow to slide, so they go. */
-  .lite .marquee h1 { animation: none; text-shadow: 0 0 6px var(--neon-pink); }
-  .lite .marquee p, .lite .cabinet .title, .lite .info .now, .lite .nav { text-shadow: none; }
-  .lite .cabinet { -webkit-box-reflect: unset; box-shadow: none; }
-  .lite .cabinet.selected { box-shadow: 0 0 0 3px rgba(255, 79, 216, 0.45); }
-  .lite .shelf::after, .lite .nav, .lite .player-badge, .lite .dots span.on { box-shadow: none; }
-  .lite .dots span { transition: none; }
-  /* flat cards (no 3D tilt): they still shrink and fade away from the middle */
-  .lite .mc-strip { perspective: none; }
-  .lite .mc-strip > .mc-card { transform: translateX(calc(var(--d) * -6%)) scale(calc(1.08 - min(var(--ad), 2) * 0.17)); }
-
-  @media (max-width: 600px) {
-    :root { --card-w: 62vw; }
-    .nav { display: none; }
-    .player-badge { position: static; margin: 0 auto 12px; max-width: 90vw; }
-  }
-
-  @media (max-height: 560px) {
-    .info .blurb { display: none; }
-  }
-
-  @media (max-height: 560px) {
-    :root { --card-w: clamp(180px, 28vw, 260px); }
-    body { padding-top: 12px; }
-    .marquee p { display: none; }
-    .cabinet-strip { padding-top: 20px; padding-bottom: 30px; }
-  }
-
-  /* phones on their side: size the cabinets from the height so the whole shelf fits */
-  @media (max-height: 440px) {
-    :root { --card-w: clamp(140px, 42vh, 220px); }
-    body { padding: 8px 0; }
-    .marquee h1 { font-size: clamp(1.5rem, 10vh, 2.4rem); letter-spacing: 4px; }
-    .shelf { margin-top: 0; }
-    .cabinet-strip { padding-top: 10px; padding-bottom: 22px; }
-    .cabinet { padding: 10px; gap: 6px; }
-  }
+  /* Tablets (html.lite, set by the script below): no tilt, mirrors, rings or big glows --
+     they make the cards slow to slide. */
+  .lite .card { -webkit-box-reflect: unset; box-shadow: none; }
+  .lite .card.selected { box-shadow: 0 0 0 2px var(--accent); }
+  .lite .rings { display: none; }
+  .lite .rows button.current, .lite .now { text-shadow: none; }
+  .lite .stage { perspective: none; }
 </style>
 </head>
-<body>
+<body data-row="play">
+  <div class="bg bg-play on"></div><div class="bg bg-create"></div><div class="bg bg-learn"></div><div class="bg bg-arcade"></div>
+  <div class="rings"></div><div class="floor"></div>
 
-  <button class="player-badge" type="button"></button>
-
-  <div class="marquee">
-    <h1>MICKLECADE</h1>
-    <p>&#9733; MICKLEKIDS ARCADE &#9733;</p>
+  <div class="top">
+    <nav class="rows" aria-label="Rows"></nav>
+    <div id="topbar">
+      <button class="player-badge" type="button"><span><span class="name">GUEST</span><small>tap to pick a player</small></span><span class="pic"></span></button>
+    </div>
   </div>
 
-  <div class="shelf">
-    <button class="nav prev" type="button" aria-label="Previous game">&#9664;</button>
-
-    <div class="cabinet-strip">
-      <a class="cabinet" href="../games/boing-lab/index.html">
-        <div class="art"><img src="../assets/boing-lab-cover.svg" alt="Boing Lab"></div>
-        <div class="title">BOING LAB</div>
-        <div class="blurb">Learn how things move, then build<br>gizmos with ramps, fans and magnets!</div>
-      </a>
-
-      <a class="cabinet" href="../games/boom-boom-band/index.html">
-        <div class="art"><img src="../assets/boom-boom-band-cover.svg" alt="Boom Boom Band"></div>
-        <div class="title">BOOM BOOM BAND</div>
-        <div class="blurb">Hit the drum pads as the notes land<br>and send energy waves across the stage!</div>
-      </a>
-
-      <a class="cabinet" href="../games/bowie-dash/index.html">
-        <div class="art"><img src="../assets/bowie-dash-cover.jpg" alt="Bowie Dash"></div>
-        <div class="title">BOWIE DASH</div>
-        <div class="blurb">Run, jump and ear-flap<br>through 5 wild places!</div>
-      </a>
-
-      <a class="cabinet" href="../games/coin-town/index.html">
-        <div class="art"><img src="../assets/coin-town-cover.jpg" alt="Coin Town"></div>
-        <div class="title">COIN TOWN</div>
-        <div class="blurb">Run the shop, save your pay, grow your town!<br>Money smarts for Kindergarten to 6th grade.</div>
-      </a>
-
-      <a class="cabinet" href="../games/cozy-cove/index.html">
-        <div class="art"><img src="../assets/cozy-cove-cover.jpg" alt="Cozy Cove"></div>
-        <div class="title">COZY COVE</div>
-        <div class="blurb">Build a cozy 3D island town.<br>No rush, no rules, just build!</div>
-      </a>
-
-      <a class="cabinet" href="../games/doodlephone/index.html">
-        <div class="art"><img src="../assets/doodlephone-cover.svg" alt="DoodlePhone"></div>
-        <div class="title">DOODLEPHONE</div>
-        <div class="blurb">The telephone game with drawings!<br>Pass the tablet: draw it, guess it, laugh.</div>
-      </a>
-
-      <a class="cabinet" href="../games/dreamcanvas/index.html">
-        <div class="art"><img src="../assets/dreamcanvas-cover.svg" alt="DreamCanvas"></div>
-        <div class="title">DREAMCANVAS</div>
-        <div class="blurb">Paint like a real artist!<br>Watercolor, oil, acrylic, spray, markers and crayons.</div>
-      </a>
-
-      <a class="cabinet" href="../games/dreamclay/index.html">
-        <div class="art"><img src="../assets/dreamclay-cover.svg" alt="DreamClay"></div>
-        <div class="title">DREAMCLAY</div>
-        <div class="blurb">Squish shapes into 3D clay<br>and build a monster that comes ALIVE!</div>
-      </a>
-
-      <a class="cabinet" href="../games/dreamdraw/index.html">
-        <div class="art"><img src="../assets/dreamdraw-cover.svg" alt="DreamDraw"></div>
-        <div class="title">DREAMDRAW</div>
-        <div class="blurb">Learn to draw, step by step!<br>Shapes, 3D, perspective and flipbook animation.</div>
-      </a>
-
-      <a class="cabinet" href="../games/dreamreel/index.html">
-        <div class="art"><img src="../assets/dreamreel-cover.svg" alt="DreamReel"></div>
-        <div class="title">DREAMREEL</div>
-        <div class="blurb">Snip your videos, add bouncy words<br>and zap the green screen away!</div>
-      </a>
-
-      <a class="cabinet" href="../games/dreamscape/index.html">
-        <div class="art"><img src="../assets/dreamscape-cover.svg" alt="Dreamscape"></div>
-        <div class="title">DREAMSCAPE</div>
-        <div class="blurb">Sculpt mountains, paint the land,<br>set the sun and make a picture!</div>
-      </a>
-
-      <a class="cabinet" href="../games/freddy-bear-kart/index.html">
-        <div class="art"><img src="../assets/freddy-bear-kart-cover.jpg" alt="Freddy Bear Kart"></div>
-        <div class="title">FREDDY BEAR KART</div>
-        <div class="blurb">Race for Golden Koalas<br>on 3 wild tracks!</div>
-      </a>
-
-      <a class="cabinet" href="../games/freddy-bear-kart-3d/index.html">
-        <div class="art"><img src="../assets/freddy-bear-kart-3d-cover.svg" alt="Freddy Bear Kart 3D"></div>
-        <div class="title">FREDDY BEAR KART 3D</div>
-        <div class="blurb">Race Freddy, Snowbell and Bowie in 3D,<br>then build your own tracks!</div>
-      </a>
-
-      <a class="cabinet" href="../games/freddy-bear-run/index.html">
-        <div class="art"><img src="../assets/freddy-bear-run-cover.png" alt="Freddy Bear Run"></div>
-        <div class="title">FREDDY BEAR RUN</div>
-        <div class="blurb">Help Freddy the koala<br>collect magic fruit gems!</div>
-      </a>
-
-      <a class="cabinet" href="../games/globe-sleuths/index.html">
-        <div class="art"><img src="../assets/globe-sleuths-cover.svg" alt="Globe Sleuths"></div>
-        <div class="title">GLOBE SLEUTHS</div>
-        <div class="blurb">Follow the clues around the world!<br>Kindergarten to 6th grade geography.</div>
-      </a>
-
-      <a class="cabinet" href="../games/jelly-galaxy/index.html">
-        <div class="art"><img src="../assets/jelly-galaxy-cover.svg" alt="Jelly Galaxy"></div>
-        <div class="title">JELLY GALAXY</div>
-        <div class="blurb">Build a solar system with real gravity,<br>then squish a jelly planet!</div>
-      </a>
-
-      <a class="cabinet" href="../games/marble-rumble/index.html">
-        <div class="art"><img src="../assets/marble-rumble-cover.svg" alt="Marble Rumble"></div>
-        <div class="title">MARBLE RUMBLE</div>
-        <div class="blurb">Build a 3D marble run,<br>then race it against 3 marbles!</div>
-      </a>
-
-      <a class="cabinet" href="../games/math-mountain/index.html">
-        <div class="art"><img src="../assets/math-mountain-cover.svg" alt="Math Mountain"></div>
-        <div class="title">MATH MOUNTAIN</div>
-        <div class="blurb">Learn it, practice it, climb to the quiz!<br>Kindergarten to 6th grade math.</div>
-      </a>
-
-      <a class="cabinet" href="../games/munchy-math/index.html">
-        <div class="art"><img src="../assets/munchy-math-cover.png" alt="Munchy Math"></div>
-        <div class="title">MUNCHY MATH</div>
-        <div class="blurb">Munch the right answers!<br>Kindergarten to 6th grade.</div>
-      </a>
-
-      <a class="cabinet" href="../games/secret-word/index.html">
-        <div class="art"><img src="../assets/secret-word-cover.svg" alt="Secret Word"></div>
-        <div class="title">SECRET WORD</div>
-        <div class="blurb">Guess the secret word in a few tries!<br>Kindergarten words to HIGH level.</div>
-      </a>
-
-      <a class="cabinet" href="../games/shape-munchers/index.html">
-        <div class="art"><img src="../assets/shape-munchers-cover.svg" alt="Shape Munchers"></div>
-        <div class="title">SHAPE MUNCHERS</div>
-        <div class="blurb">Munch the right shapes!<br>Pictures, sides, corners and names.</div>
-      </a>
-
-      <a class="cabinet" href="../games/snowbell-carrot-quest/index.html">
-        <div class="art"><img src="../assets/snowbell-carrot-quest-cover.jpg" alt="Snowbell: The Quest for the Golden Tablet"></div>
-        <div class="title">SNOWBELL</div>
-        <div class="blurb">The quest for the golden tablet!<br>5 lands, shiny carrots, no bad guys.</div>
-      </a>
-
-      <a class="cabinet" href="../games/tick-tock-tempo/index.html">
-        <div class="art"><img src="../assets/tick-tock-tempo-cover.svg" alt="Tick Tock Tempo"></div>
-        <div class="title">TICK TOCK TEMPO</div>
-        <div class="blurb">A metronome that teaches real tempo words!<br>Adagio, Allegro, Presto... up to 2000 BPM.</div>
-      </a>
-
-      <a class="cabinet" href="../games/typing-rocket/index.html">
-        <div class="art"><img src="../assets/typing-rocket-cover.svg" alt="Typing Rocket"></div>
-        <div class="title">TYPING ROCKET</div>
-        <div class="blurb">Type it, spell it, blast off!<br>Kindergarten to 6th grade.</div>
-      </a>
-
-      <a class="cabinet" href="../games/wiggle-reads/index.html">
-        <div class="art"><img src="../assets/wiggle-reads-cover.svg" alt="Wiggle Reads"></div>
-        <div class="title">WIGGLE READS</div>
-        <div class="blurb">Sounds, sight words and stories!<br>Kindergarten to 6th grade.</div>
-      </a>
-
-      <div class="cabinet locked">
-        <div class="art">&#10067;</div>
-        <div class="title">COMING SOON</div>
-        <div class="blurb">Our next game<br>goes here!</div>
+  <!-- Each .track is a row; each <a class="card"> a game (A-Z by data-title within its row).
+       data-blurb shows under the cards when that card is the big one. -->
+  <main class="stage">
+    <div class="track" data-key="play" data-name="Play">
+      <a class="card" href="../games/boom-boom-band/index.html" data-title="BOOM BOOM BAND" data-blurb="Hit the drum pads as the notes land<br>and send energy waves across the stage!"><img src="../assets/boom-boom-band-cover.svg" alt=""></a>
+      <a class="card" href="../games/bowie-dash/index.html" data-title="BOWIE DASH" data-blurb="Run, jump and ear-flap<br>through 5 wild places!"><img src="../assets/bowie-dash-cover.jpg" alt=""></a>
+      <a class="card" href="../games/doodlephone/index.html" data-title="DOODLEPHONE" data-blurb="The telephone game with drawings!<br>Pass the tablet: draw it, guess it, laugh."><img src="../assets/doodlephone-cover.svg" alt=""></a>
+      <a class="card" href="../games/freddy-bear-kart/index.html" data-title="FREDDY BEAR KART" data-blurb="Race for Golden Koalas<br>on 3 wild tracks!"><img src="../assets/freddy-bear-kart-cover.jpg" alt=""></a>
+      <a class="card" href="../games/freddy-bear-kart-3d/index.html" data-title="FREDDY BEAR KART 3D" data-blurb="Race Freddy, Snowbell and Bowie in 3D,<br>then build your own tracks!"><img src="../assets/freddy-bear-kart-3d-cover.svg" alt=""></a>
+      <a class="card" href="../games/freddy-bear-run/index.html" data-title="FREDDY BEAR RUN" data-blurb="Help Freddy the koala<br>collect magic fruit gems!"><img src="../assets/freddy-bear-run-cover.png" alt=""></a>
+      <a class="card" href="../games/jelly-galaxy/index.html" data-title="JELLY GALAXY" data-blurb="Build a solar system with real gravity,<br>then squish a jelly planet!"><img src="../assets/jelly-galaxy-cover.svg" alt=""></a>
+      <a class="card" href="../games/marble-rumble/index.html" data-title="MARBLE RUMBLE" data-blurb="Build a 3D marble run,<br>then race it against 3 marbles!"><img src="../assets/marble-rumble-cover.svg" alt=""></a>
+      <a class="card" href="../games/snowbell-carrot-quest/index.html" data-title="SNOWBELL" data-blurb="The quest for the golden tablet!<br>5 lands, shiny carrots, no bad guys."><img src="../assets/snowbell-carrot-quest-cover.jpg" alt=""></a>
+    </div>
+    <div class="track" data-key="create" data-name="Create">
+      <a class="card" href="../games/cozy-cove/index.html" data-title="COZY COVE" data-blurb="Build a cozy 3D island town.<br>No rush, no rules, just build!"><img src="../assets/cozy-cove-cover.jpg" alt=""></a>
+      <a class="card" href="../games/dreamcanvas/index.html" data-title="DREAMCANVAS" data-blurb="Paint like a real artist!<br>Watercolor, oil, acrylic, spray, markers and crayons."><img src="../assets/dreamcanvas-cover.svg" alt=""></a>
+      <a class="card" href="../games/dreamclay/index.html" data-title="DREAMCLAY" data-blurb="Squish shapes into 3D clay<br>and build a monster that comes ALIVE!"><img src="../assets/dreamclay-cover.svg" alt=""></a>
+      <a class="card" href="../games/dreamdraw/index.html" data-title="DREAMDRAW" data-blurb="Learn to draw, step by step!<br>Shapes, 3D, perspective and flipbook animation."><img src="../assets/dreamdraw-cover.svg" alt=""></a>
+      <a class="card" href="../games/dreamreel/index.html" data-title="DREAMREEL" data-blurb="Snip your videos, add bouncy words<br>and zap the green screen away!"><img src="../assets/dreamreel-cover.svg" alt=""></a>
+      <a class="card" href="../games/dreamscape/index.html" data-title="DREAMSCAPE" data-blurb="Sculpt mountains, paint the land,<br>set the sun and make a picture!"><img src="../assets/dreamscape-cover.svg" alt=""></a>
+    </div>
+    <div class="track" data-key="learn" data-name="Learn">
+      <a class="card" href="../games/boing-lab/index.html" data-title="BOING LAB" data-blurb="Learn how things move, then build<br>gizmos with ramps, fans and magnets!"><img src="../assets/boing-lab-cover.svg" alt=""></a>
+      <a class="card" href="../games/coin-town/index.html" data-title="COIN TOWN" data-blurb="Run the shop, save your pay, grow your town!<br>Money smarts for Kindergarten to 6th grade."><img src="../assets/coin-town-cover.jpg" alt=""></a>
+      <a class="card" href="../games/globe-sleuths/index.html" data-title="GLOBE SLEUTHS" data-blurb="Follow the clues around the world!<br>Kindergarten to 6th grade geography."><img src="../assets/globe-sleuths-cover.svg" alt=""></a>
+      <a class="card" href="../games/math-mountain/index.html" data-title="MATH MOUNTAIN" data-blurb="Learn it, practice it, climb to the quiz!<br>Kindergarten to 6th grade math."><img src="../assets/math-mountain-cover.svg" alt=""></a>
+      <a class="card" href="../games/munchy-math/index.html" data-title="MUNCHY MATH" data-blurb="Munch the right answers!<br>Kindergarten to 6th grade."><img src="../assets/munchy-math-cover.png" alt=""></a>
+      <a class="card" href="../games/secret-word/index.html" data-title="SECRET WORD" data-blurb="Guess the secret word in a few tries!<br>Kindergarten words to HIGH level."><img src="../assets/secret-word-cover.svg" alt=""></a>
+      <a class="card" href="../games/shape-munchers/index.html" data-title="SHAPE MUNCHERS" data-blurb="Munch the right shapes!<br>Pictures, sides, corners and names."><img src="../assets/shape-munchers-cover.svg" alt=""></a>
+      <a class="card" href="../games/tick-tock-tempo/index.html" data-title="TICK TOCK TEMPO" data-blurb="A metronome that teaches real tempo words!<br>Adagio, Allegro, Presto... up to 2000 BPM."><img src="../assets/tick-tock-tempo-cover.svg" alt=""></a>
+      <a class="card" href="../games/typing-rocket/index.html" data-title="TYPING ROCKET" data-blurb="Type it, spell it, blast off!<br>Kindergarten to 6th grade."><img src="../assets/typing-rocket-cover.svg" alt=""></a>
+      <a class="card" href="../games/wiggle-reads/index.html" data-title="WIGGLE READS" data-blurb="Sounds, sight words and stories!<br>Kindergarten to 6th grade."><img src="../assets/wiggle-reads-cover.svg" alt=""></a>
+    </div>
+    <div class="track" data-key="arcade" data-name="MickleCade">
+      <div class="card special" data-open="scores" data-title="HIGH SCORES" data-blurb="Every game's best players,<br>all in one place!">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <g fill="#ffe14f" opacity="0.9">
+            <path d="M22 22 l3 7 7 1 -5 5 1 7 -6 -3 -6 3 1 -7 -5 -5 7 -1z"/>
+            <path d="M136 30 l2 5 5 1 -4 3 1 5 -4 -2 -4 2 1 -5 -4 -3 5 -1z"/>
+            <path d="M128 86 l2 4 4 1 -3 3 1 4 -4 -2 -4 2 1 -4 -3 -3 4 -1z"/>
+          </g>
+          <path d="M58 22 h44 v18 a22 22 0 0 1 -44 0z" fill="#ffd23f" stroke="#b08a00" stroke-width="3"/>
+          <path d="M58 28 h-12 a10 12 0 0 0 14 18 M102 28 h12 a10 12 0 0 1 -14 18" fill="none" stroke="#ffd23f" stroke-width="5"/>
+          <rect x="74" y="60" width="12" height="16" fill="#e0b020"/>
+          <rect x="60" y="76" width="40" height="10" rx="3" fill="#ffd23f" stroke="#b08a00" stroke-width="2"/>
+          <rect x="54" y="86" width="52" height="14" rx="3" fill="#7a3fe0"/>
+          <path d="M69 30 q4 18 14 22" stroke="#fff8c0" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.8"/>
+        </svg>
       </div>
-
-      <div class="cabinet special" data-sheet="scores">
-        <div class="art">
-          <svg viewBox="0 0 160 120" aria-hidden="true">
-            <g fill="#ffe14f" opacity="0.9">
-              <path d="M22 22 l3 7 7 1 -5 5 1 7 -6 -3 -6 3 1 -7 -5 -5 7 -1z"/>
-              <path d="M136 30 l2 5 5 1 -4 3 1 5 -4 -2 -4 2 1 -5 -4 -3 5 -1z"/>
-              <path d="M128 86 l2 4 4 1 -3 3 1 4 -4 -2 -4 2 1 -4 -3 -3 4 -1z"/>
-            </g>
-            <path d="M58 22 h44 v18 a22 22 0 0 1 -44 0z" fill="#ffd23f" stroke="#b08a00" stroke-width="3"/>
-            <path d="M58 28 h-12 a10 12 0 0 0 14 18 M102 28 h12 a10 12 0 0 1 -14 18" fill="none" stroke="#ffd23f" stroke-width="5"/>
-            <rect x="74" y="60" width="12" height="16" fill="#e0b020"/>
-            <rect x="60" y="76" width="40" height="10" rx="3" fill="#ffd23f" stroke="#b08a00" stroke-width="2"/>
-            <rect x="54" y="86" width="52" height="14" rx="3" fill="#7a3fe0"/>
-            <path d="M69 30 q4 18 14 22" stroke="#fff8c0" stroke-width="4" fill="none" stroke-linecap="round" opacity="0.8"/>
-          </svg>
-        </div>
-        <div class="title">HIGH SCORES</div>
-        <div class="blurb">Every game's best players,<br>all in one place!</div>
+      <div class="card special" data-open="players" data-title="PLAYERS" data-blurb="Who's playing? Pick your name<br>so your high scores are yours.">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <circle cx="62" cy="46" r="14" fill="#4ff0ff"/><path d="M36 96 a26 26 0 0 1 52 0z" fill="#4ff0ff"/>
+          <circle cx="102" cy="50" r="12" fill="#ff4fd8"/><path d="M80 96 a22 22 0 0 1 44 0z" fill="#ff4fd8"/>
+        </svg>
       </div>
-
-      <div class="cabinet special" data-sheet="credits">
-        <div class="art">
-          <svg viewBox="0 0 160 120" aria-hidden="true">
-            <path d="M80 100 C30 70 30 30 56 28 C68 27 76 36 80 44 C84 36 92 27 104 28 C130 30 130 70 80 100z"
-                  fill="#ff4fd8" stroke="#ffd0f4" stroke-width="3"/>
-            <g fill="#4ff0ff">
-              <circle cx="24" cy="30" r="3"/><circle cx="138" cy="24" r="2.5"/><circle cx="140" cy="92" r="3"/><circle cx="20" cy="90" r="2"/>
-            </g>
-          </svg>
-        </div>
-        <div class="title">CREDITS</div>
-        <div class="blurb">Who made the MickleCade?<br>The MickleKids!</div>
+      <div class="card special" data-open="credits" data-title="CREDITS" data-blurb="Who made the MickleCade?<br>The MickleKids!">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <path d="M80 100 C30 70 30 30 56 28 C68 27 76 36 80 44 C84 36 92 27 104 28 C130 30 130 70 80 100z"
+                fill="#ff4fd8" stroke="#ffd0f4" stroke-width="3"/>
+          <g fill="#4ff0ff"><circle cx="24" cy="30" r="3"/><circle cx="138" cy="24" r="2.5"/><circle cx="140" cy="92" r="3"/><circle cx="20" cy="90" r="2"/></g>
+        </svg>
       </div>
     </div>
+  </main>
 
-    <button class="nav next" type="button" aria-label="Next game">&#9654;</button>
-  </div>
-
-  <div class="info">
-    <p class="now"></p>
+  <footer class="info">
+    <div class="count"></div>
+    <h2 class="now"></h2>
     <p class="blurb"></p>
-    <div class="dots"></div>
-  </div>
+    <div class="hints"><span class="pad">&#9664; &#9654; pick &nbsp;&middot;&nbsp; &#9650; &#9660; Play / Create / Learn &nbsp;&middot;&nbsp; A play &nbsp;&middot;&nbsp; Y player</span><span class="touch">swipe &#9664; &#9654; to pick &nbsp;&middot;&nbsp; swipe &#9650; &#9660; for Play / Create / Learn &nbsp;&middot;&nbsp; tap the big card to play</span></div>
+  </footer>
 
   <div class="sheet" data-sheet="scores" hidden>
     <div class="sheet-panel" role="dialog" aria-label="High scores">
@@ -701,13 +312,14 @@
         <ul class="credit-games"></ul>
         <h3>HOW TO USE THE ARCADE</h3>
         <ul>
-          <li>&#9664; &#9654; / SWIPE / D-PAD &mdash; PICK A GAME</li>
+          <li>&#9664; &#9654; / SWIPE SIDEWAYS / D-PAD &mdash; PICK A GAME</li>
+          <li>&#9650; &#9660; / SWIPE UP OR DOWN &mdash; PLAY, CREATE, LEARN</li>
           <li>TAP IT / A / ENTER &mdash; PLAY</li>
-          <li>Y / P / TAP THE STAR &mdash; WHO'S PLAYING</li>
+          <li>Y / P / TAP YOUR NAME &mdash; WHO'S PLAYING</li>
           <li>&#9776; IN A GAME &mdash; MENU, FULL SCREEN, HOW TO PLAY</li>
         </ul>
         <h3>THANK YOU</h3>
-        <div class="small">3D in Marble Rumble, Cozy Cove, Freddy Bear Kart 3D and Dreamscape by three.js (MIT licence)</div>
+        <div class="small">3D in Marble Rumble, Cozy Cove, Freddy Bear Kart 3D, Dreamscape and Jelly Galaxy by three.js (MIT licence)</div>
         <div class="big" style="margin-top:14px">THANKS FOR PLAYING!</div>
       </div>
       <button class="close" type="button">CLOSE</button>
@@ -727,68 +339,144 @@
     </div>
   </div>
 
-<script src="../shared/fullscreen.js" data-corner="left"></script>
+<script src="../shared/fullscreen.js"></script>
 <script src="../shared/gamepad.js"></script>
 <script src="../shared/scores.js"></script>
-<script src="../shared/carousel.js"></script>
 <script>
-  // Xbox 360-style game shelf (shared/carousel.js does the scrolling and tilting). The
-  // cabinet in the middle is "selected". Arrows / D-pad / left stick / LB-RB / mouse wheel
-  // move one cabinet at a time; A, Enter or tapping the selected cabinet opens it. Tapping
-  // a side cabinet just slides it to the middle.
-  // The last tiles aren't games: HIGH SCORES opens every game's boards (shared/scores.js) and
-  // CREDITS opens the credits, each as a full-screen sheet. The badge top-right (or Y / P)
-  // picks the player.
+  // The launcher: rows of cards like the Xbox 360 dashboard. Row names sit top-left (PLAY,
+  // CREATE, LEARN, MICKLECADE); up/down (or swiping up/down, or the mouse wheel) switches rows.
+  // In a row the big card on the left is selected and the rest trail off to the right; the
+  // row loops forever. Left/right, swiping sideways or tapping a trailing card moves along;
+  // A, Enter or tapping the big card opens it. The MICKLECADE row's cards open the high
+  // scores, the player picker and the credits. The player badge (top-right, or Y / P) picks
+  // the player; FULL SCREEN (shared/fullscreen.js) goes in #topbar next to it.
   (function () {
-    // tablets get the plain, quick shelf (see ".lite" in the styles)
-    if (/Android|Silk|KF[A-Z]{2,}|iPad/i.test(navigator.userAgent)) document.documentElement.classList.add('lite');
-    const strip = document.querySelector('.cabinet-strip');
-    const items = Array.from(strip.querySelectorAll('.cabinet'));
-    const nowEl = document.querySelector('.info .now');
-    const blurbEl = document.querySelector('.info .blurb');
-    const sheets = {};
-    document.querySelectorAll('.sheet').forEach((el) => { sheets[el.dataset.sheet] = el; });
-    const hsList = document.querySelector('.hs-list');
-    const badge = document.querySelector('.player-badge');
-    const picker = document.querySelector('.picker');
-    const playerList = picker.querySelector('.player-list');
-    const newPlayerBtn = picker.querySelector('.new-player');
-    const newPlayerForm = picker.querySelector('form');
-    const nameInput = newPlayerForm.querySelector('input');
-    const closeBtn = picker.querySelector('.close');
-    const dotsEl = document.querySelector('.dots');
-    const prevBtn = document.querySelector('.nav.prev');
-    const nextBtn = document.querySelector('.nav.next');
+    // tablets get the plain, quick cards (see ".lite" in the styles)
+    const lite = /Android|Silk|KF[A-Z]{2,}|iPad/i.test(navigator.userAgent);
+    if (lite) document.documentElement.classList.add('lite');
+
+    const MIN_CARDS = 7;  // a short row is repeated so cards always trail off to the right
+    const MAX_VIS = 6;    // cards drawn to the right of the big one
     const STORE_KEY = 'micklecade.lastGame';
+    const mod = (a, n) => ((a % n) + n) % n;
 
-    let selected = -1;
+    const stage = document.querySelector('.stage');
+    const nav = document.querySelector('.rows');
+    const bgs = Array.from(document.querySelectorAll('.bg'));
+    const countEl = document.querySelector('.count');
+    const nowEl = document.querySelector('.now');
+    const blurbEl = document.querySelector('.info .blurb');
 
-    const dots = items.map(() => dotsEl.appendChild(document.createElement('span')));
+    // ---- Rows ----
+    const rows = Array.from(document.querySelectorAll('.track')).map((el) => {
+      const real = Array.from(el.querySelectorAll('.card'));
+      real.forEach((c, i) => {
+        c.dataset.idx = i;
+        c.setAttribute('tabindex', '-1');
+        c.insertAdjacentHTML('beforeend', '<span class="shine"></span>');
+      });
+      const cards = real.slice();
+      while (cards.length < MIN_CARDS) real.forEach((c) => { const k = c.cloneNode(true); el.appendChild(k); cards.push(k); });
+      return { el, key: el.dataset.key, name: el.dataset.name, real, cards, pos: 0, target: 0, shown: -1 };
+    });
+    rows.forEach((r, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = r.name;
+      b.addEventListener('click', () => { setRow(i); b.blur(); });
+      nav.appendChild(b);
+    });
 
-    // The carousel tells us whenever the middle cabinet changes.
-    function select(i) {
-      selected = i;
-      const el = items[i];
-      dots.forEach((dot, j) => dot.classList.toggle('on', j === i));
-      nowEl.textContent = el.querySelector('.title').textContent;
-      blurbEl.innerHTML = el.querySelector('.blurb').innerHTML;
-      prevBtn.disabled = i === 0;
-      nextBtn.disabled = i === items.length - 1;
-      // saved by name, so the shelf can be reordered without losing your place
-      try { localStorage.setItem(STORE_KEY, el.querySelector('.title').textContent); } catch (e) {}
+    let cur = -1, W = 300, X0 = 20, portrait = false, dirty = true;
+    const row = () => rows[cur];
+
+    // Card size comes from the space the stage has (sideways: up to 42% of the width; upright:
+    // a bigger card with the next ones peeking in).
+    function measure() {
+      const sw = stage.clientWidth, sh = stage.clientHeight;
+      portrait = window.innerHeight > window.innerWidth;
+      W = portrait ? Math.min(sw * 0.74, window.innerHeight * 0.42 * 4 / 3)
+                   : Math.min(sw * 0.42, sh * 0.86 * 4 / 3);
+      X0 = Math.max(sw * 0.05, 20);
+      stage.style.setProperty('--card-w', W + 'px');
+      rows.forEach((r) => { r.shown = -1; layout(r); });
+    }
+    const stepPx = () => W * 0.86;
+
+    // o = how many places a card is from the big one (fractions while sliding): 0 is the big
+    // card, 1..5 trail off to the right (smaller, tilted, bunching up), -1 has slid off left.
+    function place(el, o) {
+      const gap = portrait ? 0.8 : 0.86, r = portrait ? 0.45 : 0.7;
+      let x, s = 1, op = 1, rot = 0;
+      if (o >= 0) {
+        x = X0 + W * gap * (1 - Math.pow(r, o)) / (1 - r);
+        s = Math.pow(portrait ? 0.78 : 0.82, o);
+        rot = lite ? 0 : -12 * Math.min(o, 1);
+        if (o > MAX_VIS - 1) op = Math.max(0, MAX_VIS - o);
+      } else {
+        x = X0 + o * W * 0.9;
+        op = Math.max(0, 1 + o);
+      }
+      el.style.transform = 'translate3d(' + x.toFixed(1) + 'px,-50%,0) rotateY(' + rot.toFixed(2) + 'deg) scale(' + s.toFixed(4) + ')';
+      el.style.opacity = op.toFixed(3);
+      el.style.zIndex = 100 - Math.round(o * 10);
+      el.style.visibility = op < 0.01 ? 'hidden' : '';
+      el.classList.toggle('selected', Math.abs(o) < 0.5);
+    }
+    function layout(r) {
+      const n = r.cards.length;
+      r.cards.forEach((el, i) => place(el, mod(i - r.pos + 1, n) - 1));
+      if (r === row()) {
+        const sel = r.cards[mod(Math.round(r.pos), n)];
+        if (r.shown !== +sel.dataset.idx) { r.shown = +sel.dataset.idx; showInfo(r, sel); }
+      }
+    }
+    function selectedCard() {
+      const r = row();
+      return r.cards[mod(Math.round(r.target), r.cards.length)];
+    }
+    function showInfo(r, card) {
+      countEl.textContent = (+card.dataset.idx + 1) + ' of ' + r.real.length;
+      nowEl.textContent = card.dataset.title;
+      blurbEl.innerHTML = portrait ? card.dataset.blurb.replace(/<br>/g, ' ') : card.dataset.blurb;
+      // saved by name, so cards can move between rows without losing your place
+      try { localStorage.setItem(STORE_KEY, card.dataset.title); } catch (e) {}
     }
 
-    function goTo(i, smooth) { shelf.goTo(i, smooth); }
-    function step(dir) { shelf.step(dir); }
-
-    function launch() {
-      const el = items[selected];
-      if (!el) return;
-      if (el.dataset.sheet) openSheet(el.dataset.sheet);
-      else if (!el.classList.contains('locked')) openGame(el.href);
+    function setRow(i) {
+      i = Math.max(0, Math.min(rows.length - 1, i));
+      if (i === cur) return;
+      cur = i;
+      rows.forEach((r, j) => {
+        r.el.classList.toggle('current', j === i);
+        r.el.classList.toggle('above', j < i);
+        r.el.classList.toggle('below', j > i);
+      });
+      Array.from(nav.children).forEach((b, j) => b.classList.toggle('current', j === i));
+      bgs.forEach((b, j) => b.classList.toggle('on', j === i));
+      document.body.dataset.row = rows[i].key;
+      rows[i].pos = rows[i].target;
+      rows[i].shown = -1;
+      layout(rows[i]);
+    }
+    function step(d) { row().target += d; dirty = true; }
+    function goToCard(card) {
+      const r = row(), n = r.cards.length;
+      const o = Math.round(mod(r.cards.indexOf(card) - r.target + 1, n) - 1);
+      r.target += o;
+      dirty = true;
+      return o;
     }
 
-    // ---- Games open over the shelf, in a frame that fills the screen ----
+    function activate(card) {
+      if (!card) return;
+      if (card.dataset.open === 'players') openPicker();
+      else if (card.dataset.open) openSheet(card.dataset.open);
+      else if (card.href) openGame(card.href);
+    }
+    function launch() { activate(selectedCard()); }
+
+    // ---- Games open over the launcher, in a frame that fills the screen ----
     // Going to another page always drops full screen, so the arcade never leaves this page:
     // the game runs in an iframe on top, and the launcher keeps full screen the whole time.
     // The game page talks to us with postMessage (works from file:// too):
@@ -814,7 +502,7 @@
       gameFrame.src = url;
       gameFrame.addEventListener('load', () => { if (gameFrame) { gameFrame.focus(); tellGame(); } });
       document.body.appendChild(gameFrame);
-      document.body.classList.add('playing');   // stop drawing the shelf under the game
+      document.body.classList.add('playing');   // stop drawing the launcher under the game
       // the tablet's back button closes the game instead of leaving the arcade
       try { history.pushState({ mcGame: url }, ''); } catch (e) {}
     }
@@ -824,8 +512,9 @@
       gameFrame = null;
       document.body.classList.remove('playing');
       updateBadge();   // a name may have been typed in the game
+      measure();       // the screen may have turned while the game was open
       if (!fromHistory) { try { history.back(); } catch (e) {} }
-      window.focus();  // keys and taps come back to the shelf
+      window.focus();  // keys and taps come back to the launcher
     }
     window.addEventListener('popstate', () => closeGame(true));
     window.addEventListener('message', (e) => {
@@ -838,7 +527,9 @@
     document.addEventListener('webkitfullscreenchange', tellGame);
 
     // ---- HIGH SCORES and CREDITS sheets ----
-
+    const sheets = {};
+    document.querySelectorAll('.sheet').forEach((el) => { sheets[el.dataset.sheet] = el; });
+    const hsList = document.querySelector('.hs-list');
     const HS_ROWS = 3;
     let openSheetEl = null;
     function sheetOpen() { return !!openSheetEl; }
@@ -848,7 +539,9 @@
       const m = /games\/([^/]+)\//.exec(el.getAttribute('href') || '');
       return m ? m[1] : '';
     }
-    const games = items.filter((el) => gameId(el));
+    // every game in every row, A-Z, for the high scores and the credits
+    const games = rows.flatMap((r) => r.real).filter(gameId)
+      .sort((a, b) => a.dataset.title.localeCompare(b.dataset.title));
 
     function cell(tag, cls, text) {
       const el = document.createElement(tag);
@@ -863,9 +556,9 @@
       const me = MickleScores.player();
       games.forEach((el) => {
         const sec = cell('div', 'hs-game');
-        sec.appendChild(cell('h3', '', el.querySelector('.title').textContent));
+        sec.appendChild(cell('h3', '', el.dataset.title));
         const boards = MickleScores.boards(gameId(el)).filter((b) => b.list.length);
-        if (!boards.length) sec.appendChild(cell('div', 'hs-empty', 'NO SCORES YET \u2014 BE THE FIRST!'));
+        if (!boards.length) sec.appendChild(cell('div', 'hs-empty', 'NO SCORES YET — BE THE FIRST!'));
         const grid = cell('div', 'hs-boards');
         boards.forEach((b) => {
           const box = cell('div', 'hs-board');
@@ -873,7 +566,7 @@
           const ol = cell('ol');
           b.list.slice(0, HS_ROWS).forEach((entry, i) => {
             const li = cell('li', (i === 0 ? 'first' : '') + (me && entry.name === me ? ' me' : ''));
-            li.append(cell('span', 'rank', i === 0 ? '\u2605' : (i + 1) + '.'), cell('span', 'name', entry.name),
+            li.append(cell('span', 'rank', i === 0 ? '★' : (i + 1) + '.'), cell('span', 'name', entry.name),
               cell('span', 'score', MickleScores.formatScore(entry.score, b.format)));
             ol.appendChild(li);
           });
@@ -885,9 +578,9 @@
       });
     }
 
-    // the credits list the games from the shelf, so a new game shows up by itself
+    // the credits list the games from the rows, so a new game shows up by itself
     const creditGames = document.querySelector('.credit-games');
-    games.forEach((el) => creditGames.appendChild(cell('li', '', el.querySelector('.title').textContent)));
+    games.forEach((el) => creditGames.appendChild(cell('li', '', el.dataset.title)));
 
     function openSheet(name) {
       if (name === 'scores') renderScores();
@@ -909,29 +602,28 @@
       el.addEventListener('click', (e) => { if (e.target === el) closeSheet(); });
     });
 
-    // ---- Player picker ----
+    // ---- Player badge + picker ----
+    const badge = document.querySelector('.player-badge');
+    const badgeName = badge.querySelector('.name');
+    const picker = document.querySelector('.picker');
+    const playerList = picker.querySelector('.player-list');
+    const newPlayerBtn = picker.querySelector('.new-player');
+    const newPlayerForm = picker.querySelector('form');
+    const nameInput = newPlayerForm.querySelector('input');
+    const closeBtn = picker.querySelector('.close');
 
-    function updateBadge() {
-      const star = document.createElement('span');
-      star.className = 'star';
-      star.textContent = '\u2605 ';
-      badge.textContent = '';
-      badge.append(star, MickleScores.player() || 'GUEST');
-    }
-
+    function updateBadge() { badgeName.textContent = MickleScores.player() || 'GUEST'; }
     function pickerOpen() { return !picker.hidden; }
-
     function pickerControls() {
-      return Array.from(picker.querySelectorAll('button, input'))
-        .filter((el) => el.offsetParent !== null);
+      return Array.from(picker.querySelectorAll('button, input')).filter((el) => el.offsetParent !== null);
     }
 
     function renderPlayers() {
       playerList.textContent = '';
       const current = MickleScores.player();
       MickleScores.players().forEach((name) => {
-        const row = document.createElement('div');
-        row.className = 'prow';
+        const prow = document.createElement('div');
+        prow.className = 'prow';
         const pick = document.createElement('button');
         pick.type = 'button';
         pick.className = 'pname' + (name === current ? ' current' : '');
@@ -940,7 +632,7 @@
         const remove = document.createElement('button');
         remove.type = 'button';
         remove.className = 'premove';
-        remove.textContent = '\u2715';
+        remove.textContent = '✕';
         remove.setAttribute('aria-label', 'Remove ' + name);
         remove.addEventListener('click', () => {
           if (!confirm('Take ' + name + ' off the player list? Their high scores stay.')) return;
@@ -948,17 +640,15 @@
           renderPlayers();
           focusFirst();
         });
-        row.append(pick, remove);
-        playerList.appendChild(row);
+        prow.append(pick, remove);
+        playerList.appendChild(prow);
       });
       closeBtn.textContent = current ? 'CLOSE' : 'NOT NOW';
     }
-
     function focusFirst() {
       const first = playerList.querySelector('.pname.current') || pickerControls()[0];
       if (first) first.focus();
     }
-
     function openPicker() {
       newPlayerForm.hidden = true;
       newPlayerBtn.hidden = false;
@@ -967,13 +657,11 @@
       picker.hidden = false;
       focusFirst();
     }
-
     function closePicker() {
       picker.hidden = true;
       updateBadge();
       badge.blur();
     }
-
     function movePickerFocus(dir) {
       const els = pickerControls();
       if (!els.length) return;
@@ -995,9 +683,63 @@
       else nameInput.focus();
     });
 
-    prevBtn.addEventListener('click', () => step(-1));
-    nextBtn.addEventListener('click', () => step(1));
+    function overlayOpen() { return gameOpen() || pickerOpen() || sheetOpen(); }
 
+    // ---- Swipe / drag / tap on the cards ----
+    // Sideways drags slide the row (with a flick carrying on); an up/down swipe changes row.
+    // A tap on the big card opens it; a tap on a trailing card slides it to the front.
+    let drag = null, justDragged = false;
+    stage.addEventListener('pointerdown', (e) => {
+      if (e.button > 0 || overlayOpen()) return;
+      drag = { x: e.clientX, y: e.clientY, pos: row().pos, axis: null, lx: e.clientX, lt: performance.now(), vx: 0 };
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (!drag.axis && Math.hypot(dx, dy) > 10) drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (drag.axis === 'x') {
+        const t = performance.now();
+        drag.vx = (e.clientX - drag.lx) / Math.max(1, t - drag.lt);
+        drag.lx = e.clientX;
+        drag.lt = t;
+        row().pos = row().target = drag.pos - dx / stepPx();
+        dirty = true;
+      }
+    });
+    function endDrag(e) {
+      if (!drag) return;
+      const dy = e.clientY - drag.y;
+      if (drag.axis === 'x') { row().target = Math.round(row().pos - drag.vx * 140 / stepPx()); dirty = true; }
+      else if (drag.axis === 'y' && Math.abs(dy) > 40) setRow(cur + (dy < 0 ? 1 : -1));
+      justDragged = !!drag.axis;
+      drag = null;
+    }
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+    stage.addEventListener('click', (e) => {
+      e.preventDefault();   // game cards are links, but open over the launcher instead
+      if (justDragged) { justDragged = false; return; }
+      const card = e.target.closest('.card');
+      if (!card) return;
+      if (goToCard(card) === 0) activate(card);
+    });
+
+    // ---- Mouse wheel: up/down changes row, sideways steps along ----
+    let accX = 0, accY = 0, rowQuiet = 0;
+    window.addEventListener('wheel', (e) => {
+      if (overlayOpen()) return;   // sheets and the picker scroll themselves
+      e.preventDefault();
+      const now = performance.now();
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        accY += e.deltaY;
+        if (Math.abs(accY) >= 40 && now > rowQuiet) { setRow(cur + Math.sign(accY)); rowQuiet = now + 450; accY = 0; }
+      } else {
+        accX += e.deltaX;
+        while (Math.abs(accX) >= 60) { step(Math.sign(accX)); accX -= 60 * Math.sign(accX); }
+      }
+    }, { passive: false });
+
+    // ---- Keyboard ----
     document.addEventListener('keydown', (e) => {
       if (gameOpen()) return;   // keys are the game's while it's open
       if (pickerOpen()) {
@@ -1015,42 +757,45 @@
         else if (e.key === 'ArrowUp') { scrollSheet(-1); e.preventDefault(); }
         return;
       }
-      if (e.key === 'ArrowRight') { step(1); e.preventDefault(); }
-      else if (e.key === 'ArrowLeft') { step(-1); e.preventDefault(); }
-      else if (e.key === 'p' || e.key === 'P') { openPicker(); e.preventDefault(); }
-      else if (e.key === 'Home') { goTo(0); e.preventDefault(); }
-      else if (e.key === 'End') { goTo(items.length - 1); e.preventDefault(); }
-      else if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) { launch(); e.preventDefault(); }
+      if (e.key === 'ArrowRight') step(1);
+      else if (e.key === 'ArrowLeft') step(-1);
+      else if (e.key === 'ArrowDown') setRow(cur + 1);
+      else if (e.key === 'ArrowUp') setRow(cur - 1);
+      else if (e.key === 'p' || e.key === 'P') openPicker();
+      else if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) launch();
+      else return;
+      e.preventDefault();
     });
 
-    // Xbox 360 controller: D-pad/left stick left-right (with hold-to-repeat) and LB/RB
-    // browse, A or Start opens the selected cabinet, Y picks the player. In the picker:
-    // D-pad moves, A presses, B (or Y) closes. In a sheet: up-down scrolls, A or B closes.
-    let holdDir = 0, holdNext = 0, padQuietUntil = 0;
+    // ---- Each frame: slide the cards, and read the Xbox 360 controller ----
+    // D-pad/left stick left-right (hold to repeat) and LB/RB move along, up-down changes row,
+    // A or Start opens, Y picks the player. In the picker: D-pad moves, A presses, B (or Y)
+    // closes. In a sheet: up-down scrolls, A or B closes.
+    let holdDir = 0, holdNext = 0, padQuietUntil = 0, last = performance.now();
     function loop(t) {
+      const dt = Math.min(0.05, (t - last) / 1000);
+      last = t;
+      const hasPad = typeof Pad360 !== 'undefined';
       if (gameOpen() || t < padQuietUntil) {
         // the controller belongs to the game while it's open -- and for a moment after it
         // closes, so a held A doesn't launch something straight away
-        if (typeof Pad360 !== 'undefined') Pad360.poll();
+        if (hasPad) Pad360.poll();
         if (gameOpen()) padQuietUntil = t + 400;
         holdDir = 0;
-      } else if (typeof Pad360 !== 'undefined' && pickerOpen()) {
+      } else if (hasPad && pickerOpen()) {
         Pad360.poll();
         const move = Pad360.dxPressed() || Pad360.dyPressed();
         if (move) movePickerFocus(move);
         const focused = document.activeElement;
-        if (Pad360.pressed(Pad360.BTN.A) && focused && focused !== nameInput && picker.contains(focused)) {
-          focused.click();
-        } else if (Pad360.pressed(Pad360.BTN.B) || Pad360.pressed(Pad360.BTN.Y)) {
-          closePicker();
-        }
+        if (Pad360.pressed(Pad360.BTN.A) && focused && focused !== nameInput && picker.contains(focused)) focused.click();
+        else if (Pad360.pressed(Pad360.BTN.B) || Pad360.pressed(Pad360.BTN.Y)) closePicker();
         holdDir = 0;
-      } else if (typeof Pad360 !== 'undefined' && sheetOpen()) {
+      } else if (hasPad && sheetOpen()) {
         Pad360.poll();
         if (Pad360.dyPressed()) scrollSheet(Pad360.dyPressed());
         if (Pad360.pressed(Pad360.BTN.A) || Pad360.pressed(Pad360.BTN.B) || Pad360.pressed(Pad360.BTN.BACK)) closeSheet();
         holdDir = 0;
-      } else if (typeof Pad360 !== 'undefined') {
+      } else if (hasPad) {
         Pad360.poll();
         if (Pad360.pressed(Pad360.BTN.Y)) openPicker();
         const dir = Pad360.dx();
@@ -1061,42 +806,46 @@
           step(dir);
           holdNext = t + 150;
         }
+        if (Pad360.dyPressed()) setRow(cur + Pad360.dyPressed());
         if (Pad360.pressed(Pad360.BTN.LB)) step(-1);
         if (Pad360.pressed(Pad360.BTN.RB)) step(1);
         if (!pickerOpen() && (Pad360.pressed(Pad360.BTN.A) || Pad360.pressed(Pad360.BTN.START))) launch();
       }
+
+      if (!gameOpen()) {
+        const r = row();
+        if (!drag && r.pos !== r.target) {
+          r.pos += (r.target - r.pos) * (1 - Math.exp(-dt * 12));
+          if (Math.abs(r.target - r.pos) < 0.002) r.pos = r.target;
+          dirty = true;
+        }
+        if (dirty) { layout(r); dirty = false; }
+      }
       requestAnimationFrame(loop);
     }
 
-    // Come back to whichever game you last played.
-    let start = 0;
+    // Come back to whichever game you last played: its row, with it as the big card.
+    let startRow = 0, startIdx = 0;
     try {
       const saved = localStorage.getItem(STORE_KEY) || '';
-      const byName = items.findIndex(el => el.querySelector('.title').textContent === saved);
-      start = byName >= 0 ? byName : 0;   // an old saved number (from before A-Z) just starts at the first game
+      rows.forEach((r, i) => r.real.forEach((c, j) => {
+        if (c.dataset.title === saved) { startRow = i; startIdx = j; }
+      }));
     } catch (e) {}
-    const shelf = MickleCarousel.create(strip, {
-      start: Math.min(start, items.length - 1),
-      onSelect: select,
-      // HIGH SCORES / CREDITS open their sheet; game tiles are links, but open over the shelf
-      // instead of going to another page (so full screen stays on)
-      onActivate: (i, card, e) => {
-        if (card.dataset.sheet) openSheet(card.dataset.sheet);
-        else if (card.href) { if (e) e.preventDefault(); openGame(card.href); }
-      },
-      wheel: window,
-      wheelEnabled: () => !pickerOpen() && !sheetOpen() && !gameOpen(),
-    });
+    rows[startRow].pos = rows[startRow].target = startIdx;
+    window.addEventListener('resize', measure);
+    setRow(startRow);
+    measure();
     updateBadge();
     requestAnimationFrame(loop);
 
-    // Grown-up shortcut: tap the MICKLECADE title 5 times fast to open the save check page
+    // Grown-up shortcut: tap the "1 of 9" count 5 times fast to open the save check page
     // (check/), which shows whether this browser keeps names and unlocks between visits.
-    let titleTaps = 0, titleTapTimer = 0;
-    document.querySelector('.marquee h1').addEventListener('click', () => {
-      clearTimeout(titleTapTimer);
-      titleTapTimer = setTimeout(() => { titleTaps = 0; }, 1500);
-      if (++titleTaps >= 5) location.href = '../check/index.html';
+    let countTaps = 0, countTapTimer = 0;
+    countEl.addEventListener('click', () => {
+      clearTimeout(countTapTimer);
+      countTapTimer = setTimeout(() => { countTaps = 0; }, 1500);
+      if (++countTaps >= 5) location.href = '../check/index.html';
     });
   })();
 </script>
