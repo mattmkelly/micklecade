@@ -129,10 +129,14 @@
   /* ---- Bottom: count, title, description, controls ---- */
   .info { padding: 0 var(--x0) max(14px, 3vh); }
   .count { font-size: .8rem; color: rgba(255,255,255,.6); letter-spacing: 1px; }
-  .now { margin: 2px 0 0; font-size: clamp(1.4rem, 5vh, 2.4rem); font-weight: 800; font-style: italic; letter-spacing: .5px;
-    text-shadow: 0 0 16px var(--accent); }
-  .info .blurb { margin: 4px 0 0; font-size: clamp(.85rem, 2.4vh, 1.1rem); color: rgba(255,255,255,.8); line-height: 1.35; min-height: 2.7em; }
-  .hints { margin-top: 8px; font-size: .75rem; color: rgba(255,255,255,.5); letter-spacing: .5px; }
+  /* The text under the cards is always the same height (title 1 line, description exactly
+     2 lines, hint 1 line), so the cards never move when a longer description comes up. */
+  .now { margin: 2px 0 0; font-size: clamp(1.2rem, min(5vh, 6.4vw), 2.4rem); font-weight: 800; font-style: italic; letter-spacing: .5px;
+    text-shadow: 0 0 16px var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: .2em; }
+  .info .blurb { margin: 4px 0 0; font-size: clamp(.85rem, 2.4vh, 1.1rem); color: rgba(255,255,255,.8); line-height: 1.35;
+    height: 2.7em; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .hints { margin-top: 8px; font-size: .75rem; color: rgba(255,255,255,.5); letter-spacing: .5px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .hints .touch { display: none; }
   @media (hover: none) { .hints .pad { display: none; } .hints .touch { display: inline; } }
 
@@ -140,6 +144,8 @@
   @media (orientation: portrait) {
     .stage { flex: 0 0 auto; height: calc(var(--card-w, 300px) * 0.75 * 1.5); margin-top: auto; }
     .info { margin-bottom: auto; padding-top: 2vh; }
+    /* upright, the description runs as one sentence: smaller on narrow phones so it fits 2 lines */
+    .info .blurb { font-size: clamp(.78rem, 3.6vw, 1.05rem); }
   }
   /* phones on their side: squeeze so nothing scrolls */
   @media (max-height: 440px) {
@@ -777,6 +783,9 @@
     }
     window.addEventListener('pointermove', (e) => {
       if (!drag) return;
+      // a mouse moving with no button held means the release was lost (dropped outside the
+      // window, the browser's own drag, a menu...): end the drag instead of following the mouse
+      if (!drag.touch && e.buttons === 0) { dbg('drag ended: button no longer held'); cancelDrag(); return; }
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       // up/down wins unless the swipe is clearly sideways (thumbs swipe on a slant)
       if (!drag.axis && Math.hypot(dx, dy) > 10) {
@@ -844,6 +853,21 @@
     }
     window.addEventListener('pointerup', endDrag);
     window.addEventListener('pointercancel', endDrag);
+    // A drag must never get stuck following the mouse: it also ends when the window loses
+    // focus or the page is hidden, and Esc cancels it. The browser's own drag-a-link /
+    // drag-a-picture is switched off on the cards (it swallowed the release in Firefox).
+    function cancelDrag() {
+      if (!drag) return;
+      if (drag.axis === 'y') rowPreview(0);
+      if (drag.axis === 'x') { row().target = Math.round(row().pos); glide = 12; dirty = true; }
+      justDragged = !!drag.axis;
+      drag = null;
+    }
+    window.addEventListener('blur', cancelDrag);
+    document.addEventListener('visibilitychange', cancelDrag);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drag) { dbg('drag cancelled (Esc)'); cancelDrag(); } }, true);
+    stage.addEventListener('dragstart', (e) => e.preventDefault());
+    stage.querySelectorAll('.card').forEach((c) => c.setAttribute('draggable', 'false'));
     stage.addEventListener('click', (e) => {
       e.preventDefault();   // game cards are links, but open over the launcher instead
       if (justDragged) { justDragged = false; return; }
@@ -915,7 +939,7 @@
         wheelBase = Math.round(r.target);
         wheelRaw = 0;
         wheelSamples = [];
-        g.xpeak = 0; g.xlow = Infinity; g.lock = null; g.xmax = 0;
+        g.xpeak = 0; g.xlow = Infinity; g.lock = null; g.xmax = 0; g.pullS = PULL;
       }
       // Landing lock: once a thrown swipe's momentum is fading (events under half their peak) and
       // it's moving slowly, it commits to the card it's on -- the last trickle of momentum
@@ -944,7 +968,11 @@
         wheelRaw = Math.max(g.lock - 0.45, Math.min(g.lock + 0.45, wheelRaw));
         dbg('scroll: landing locked on card ' + (mod(wheelBase + g.lock, row().cards.length) % row().real.length + 1));
       }
-      const pull = PULL + (1 - PULL) * fast;
+      // touchpad events come unevenly, so the speed jumps about: the pull may rise at once
+      // (a fast swipe follows the fingers) but eases back down, or the row would jitter
+      const pullNow = PULL + (1 - PULL) * fast;
+      g.pullS = pullNow > g.pullS ? pullNow : g.pullS + (pullNow - g.pullS) * 0.12;
+      const pull = g.pullS;
       const near = Math.round(wheelRaw);   // past halfway = the next card, straight away
       r.target = wheelBase + near + pull * (wheelRaw - near);
       glide = 16;   // the row chases the target quickly, so the snap feels crisp
@@ -954,6 +982,7 @@
     }
     window.addEventListener('wheel', (e) => {
       if (overlayOpen()) return;   // sheets and the picker scroll themselves
+      if (e.ctrlKey) return;       // pinch-zoom on a touchpad (Ctrl + wheel) stays the browser's
       e.preventDefault();
       const now = performance.now();
       const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
