@@ -565,7 +565,8 @@
     // a real blade isn't perfectly straight: each cell sits a little higher or lower, so scrapes come out streaky
     const r = rng((Math.random() * 1e9) | 0);
     k.gc = new Float32Array(n);
-    for (let j = 0; j < n; j++) k.gc[j] = 0.55 + 0.9 * r();
+    for (let j = 0; j < n; j++) k.gc[j] = 0.8 + 0.4 * r();
+    for (let pass = 0; pass < 2; pass++) for (let j = 1; j < n - 1; j++) k.gc[j] = (k.gc[j - 1] + 2 * k.gc[j] + k.gc[j + 1]) / 4;
     st.kn = k;
     // how thick each pixel was before this stroke, so a thin scrape only half-covers what's under it
     if (!tubeBase) { tubeBase = new Float32Array(N); tubeSeen = new Uint8Array(N); } else tubeSeen.fill(0);
@@ -598,6 +599,16 @@
           const tv = vol[j] + ex;
           if (tv > 1e-6) km(cv, jo, S.col[o], S.col[o + 1], S.col[o + 2], ex / tv);
           vol[j] = tv; S.imp[i] -= ex;
+          // the blade's paint is pressed into what's left: trade a little both ways (height stays the same), so the
+          // blade's colour streaks into the wet paint instead of vanishing under it
+          if (vol[j] > 1e-4) {
+            const e = Math.min(vol[j] * 0.04, S.imp[i] * 0.45) * f;
+            if (e > 1e-5) {
+              const pr = S.col[o], pg = S.col[o + 1], pb = S.col[o + 2];
+              km(S.col, o, cv[jo], cv[jo + 1], cv[jo + 2], e / Math.max(e, S.imp[i]));
+              km(cv, jo, pr, pg, pb, e / vol[j]);
+            }
+          }
           S.wetT[i] = S.now + dryT;
         } else if (vol[j] > 0) {
           // spread: the blade's paint fills in up to the gap (more if the blade is overloaded: a pushed heap trails off it)
@@ -627,6 +638,11 @@
       const m = 0.04;
       km(cv, a, cv[b], cv[b + 1], cv[b + 2], m * vb / (va + vb));
       km(cv, b, cv[a], cv[a + 1], cv[a + 2], m * va / (va + vb));
+      // and the volume itself flows a little toward the emptier cell (colour goes with it)
+      const fl = (va - vb) * 0.06;
+      if (fl > 0) { if (vb + fl > 1e-6) km(cv, b, cv[a], cv[a + 1], cv[a + 2], fl / (vb + fl)); }
+      else if (fl < 0) { if (va - fl > 1e-6) km(cv, a, cv[b], cv[b + 1], cv[b + 2], -fl / (va - fl)); }
+      vol[q] -= fl; vol[q + 1] += fl;
     }
     markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
   }
@@ -639,18 +655,21 @@
     let any = false;
     for (let j = 0; j < n; j++) if (k.v[j] > k.cw * 0.5) { any = true; break; }
     if (!any) return;
-    const ext = L + Wd * 4;
+    const ext = L + Wd * 6 + 8;
     const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
     const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
-    const depth = Wd * 2.2;
+    // a low, rounded heap: a tall narrow ridge catches the light as bright white lines that look like missing paint
+    const depth = Math.max(7, Wd * 4.5);
+    const sv = new Float32Array(n);
+    for (let j = 0; j < n; j++) sv[j] = (k.v[Math.max(0, j - 2)] + k.v[Math.max(0, j - 1)] * 2 + k.v[j] * 3 + k.v[Math.min(n - 1, j + 1)] * 2 + k.v[Math.min(n - 1, j + 2)]) / 9;
     for (let yy = y0; yy <= y1; yy++) {
       for (let xx = x0; xx <= x1; xx++) {
         const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
-        const u = (ox * px + oy * py) / L, a = (ox * st.dx + oy * st.dy) - Wd * 0.6;
+        const u = (ox * px + oy * py) / L, a = (ox * st.dx + oy * st.dy) + Wd * 0.4;
         if (u * u >= 1 || a < 0 || a > depth) continue;
         const j = Math.min(n - 1, ((u + 1) * 0.5 * n) | 0), jo = j * 3;
         const prof = Math.sin(Math.PI * a / depth) * (1 - Math.pow(Math.abs(u), 8));
-        const h = Math.min(2.5, k.v[j] / (k.cw * depth * 0.64)) * prof;
+        const h = Math.min(1.5, sv[j] / (k.cw * depth * 0.64)) * prof;
         if (h < 0.005) continue;
         const i = yy * PW + xx, o = i * 3;
         const wet = S.wetT[i] > S.now, mov = wet ? S.imp[i] : 0;
@@ -1200,7 +1219,7 @@
             gloss = Math.max(gloss, Math.min(1, wv * 1.5) * 0.3);
           }
         }
-        if (gloss > 0 && lam > 0) { const s = gloss * lam * lam * 1.6; r += s; g += s; b += s; }
+        if (gloss > 0 && lam > 0) { const s = Math.min(0.22, gloss * lam * lam * 1.6); r += s; g += s; b += s; }
         r = r < 0 ? 0 : r > 1 ? 255 : r * 255; g = g < 0 ? 0 : g > 1 ? 255 : g * 255; b = b < 0 ? 0 : b > 1 ? 255 : b * 255;
         buf[i] = 0xff000000 | (b << 16) | (g << 8) | r;
       }
