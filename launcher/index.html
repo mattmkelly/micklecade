@@ -73,6 +73,23 @@
   .player-badge > span:first-child { min-width: 0; }
   .player-badge .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .player-badge small { display: block; font-size: .7em; color: rgba(255,255,255,.6); font-weight: 400; white-space: nowrap; }
+  /* FULL SCREEN (added by shared/fullscreen.js): restyled here as a glass button in the
+     dashboard look -- #topbar beats the script's own styles, so games keep theirs */
+  #topbar .mc-full-btn {
+    font: 600 clamp(.72rem, 2vh, .85rem)/1 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    letter-spacing: .6px; padding: 0 14px; height: clamp(30px, 5.5vh, 40px);
+    border-radius: 8px; border: 1px solid rgba(255,255,255,.28); color: rgba(255,255,255,.85);
+    background: linear-gradient(180deg, rgba(255,255,255,.16), rgba(255,255,255,.04));
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 4px 14px rgba(0,0,0,.3);
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+    transition: border-color .2s, box-shadow .2s, color .2s;
+  }
+  #topbar .mc-full-btn:hover, #topbar .mc-full-btn:focus-visible {
+    outline: none; color: #fff; border-color: var(--accent);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 0 14px var(--accent);
+  }
+  #topbar .mc-full-btn.on { color: var(--accent); border-color: var(--accent); }
+  .lite #topbar .mc-full-btn { -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
   /* narrow phones held upright: FULL SCREEN goes under the badge */
   @media (max-width: 520px) {
     #topbar { flex-direction: column; align-items: flex-end; }
@@ -459,11 +476,12 @@
       rows[i].shown = -1;
       layout(rows[i]);
     }
-    function step(d) { row().target += d; dirty = true; }
+    function step(d) { row().target += d; glide = 12; dirty = true; }
     function goToCard(card) {
       const r = row(), n = r.cards.length;
       const o = Math.round(mod(r.cards.indexOf(card) - r.target + 1, n) - 1);
       r.target += o;
+      glide = 12;
       dirty = true;
       return o;
     }
@@ -688,28 +706,55 @@
     // ---- Swipe / drag / tap on the cards ----
     // Sideways drags slide the row (with a flick carrying on); an up/down swipe changes row.
     // A tap on the big card opens it; a tap on a trailing card slides it to the front.
-    let drag = null, justDragged = false;
+    // Fingers get more speed than a mouse: the cards move a bit faster than the finger, and a
+    // flick throws the row a long way and lets it glide to a stop (like a touchpad's scroll).
+    // The flick speed is measured over the last ~100 ms, not the last touch event -- phones
+    // often send a tiny last move just before the finger lifts.
+    let drag = null, justDragged = false, glide = 12;
     stage.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || overlayOpen()) return;
-      drag = { x: e.clientX, y: e.clientY, pos: row().pos, axis: null, lx: e.clientX, lt: performance.now(), vx: 0 };
+      const touch = e.pointerType !== 'mouse';
+      drag = { x: e.clientX, y: e.clientY, pos: row().pos, axis: null, touch,
+               gain: touch ? 1.35 : 1, samples: [{ x: e.clientX, t: performance.now() }] };
+      glide = 12;
     });
     window.addEventListener('pointermove', (e) => {
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
       if (!drag.axis && Math.hypot(dx, dy) > 10) drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      const t = performance.now();
+      drag.samples.push({ x: e.clientX, t });
+      while (drag.samples.length > 2 && t - drag.samples[0].t > 100) drag.samples.shift();
       if (drag.axis === 'x') {
-        const t = performance.now();
-        drag.vx = (e.clientX - drag.lx) / Math.max(1, t - drag.lt);
-        drag.lx = e.clientX;
-        drag.lt = t;
-        row().pos = row().target = drag.pos - dx / stepPx();
+        const raw = drag.pos - dx * drag.gain / stepPx();
+        // a mouse drag gets the same gentle pull toward each card as the touchpad; a finger
+        // drag stays exactly under the finger
+        row().pos = row().target = drag.touch ? raw : Math.floor(raw) + magnet(raw - Math.floor(raw));
         dirty = true;
       }
     });
+    function flickSpeed() {   // px per ms; 0 if the finger stopped before lifting
+      const s = drag.samples, a = s[0], b = s[s.length - 1];
+      const now = performance.now();
+      if (s.length < 2 || now - b.t > 60 || b.t - a.t < 8) return 0;
+      return (b.x - a.x) / (b.t - a.t);
+    }
     function endDrag(e) {
       if (!drag) return;
       const dy = e.clientY - drag.y;
-      if (drag.axis === 'x') { row().target = Math.round(row().pos - drag.vx * 140 / stepPx()); dirty = true; }
+      if (drag.axis === 'x') {
+        const r = row(), v = flickSpeed() * drag.gain;
+        // how far the row coasts: about 0.45 s (touch) / 0.2 s (mouse) of the flick's speed
+        let cards = -v * (drag.touch ? 450 : 200) / stepPx();
+        // a slow drag stays where the finger left it; a real flick always moves at least one
+        // card on, and never more than 6 (a full lap of a short row would look like nothing)
+        if (Math.abs(v) < 0.25) cards = 0;
+        else if (Math.abs(v) > 0.5) cards = Math.sign(cards) * Math.max(Math.abs(cards), 0.6);
+        cards = Math.max(-6, Math.min(6, cards));
+        r.target = Math.round(r.pos + cards);
+        glide = Math.abs(r.target - r.pos) > 1.5 ? 5 : 12;   // long throws slow down gently
+        dirty = true;
+      }
       else if (drag.axis === 'y' && Math.abs(dy) > 40) setRow(cur + (dy < 0 ? 1 : -1));
       justDragged = !!drag.axis;
       drag = null;
@@ -724,19 +769,58 @@
       if (goToCard(card) === 0) activate(card);
     });
 
-    // ---- Mouse wheel: up/down changes row, sideways steps along ----
-    let accX = 0, accY = 0, rowQuiet = 0;
+    // ---- Mouse wheel / touchpad: up/down changes row, sideways slides along ----
+    // A touchpad's two-finger swipe arrives as sideways wheel events (with the touchpad's own
+    // momentum after the fingers lift). They work like detents: the row leans a little toward
+    // the next card as you swipe (PULL), and the moment the swipe passes halfway it snaps on to
+    // that card -- no waiting for the swipe to end. When the events stop the lean springs back.
+    const PULL = 0.35;    // how much of the swipe shows as lean before the snap (0 = none)
+    const MAGNET = 0.6;   // mouse drags: 0 = no pull, under 1 = stickier near each card
+    function magnet(x) { return x - MAGNET * Math.sin(2 * Math.PI * x) / (2 * Math.PI); }
+    let accY = 0, rowQuiet = 0, wheelRaw = 0, wheelBase = 0, wheelX = false, wheelTimer = 0, wheelSamples = [];
+    function wheelSettle() {
+      wheelX = false;
+      const r = row();
+      r.target = Math.round(r.target);
+      glide = 14;
+      dirty = true;
+    }
     window.addEventListener('wheel', (e) => {
       if (overlayOpen()) return;   // sheets and the picker scroll themselves
       e.preventDefault();
       const now = performance.now();
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-        accY += e.deltaY;
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+      const dx = e.deltaX * unit, dy = e.deltaY * unit;
+      // mid-swipe, up/down wobble from the fingers doesn't count
+      if (!wheelX && Math.abs(dy) > Math.abs(dx)) {
+        accY += dy;
         if (Math.abs(accY) >= 40 && now > rowQuiet) { setRow(cur + Math.sign(accY)); rowQuiet = now + 450; accY = 0; }
-      } else {
-        accX += e.deltaX;
-        while (Math.abs(accX) >= 60) { step(Math.sign(accX)); accX -= 60 * Math.sign(accX); }
+        return;
       }
+      if (!dx) return;
+      const r = row();
+      if (!wheelX) {   // a new swipe starts from the card the row is heading for
+        wheelX = true;
+        wheelBase = Math.round(r.target);
+        wheelRaw = 0;
+        wheelSamples = [];
+      }
+      wheelRaw += dx / stepPx();
+      // Swipe speed (cards a second, over the last ~100 ms) scales the detents away: a fast
+      // swipe follows the fingers 1:1 with no catching on every card, and the pull fades back
+      // in as it slows, so the touchpad's own momentum eases into the card you land on.
+      wheelSamples.push({ t: now, raw: wheelRaw });
+      while (wheelSamples.length > 2 && now - wheelSamples[0].t > 100) wheelSamples.shift();
+      const s0 = wheelSamples[0], span = now - s0.t;
+      const speed = span > 0 ? Math.abs(wheelRaw - s0.raw) / span * 1000 : 0;
+      const fast = Math.max(0, Math.min(1, (speed - 2) / 6));   // 2 cards/s = detents, 8+ = free
+      const pull = PULL + (1 - PULL) * fast;
+      const near = Math.round(wheelRaw);   // past halfway = the next card, straight away
+      r.target = wheelBase + near + pull * (wheelRaw - near);
+      glide = 16;   // the row chases the target quickly, so the snap feels crisp
+      dirty = true;
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(wheelSettle, 90);
     }, { passive: false });
 
     // ---- Keyboard ----
@@ -815,7 +899,7 @@
       if (!gameOpen()) {
         const r = row();
         if (!drag && r.pos !== r.target) {
-          r.pos += (r.target - r.pos) * (1 - Math.exp(-dt * 12));
+          r.pos += (r.target - r.pos) * (1 - Math.exp(-dt * glide));
           if (Math.abs(r.target - r.pos) < 0.002) r.pos = r.target;
           dirty = true;
         }
