@@ -327,11 +327,13 @@
     S.stroke = st;
     if (st.m === 'oil' || st.m === 'acrylic') {
       if (st.tool === 'blend') st.smudge = null;
-      else if (st.tool === 'knife') { st.kc = st.rgb.slice(); }
+      else if (st.tool === 'knife') knifeStart(st);
       else if (st.tool === 'tube') tubeStart(st);
       else makeBristles(st);
     } else if (st.m === 'marker') S.mask.fill(0);
     if (st.m === 'spray') return;
+    // blades and flat brushes lie across the stroke, so their first dab waits until we know which way it's going
+    if (((st.m === 'oil' || st.m === 'acrylic') && (st.tool === 'flat' || st.tool === 'knife' || st.tool === 'fan')) || (st.m === 'water' && st.tool === 'flat')) { st.first = true; return; }
     stampAt(st, x, y, pressure, true);
   }
   function moveStroke(x, y, pressure) {
@@ -347,6 +349,11 @@
     }
     if (st.tool !== 'tube' || d > 1.5) st.still = 0;
     if (st.m === 'spray') { st.x = x; st.y = y; return; }
+    if (st.first) {
+      if (d < 2) return;                       // not far enough to tell the direction yet (st.x stays put)
+      st.dx = ddx / d; st.dy = ddy / d; st.first = false;
+      stampAt(st, st.x, st.y, pressure, true);
+    }
     const sp = spacing(st);
     let t = st.rem;
     const sx = st.x, sy = st.y;
@@ -362,6 +369,8 @@
   function endStroke() {
     const st = S.stroke; if (!st) return;
     S.stroke = null;
+    if (st.first) { st.first = false; stampAt(st, st.x, st.y, st.pr, true); }   // a tap without moving still leaves a dab
+    if (st.tool === 'knife' && (st.m === 'oil' || st.m === 'acrylic')) knifeEnd(st);
   }
   function spacing(st) {
     const R = st.size;
@@ -537,36 +546,118 @@
     }
     if (bx1 >= bx0) markDirty(bx0 - 1, by0 - 1, bx1 + 1, by1 + 1);
   }
-  // palette knife: a flat blade that lays a smooth slab, or scrapes and smears when it runs dry
+  // ---- PALETTE KNIFE: the blade really moves paint. It's split into cells along its edge; each cell carries a volume
+  // of paint and its colour. The blade rides a small gap above the paper (thicker paint slider = bigger gap): wet paint
+  // standing above the gap is scraped up into the blade, and the blade's paint fills in below the gap -- so it spreads
+  // paint out, pushes and pulls what's already there, and blends colours by how much of each there is (by volume, as
+  // pigment mixes). Dry paint can't be moved, only spread over. The canvas weave's dips keep a little paint when you
+  // scrape. Whatever's left on the blade when you lift it stays there as a heap. Slider all the way down = a clean knife.
+  function knifeStart(st) {
+    const oil = st.m === 'oil', L = st.size * 1.1;
+    const n = Math.max(8, Math.min(48, Math.round(2 * L / 1.5)));
+    const cw = 2 * L / n;
+    const k = { n, cw, L, W: Math.max(1.5, st.size * 0.22), c: new Float32Array(n * 3), v: new Float32Array(n),
+      gap: oil ? 0.06 + st.amt * 0.66 : 0.05 + st.amt * 0.41 };
+    const a = st.amt < 0.06 ? 0 : st.amt;
+    const v0 = a * cw * (250 + 650 * a) * (oil ? 0.6 : 0.42);
+    for (let j = 0; j < n; j++) { k.v[j] = v0; k.c[j * 3] = st.rgb[0]; k.c[j * 3 + 1] = st.rgb[1]; k.c[j * 3 + 2] = st.rgb[2]; }
+    k.cap = cw * 260;
+    // a real blade isn't perfectly straight: each cell sits a little higher or lower, so scrapes come out streaky
+    const r = rng((Math.random() * 1e9) | 0);
+    k.gc = new Float32Array(n);
+    for (let j = 0; j < n; j++) k.gc[j] = 0.55 + 0.9 * r();
+    st.kn = k;
+    // how thick each pixel was before this stroke, so a thin scrape only half-covers what's under it
+    if (!tubeBase) { tubeBase = new Float32Array(N); tubeSeen = new Uint8Array(N); } else tubeSeen.fill(0);
+  }
   function knifeStamp(st, x, y) {
-    const oil = st.m === 'oil';
-    const R = st.size * 1.1, Wd = Math.max(1.5, st.size * 0.22);
+    const k = st.kn; if (!k) return;
+    const oil = st.m === 'oil', dryT = oil ? 240 : 5, medium = oil ? OIL : ACRYLIC;
+    const L = k.L, Wd = k.W, n = k.n, cv = k.c, vol = k.v;
     const px = -st.dy, py = st.dx;
-    st.load = Math.max(0, 1 - st.travel / (st.reach || (st.reach = 320 + st.amt * 520)));
-    const ext = R + Wd;
+    const ext = L + Wd;
     const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
     const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
-    const kc = st.kc, L = st.load;
-    const slab = (oil ? 0.3 + st.amt * 0.7 : 0.2 + st.amt * 0.35) * L;
-    let sr = 0, sg = 0, sb = 0, sw = 0, area = 0;
+    const tooth = S.ground.tooth;
     for (let yy = y0; yy <= y1; yy++) {
       for (let xx = x0; xx <= x1; xx++) {
         const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
-        const u = (ox * px + oy * py) / R, v = (ox * st.dx + oy * st.dy) / Wd;
+        const u = (ox * px + oy * py) / L, v = (ox * st.dx + oy * st.dy) / Wd;
         if (u * u >= 1 || v * v >= 1) continue;
         const i = yy * PW + xx, o = i * 3;
-        const f = (1 - Math.pow(Math.abs(u), 10)) * 0.7;
-        const wet = S.wetT[i] > S.now;
-        const cr = S.col[o], cg = S.col[o + 1], cb = S.col[o + 2];
-        if (wet) km(S.col, o, kc[0], kc[1], kc[2], f * (0.25 + 0.75 * L));
-        else lerp3(S.col, o, kc[0], kc[1], kc[2], f * L);
-        area += f;
-        if (wet) { sr += cr * f; sg += cg * f; sb += cb * f; sw += f; }
-        S.imp[i] += (Math.max(slab, wet ? S.imp[i] * 0.4 : 0) - S.imp[i]) * f * 0.8;
-        if (L > 0.05) { S.wetT[i] = S.now + (oil ? 240 : 5); if (f * L > 0.2) S.top[i] = oil ? OIL : ACRYLIC; }
+        const f = 1 - Math.pow(Math.abs(u), 12);
+        const j = Math.min(n - 1, ((u + 1) * 0.5 * n) | 0), jo = j * 3;
+        // first touch: remember whether it was wet. Wet paint can all be moved; on dry paint only what this stroke laid can
+        if (!tubeSeen[i]) { const w0 = S.wetT[i] > S.now; tubeSeen[i] = w0 ? 2 : 1; tubeBase[i] = w0 ? 0 : S.imp[i]; }
+        const wasWet = tubeSeen[i] === 2;
+        const mov = Math.max(0, S.imp[i] - tubeBase[i]);
+        const g = k.gap * k.gc[j] + tooth * (1 - S.gH[i]) * 0.14;      // the blade can't reach into the weave's dips
+        if (mov > g) {
+          // scrape: paint above the gap goes onto the blade, mixed in by volume
+          const ex = (mov - g) * f * 0.6;
+          const tv = vol[j] + ex;
+          if (tv > 1e-6) km(cv, jo, S.col[o], S.col[o + 1], S.col[o + 2], ex / tv);
+          vol[j] = tv; S.imp[i] -= ex;
+          S.wetT[i] = S.now + dryT;
+        } else if (vol[j] > 0) {
+          // spread: the blade's paint fills in up to the gap (more if the blade is overloaded: a pushed heap trails off it)
+          const over = vol[j] > k.cap ? (vol[j] - k.cap) / k.cap : 0;
+          // as the blade runs low it lays less, so the stroke tapers off instead of stopping dead
+          const low = Math.min(1, vol[j] / (k.cw * 40));
+          const want = (g - mov) * f * 0.4 * (0.25 + 0.75 * low) + over * 0.05 * f;
+          const dep = Math.min(want, vol[j] * 0.08);
+          if (dep > 0.0005) {
+            // wet: colours mix by volume. Dry underneath: the new film covers by its thickness (thin scrapes show through)
+            let t;
+            if (wasWet) t = dep / (mov + dep);
+            else { const c0 = mov / (mov + 0.06), c1 = (mov + dep) / (mov + dep + 0.06); t = (c1 - c0) / (1 - c0); }
+            km(S.col, o, cv[jo], cv[jo + 1], cv[jo + 2], t);
+            S.imp[i] += dep; vol[j] -= dep;
+            if (S.imp[i] > 3.5) S.imp[i] = 3.5;
+            S.wetT[i] = S.now + dryT;
+            if (dep > 0.01) S.top[i] = medium;
+          }
+        }
       }
     }
-    if (sw > 0) km(kc, 0, sr / sw, sg / sw, sb / sw, 0.08 * sw / area);
+    // the paint on the blade slowly runs together along the edge
+    for (let q = 0; q < n - 1; q++) {
+      const a = q * 3, b = a + 3, va = vol[q], vb = vol[q + 1];
+      if (va + vb < 1e-6) continue;
+      const m = 0.04;
+      km(cv, a, cv[b], cv[b + 1], cv[b + 2], m * vb / (va + vb));
+      km(cv, b, cv[a], cv[a + 1], cv[a + 2], m * va / (va + vb));
+    }
+    markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+  }
+  // lifting the knife leaves what's still on the blade as a little heap just ahead of the edge
+  function knifeEnd(st) {
+    const k = st.kn; if (!k) return;
+    const oil = st.m === 'oil', medium = oil ? OIL : ACRYLIC, dryT = oil ? 240 : 5;
+    const L = k.L, Wd = k.W, n = k.n;
+    const px = -st.dy, py = st.dx, x = st.x, y = st.y;
+    let any = false;
+    for (let j = 0; j < n; j++) if (k.v[j] > k.cw * 0.5) { any = true; break; }
+    if (!any) return;
+    const ext = L + Wd * 4;
+    const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
+    const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
+    const depth = Wd * 2.2;
+    for (let yy = y0; yy <= y1; yy++) {
+      for (let xx = x0; xx <= x1; xx++) {
+        const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
+        const u = (ox * px + oy * py) / L, a = (ox * st.dx + oy * st.dy) - Wd * 0.6;
+        if (u * u >= 1 || a < 0 || a > depth) continue;
+        const j = Math.min(n - 1, ((u + 1) * 0.5 * n) | 0), jo = j * 3;
+        const prof = Math.sin(Math.PI * a / depth) * (1 - Math.pow(Math.abs(u), 8));
+        const h = Math.min(2.5, k.v[j] / (k.cw * depth * 0.64)) * prof;
+        if (h < 0.005) continue;
+        const i = yy * PW + xx, o = i * 3;
+        const wet = S.wetT[i] > S.now, mov = wet ? S.imp[i] : 0;
+        km(S.col, o, k.c[jo], k.c[jo + 1], k.c[jo + 2], wet ? h / (mov + h) : Math.min(1, h / 0.05));
+        S.imp[i] = Math.min(3.5, S.imp[i] + h); S.wetT[i] = S.now + dryT; S.top[i] = medium;
+      }
+    }
     markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
   }
 

@@ -50,7 +50,7 @@
   const TOOL_ABOUT = {
     tube: 'Squeeze the paint straight out of the tube: a big fat rope of paint! Hold still and it keeps coming out.',
     fan: 'A fan brush spreads its hairs out wide. Flick it for grass, fur, leaves and fluffy clouds.',
-    knife: 'A palette knife lays paint on flat and smooth like butter, or scrapes it thin.'
+    knife: 'The knife spreads paint like butter and pushes wet paint around, mixing the colors. Slide PAINT down to THIN for a clean knife that only pushes.'
   };
   const PALETTE = [
     ['LEMON YELLOW', '#f7e23e'], ['GOLDEN YELLOW', '#f5b301'], ['ORANGE', '#f2761d'], ['RED', '#d8261f'], ['CRIMSON', '#a3143c'],
@@ -811,7 +811,8 @@
       if (t === 'knife') {
         // the blade lays a slab as wide as it is long; the handle (behind) paints nothing
         const L = s * 1.1, W = Math.max(1.5, s * 0.22), H = L + s * 0.6;
-        return { E: H, span: L, rot: true, svg: '<path d="M' + (-W) + ' ' + (-L) + ' L' + W + ' ' + (-L) + ' L' + W + ' ' + (L - W) + ' Q' + W + ' ' + L + ' 0 ' + L + ' Q' + (-W) + ' ' + L + ' ' + (-W) + ' ' + (L - W) + ' Z"' + fill(0.35) + '/>' +
+        // a clean knife (PAINT slider at the bottom) shows an empty blade
+        return { E: H, span: L, rot: true, svg: '<path d="M' + (-W) + ' ' + (-L) + ' L' + W + ' ' + (-L) + ' L' + W + ' ' + (L - W) + ' Q' + W + ' ' + L + ' 0 ' + L + ' Q' + (-W) + ' ' + L + ' ' + (-W) + ' ' + (L - W) + ' Z"' + (a < 0.06 ? ' fill="#cfd6e0" fill-opacity=".35"' : fill(0.35)) + '/>' +
           '<path d="M0 ' + (-L) + ' L0 ' + (-H) + '" stroke-width="3"/>' };
       }
       if (t === 'fan') {
