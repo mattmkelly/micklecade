@@ -39,7 +39,7 @@
       about: 'Waxy crayon. Press hard to fill the bumps. Watercolor slides right off it!' }
   ];
   const MEDIA_BY = {}; MEDIA.forEach((m) => { MEDIA_BY[m.id] = m; });
-  const WASHES = [['flat', 'FLAT WASH'], ['graded', 'GRADED'], ['two', 'TWO COLORS'], ['water', 'WET THE PAPER']];
+  const WASHES = [['flat', 'FLAT WASH'], ['graded', 'GRADED'], ['two', 'TWO COLORS'], ['water', 'WET PAPER']];
   const WASH_ABOUT = {
     flat: 'Drag a box: the wash goes on in one even color, top to bottom.',
     graded: 'Drag a box: strong color at the top that fades away to nothing. Great for skies!',
@@ -203,7 +203,7 @@
   // ---------------------------------------------------------------- screens
   const cur = { name: '' };
   function show(name, html) {
-    cur.name = name;
+    cur.name = name; lopen = false;
     screen.innerHTML = html;
     closeSheet();
     focusEl = null;
@@ -273,34 +273,64 @@
     autosaveSoon(500);
   }
 
-  // --- the studio
+  // --- the studio: the picture fills the stage. Colors, paints and brushes live in the LOUPE (the round lens
+  // showing your color); tap it and it opens into a big touch-friendly panel, tap the picture and it tucks away.
+  let lopen = false;
   function goStudio() {
     show('studio', '<div class="studio">' +
-      '<div class="media"></div><div class="tools"></div><div class="easel"></div><div class="about"></div>' +
-      '<div class="side panel"><div class="pal"></div><div class="cname"></div>' +
-      '<div class="sl"><div class="row"><span></span><b>SIZE</b><span></span></div><input type="range" class="nav" data-sl="size" min="1" max="60" step="0.5"></div>' +
-      '<div class="sl"><div class="row"><span data-lo></span><b data-mid></b><span data-hi></span></div><input type="range" class="nav" data-sl="amt" min="0" max="1" step="0.01"></div>' +
-      '<div class="acts">' +
-        '<button class="act nav" data-act="undo"><i>↶</i>UNDO</button>' +
-        '<button class="act nav" data-act="dry"><i>💨</i>DRY</button>' +
-        '<button class="act nav" data-act="tilt"><i>📐</i><span>TILT</span></button>' +
-        '<button class="act nav" data-act="eyedrop"><i>💧</i>PICK</button>' +
-        '<button class="act nav" data-act="newpic"><i>📄</i>NEW</button>' +
-        '<button class="act save nav" data-act="save"><i>★</i>SAVE</button>' +
-      '</div></div></div>');
+      '<div class="easel"></div>' +
+      '<div class="qbar ql">' +
+        '<button class="q nav" data-act="undo"><i>↶</i>UNDO</button>' +
+        '<button class="q nav" data-act="dry"><i>💨</i>DRY</button>' +
+      '</div>' +
+      '<button class="q qsave nav" data-act="save"><i>★</i>SAVE</button>' +
+      '<button class="loupe nav" data-act="loupe" aria-label="Colors, paints and brushes"><span class="blob"></span><span class="lic"></span><span class="lx">✕</span></button>' +
+      '<div class="lcap">PAINTS &middot; COLORS &middot; BRUSHES</div>' +
+      '<div class="lpanel panel">' +
+        '<div class="pc1">' +
+          '<div class="phead"><b>PAINTS</b><button class="chip lclose nav" data-act="loupe">DONE ✕</button></div>' +
+          '<div class="pmedia"></div><div class="ptools"></div><div class="about"></div>' +
+        '</div>' +
+        '<div class="pc2">' +
+          '<div class="pal"></div><div class="cname"></div>' +
+          '<div class="sls">' +
+            '<div class="sl"><div class="row"><span>SMALL</span><b>SIZE <i class="szdot"></i></b><span>BIG</span></div><input type="range" class="nav" data-sl="size" min="1" max="60" step="0.5"></div>' +
+            '<div class="sl"><div class="row"><span data-lo></span><b data-mid></b><span data-hi></span></div><input type="range" class="nav" data-sl="amt" min="0" max="1" step="0.01"></div>' +
+          '</div>' +
+          '<div class="acts">' +
+            '<button class="act nav" data-act="tilt"><i>📐</i><span>TILT</span></button>' +
+            '<button class="act nav" data-act="eyedrop"><i>💧</i>PICK</button>' +
+            '<button class="act nav" data-act="newpic"><i>📄</i>NEW</button>' +
+          '</div>' +
+        '</div>' +
+      '</div></div>');
     screen.querySelector('.easel').appendChild(art);
     renderMedia(); renderTools(); renderSide();
     sizeArt();
     P.render();
     updateActs();
   }
+  function setLoupe(on) {
+    const st = screen.querySelector('.studio'); if (!st) return;
+    lopen = !!on;
+    st.classList.toggle('lopen', lopen);
+    if (lopen) { renderSzDot(); if (document.body.classList.contains('navmode')) setFocus(navEls()[0] || null); }
+    else if (focusEl && focusEl.closest('.lpanel')) setFocus(document.body.classList.contains('navmode') ? screen.querySelector('.loupe') : null);
+  }
+  function renderLoupe() {
+    const l = screen.querySelector('.loupe'); if (!l) return;
+    const c = colorHex(ST.color);
+    l.querySelector('.blob').style.background = c;
+    l.querySelector('.lic').innerHTML = icon(ST.medium, c);
+  }
   function renderMedia() {
-    const el = screen.querySelector('.media'); if (!el) return;
+    const el = screen.querySelector('.pmedia'); if (!el) return;
     const c = colorHex(ST.color);
     el.innerHTML = MEDIA.map((m) => '<button class="mbtn nav' + (m.id === ST.medium ? ' on' : '') + '" data-act="medium" data-id="' + m.id + '">' + icon(m.id, c) + m.name + '</button>').join('');
+    renderLoupe();
   }
   function renderTools() {
-    const el = screen.querySelector('.tools'); if (!el) return;
+    const el = screen.querySelector('.ptools'); if (!el) return;
     const m = med(), t = tool();
     let h = m.tools.map((x) => '<button class="chip nav' + (x[0] === t ? ' on' : '') + '" data-act="tool" data-id="' + x[0] + '">' + x[1] + '</button>').join('');
     if (m.id === 'water' && t === 'washrect') {
@@ -309,8 +339,10 @@
     if (!m.tools.length) h = '<span class="lbl">SPRAY CAN &mdash; SIZE MAKES THE SPRAY WIDER</span>';
     el.innerHTML = h;
     const ab = screen.querySelector('.about');
-    if (ab) ab.textContent = ST.eyedrop ? 'Tap the picture to pick up a color from it.' : (m.id === 'water' && t === 'washrect') ? WASH_ABOUT[ST.washMode] : m.about;
+    if (ab) ab.textContent = (m.id === 'water' && t === 'washrect') ? WASH_ABOUT[ST.washMode] : m.about;
   }
+  // upright has no room for the about line in the panel, so it pops up as a toast instead
+  function sayAbout() { if (document.documentElement.classList.contains('tall')) { const ab = screen.querySelector('.about'); if (ab) toast(ab.textContent, 3200); } }
   function renderSide() {
     const pal = screen.querySelector('.pal'); if (!pal) return;
     const clear = med().clear;
@@ -325,6 +357,15 @@
     screen.querySelector('[data-lo]').textContent = m.lo;
     screen.querySelector('[data-hi]').textContent = m.hi;
     screen.querySelector('[data-mid]').textContent = m.id === 'spray' ? 'DISTANCE' : m.id === 'marker' ? 'INK' : m.id === 'crayon' ? 'PRESS' : 'PAINT';
+    renderLoupe(); renderSzDot();
+  }
+  // the dot by SIZE is the brush drawn at the size it paints on the picture (the picture may be hidden under the panel)
+  function renderSzDot() {
+    const d = screen.querySelector('.szdot'); if (!d) return;
+    const px = ringSize() * 2 * (cv.getBoundingClientRect().width || 600) / P.PW;
+    const max = parseFloat(stage.style.fontSize || '12') * 3.2;
+    d.style.width = d.style.height = Math.max(3, Math.min(max, px)) + 'px';
+    d.style.background = colorHex(ST.color);
   }
   function updateActs() {
     if (cur.name !== 'studio') return;
@@ -408,9 +449,9 @@
         click(); ST.medium = b.dataset.id; save.medium = ST.medium; ST.eyedrop = false;
         if (med().clear && ST.color === WHITE) { ST.color = ST.prev !== WHITE ? ST.prev : 8; }
         if (P.ground().id === 'black' && med().clear) tellOnce('black-' + ST.medium, 'This one is see-through, so it hides on black paper!');
-        store(); renderMedia(); renderTools(); renderSide(); updateActs(); return;
-      case 'tool': click(); save.tools[ST.medium] = b.dataset.id; ST.eyedrop = false; store(); renderTools(); updateActs(); return;
-      case 'washmode': click(); ST.washMode = b.dataset.id; save.washMode = ST.washMode; store(); renderTools(); return;
+        store(); renderMedia(); renderTools(); renderSide(); updateActs(); sayAbout(); return;
+      case 'tool': click(); save.tools[ST.medium] = b.dataset.id; ST.eyedrop = false; store(); renderTools(); updateActs(); if (b.dataset.id === 'washrect') sayAbout(); return;
+      case 'washmode': click(); ST.washMode = b.dataset.id; save.washMode = ST.washMode; store(); renderTools(); sayAbout(); return;
       case 'color': {
         const i = +b.dataset.i;
         if (med().clear && i === WHITE) { toast('There\'s no white in ' + (ST.medium === 'water' ? 'watercolor' : 'markers') + ' -- the paper is your white! Leave gaps.'); return; }
@@ -422,7 +463,8 @@
       case 'undo': if (P.undo()) { blip(330, 0.08); save.unsaved = true; autosaveSoon(); } updateActs(); return;
       case 'dry': blip(200, 0.4, 'sawtooth', 0.025); P.dryAll(); toast('Whoosh! Everything is dry.', 1800); autosaveSoon(2000); return;
       case 'tilt': click(); P.setTilt(!P.tilt()); toast(P.tilt() ? 'Easel tilted: wet watercolor runs down the page.' : 'Easel flat: the paint stays put.', 2600); updateActs(); return;
-      case 'eyedrop': click(); ST.eyedrop = !ST.eyedrop; renderTools(); updateActs(); return;
+      case 'loupe': blip(lopen ? 520 : 780, 0.07); setLoupe(!lopen); return;
+      case 'eyedrop': click(); ST.eyedrop = !ST.eyedrop; if (ST.eyedrop) { setLoupe(false); toast('Tap the picture to pick up a color from it.', 2600); } updateActs(); return;
       case 'newpic': click(); askNew(); return;
       case 'save': click(); doSave(); return;
       case 'close': click(); closeSheet(); return;
@@ -440,7 +482,7 @@
     const s = e.target.dataset && e.target.dataset.sl; if (!s) return;
     if (s === 'size') save.sizes[ST.medium] = +e.target.value; else save.amts[ST.medium] = +e.target.value;
     store();
-    if (s === 'size') showRing(true);
+    renderSzDot();
   });
 
   // ---------------------------------------------------------------- painting with pointer
@@ -458,6 +500,7 @@
   cv.addEventListener('pointerdown', (e) => {
     if (painting || e.button > 0) return;
     e.preventDefault();
+    if (lopen) { setLoupe(false); return; }
     try { cv.setPointerCapture(e.pointerId); } catch (er) { /* fine */ }
     const p = toArt(e);
     if (ST.eyedrop) {
@@ -572,8 +615,8 @@
   // ---------------------------------------------------------------- keyboard + controller
   let focusEl = null;
   function navEls() {
-    const root = sheet || screen;
-    return [...root.querySelectorAll('.nav')].filter((b) => b.offsetParent !== null && !b.classList.contains('off'));
+    const root = sheet || (lopen && screen.querySelector('.lpanel')) || screen;
+    return [...root.querySelectorAll('.nav')].filter((b) => b.offsetParent !== null && !b.classList.contains('off') && (root !== screen || !b.closest('.lpanel')));
   }
   function setFocus(el) {
     if (focusEl) focusEl.classList.remove('foc');
@@ -604,12 +647,9 @@
   }
   function back() {
     if (sheet) { closeSheet(); navFirst(); return; }
+    if (lopen) { setLoupe(false); return; }
     if (cur.name === 'studio' || cur.name === 'pick' || cur.name === 'gallery') { goTitle(); return; }
     if (window.MickleMenu) MickleMenu.backToArcade();
-  }
-  function cycleMedium(d) {
-    const i = MEDIA.findIndex((m) => m.id === ST.medium);
-    act('medium', { dataset: { id: MEDIA[(i + d + MEDIA.length) % MEDIA.length].id } });
   }
   function cycleTool(d) {
     const m = med(); if (!m.tools.length) return;
@@ -624,13 +664,14 @@
   function nudgeSize(d) {
     const v = Math.max(1, Math.min(60, sizeOf() + d)); save.sizes[ST.medium] = v; store();
     const s = screen.querySelector('[data-sl="size"]'); if (s) s.value = v;
-    showRing();
+    renderSzDot(); if (!lopen) showRing();
   }
   window.addEventListener('keydown', (e) => {
     if (window.MickleMenu && MickleMenu.isOpen()) return;
     const k = e.key;
     if (cur.name === 'studio' && !sheet) {
       if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); act('undo'); return; }
+      if (k === 'Tab' || k === 'c' || k === 'C') { e.preventDefault(); act('loupe'); return; }
       if (k >= '1' && k <= '6') { act('medium', { dataset: { id: MEDIA[+k - 1].id } }); return; }
       if (k === '[') { nudgeSize(-2); return; }
       if (k === ']') { nudgeSize(2); return; }
@@ -667,7 +708,7 @@
     if (Pad360.released(B.A) && painting && painting.id === 'pad') endPaint();
     if (Pad360.pressed(B.B)) act('undo');
     if (Pad360.pressed(B.X)) cycleTool(1);
-    if (Pad360.pressed(B.Y)) cycleMedium(1);
+    if (Pad360.pressed(B.Y)) { document.body.classList.add('navmode'); act('loupe'); }
     if (Pad360.pressed(B.LB)) cycleColor(-1);
     if (Pad360.pressed(B.RB)) cycleColor(1);
     if (B.START !== undefined && Pad360.pressed(B.START)) act('save');
@@ -677,9 +718,14 @@
   }
   function padMenus() {
     const B = Pad360.BTN, dx = Pad360.dxPressed(), dy = Pad360.dyPressed();
-    if (dx || dy) navMove(dx, dx ? 0 : dy);
+    // on a slider, left/right moves the slider instead of leaving it
+    if (dx && focusEl && focusEl.matches('input[type=range]')) {
+      const r = focusEl, st = (+r.max - +r.min) / 20;
+      r.value = Math.max(+r.min, Math.min(+r.max, +r.value + dx * st));
+      r.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (dx || dy) navMove(dx, dx ? 0 : dy);
     if (Pad360.pressed(B.A) || Pad360.pressed(B.START)) { if (!focusEl) navMove(0, 1); else pressFocus(); }
-    if (Pad360.pressed(B.B)) back();
+    if (Pad360.pressed(B.B) || (lopen && Pad360.pressed(B.Y))) back();
   }
 
   // ---------------------------------------------------------------- loop
@@ -689,7 +735,7 @@
     if (window.Pad360) {
       Pad360.poll();
       if (!(window.MickleMenu && MickleMenu.isOpen())) {
-        if (cur.name === 'studio' && !sheet) padStudio(dt); else padMenus();
+        if (cur.name === 'studio' && !sheet && !lopen) padStudio(dt); else padMenus();
       }
     }
     if (cur.name === 'studio') {
