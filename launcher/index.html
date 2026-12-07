@@ -837,7 +837,7 @@
         else if (Math.abs(v) > 0.5) cards = Math.sign(cards) * Math.max(Math.abs(cards), 0.6);
         cards = Math.max(-6, Math.min(6, cards));
         r.target = Math.round(r.pos + cards);
-        glide = Math.abs(r.target - r.pos) > 1.5 ? 5 : 12;   // long throws slow down gently
+        glide = Math.abs(r.target - r.pos) > 1.5 ? 7 : 12;   // long throws slow down a little more gently
         dbg('up: flick ' + v.toFixed(2) + ' px/ms, coast ' + cards.toFixed(1) + ' cards');
         dirty = true;
       }
@@ -974,11 +974,16 @@
       g.pullS = pullNow > g.pullS ? pullNow : g.pullS + (pullNow - g.pullS) * 0.12;
       const pull = g.pullS;
       const near = Math.round(wheelRaw);   // past halfway = the next card, straight away
-      r.target = wheelBase + near + pull * (wheelRaw - near);
-      glide = 16;   // the row chases the target quickly, so the snap feels crisp
+      // once the landing is locked the row glides straight into place (no lean, no waiting
+      // for the touchpad's momentum to trickle out)
+      // The lean shows only while the swipe is moving: it shrinks as the swipe slows, so the
+      // row glides on into the card instead of holding the lean and then snapping.
+      const moving = Math.min(1, speed / 1.5);
+      r.target = g.lock !== null ? wheelBase + g.lock : wheelBase + near + pull * (wheelRaw - near) * moving;
+      glide = g.lock !== null ? 12 : 16;   // the row chases the target quickly, so the snap feels crisp
       dirty = true;
       clearTimeout(wheelTimer);
-      wheelTimer = setTimeout(wheelSettle, 90);
+      wheelTimer = setTimeout(wheelSettle, 60);
     }
     window.addEventListener('wheel', (e) => {
       if (overlayOpen()) return;   // sheets and the picker scroll themselves
@@ -1137,7 +1142,13 @@
       if (!gameOpen()) {
         const r = row();
         if (!drag && r.pos !== r.target) {
-          r.pos += (r.target - r.pos) * (1 - Math.exp(-dt * glide));
+          // eases out, but never slower than 1.6 cards a second, so the last bit doesn't crawl
+          // (a long, almost-still finish looks like it has stopped short)
+          const left = r.target - r.pos;
+          let move = left * (1 - Math.exp(-dt * glide));
+          const minMove = 1.6 * dt;
+          if (Math.abs(move) < minMove) move = Math.sign(left) * Math.min(Math.abs(left), minMove);
+          r.pos += move;
           if (Math.abs(r.target - r.pos) < 0.002) r.pos = r.target;
           dirty = true;
         }
