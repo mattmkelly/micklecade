@@ -24,10 +24,10 @@
       tools: [['brush', 'BRUSH'], ['flat', 'BIG FLAT'], ['water', 'CLEAN WATER'], ['sponge', 'SPONGE'], ['salt', 'SALT'], ['washrect', 'WASH']],
       about: 'See-through paint that flows and dries by itself. Paint into wet paint for soft blooms!' },
     { id: 'oil', name: 'OIL', size: 12, amt: 0.6, lo: 'THIN', hi: 'THICK',
-      tools: [['round', 'ROUND'], ['flat', 'FLAT'], ['knife', 'KNIFE'], ['blend', 'BLEND']],
+      tools: [['round', 'ROUND'], ['flat', 'FLAT'], ['knife', 'KNIFE'], ['fan', 'FAN'], ['blend', 'BLEND'], ['tube', 'SQUEEZE TUBE']],
       about: 'Oil paint stays wet, so colors mix right on the picture. Pile it on thick!' },
     { id: 'acrylic', name: 'ACRYLIC', size: 12, amt: 0.75, lo: 'WATERED', hi: 'THICK',
-      tools: [['round', 'ROUND'], ['flat', 'FLAT'], ['knife', 'KNIFE'], ['blend', 'BLEND']],
+      tools: [['round', 'ROUND'], ['flat', 'FLAT'], ['knife', 'KNIFE'], ['fan', 'FAN'], ['blend', 'BLEND'], ['tube', 'SQUEEZE TUBE']],
       about: 'Acrylic dries in a few seconds, so you can paint right over it. Water it down to see through.' },
     { id: 'spray', name: 'SPRAY', size: 26, amt: 0.3, lo: 'CLOSE', hi: 'FAR', tools: [],
       about: 'Hold the can far away for a soft mist. Hold it close and still... and it drips!' },
@@ -47,6 +47,11 @@
     water: 'Drag a box of clean water, then paint into it for fuzzy wet-in-wet blooms.'
   };
 
+  const TOOL_ABOUT = {
+    tube: 'Squeeze the paint straight out of the tube: a big fat rope of paint! Hold still and it keeps coming out.',
+    fan: 'A fan brush spreads its hairs out wide. Flick it for grass, fur, leaves and fluffy clouds.',
+    knife: 'A palette knife lays paint on flat and smooth like butter, or scrapes it thin.'
+  };
   const PALETTE = [
     ['LEMON YELLOW', '#f7e23e'], ['GOLDEN YELLOW', '#f5b301'], ['ORANGE', '#f2761d'], ['RED', '#d8261f'], ['CRIMSON', '#a3143c'],
     ['PINK', '#f49ac1'], ['MAGENTA', '#cc2f7f'], ['VIOLET', '#6a3ea1'], ['ULTRAMARINE', '#2b3aa6'], ['SKY BLUE', '#4aa3df'],
@@ -63,7 +68,7 @@
     prev: typeof save.prev === 'number' ? save.prev : 9,
     picked: save.picked || '#8a5a36',
     washMode: save.washMode || 'graded',
-    eyedrop: false
+    eyedrop: false, mixing: false, dish: [], pickedName: 'YOUR COLOR'
   };
   function med() { return MEDIA_BY[ST.medium]; }
   function tool() { const m = med(); const t = save.tools[m.id]; return m.tools.some((x) => x[0] === t) ? t : (m.tools[0] ? m.tools[0][0] : ''); }
@@ -131,10 +136,39 @@
 
   // ---------------------------------------------------------------- the painting canvas (made once, kept)
   const art = document.createElement('div'); art.className = 'art';
-  const cv = document.createElement('canvas'); art.appendChild(cv);
-  const ring = document.createElement('div'); ring.className = 'ring'; art.appendChild(ring);
-  const rectEl = document.createElement('div'); rectEl.className = 'rect'; art.appendChild(rectEl);
+  // zw is the zoom layer: pinch / wheel zoom scales it inside the frame, so everything on it stays lined up
+  const zw = document.createElement('div'); zw.className = 'zw'; art.appendChild(zw);
+  const cv = document.createElement('canvas'); zw.appendChild(cv);
+  const ring = document.createElement('div'); ring.className = 'ring'; zw.appendChild(ring);
+  const rectEl = document.createElement('div'); rectEl.className = 'rect'; zw.appendChild(rectEl);
+  const fitBtn = document.createElement('button'); fitBtn.className = 'fitb'; fitBtn.dataset.act = 'fit'; fitBtn.innerHTML = '&#x2922; SEE IT ALL'; art.appendChild(fitBtn);
+  fitBtn.addEventListener('click', () => act('fit'));
   P.attach(cv);
+
+  // ---------------------------------------------------------------- zoom (view.x / view.y: top-left of what's showing, as a fraction of the picture)
+  const ZMAX = 6;
+  const view = { z: 1, x: 0, y: 0 };
+  function applyView() {
+    const z = view.z, m = 1 - 1 / z;
+    view.x = Math.max(0, Math.min(m, view.x)); view.y = Math.max(0, Math.min(m, view.y));
+    zw.style.transform = z <= 1.001 ? '' : 'translate(' + (-view.x * z * 100) + '%,' + (-view.y * z * 100) + '%) scale(' + z + ')';
+    fitBtn.classList.toggle('on', z > 1.001);
+  }
+  // zoom to z keeping the spot at (fx, fy) -- fractions of the frame -- under the same place
+  function zoomAt(fx, fy, z) {
+    z = Math.max(1, Math.min(ZMAX, z));
+    const px = view.x + fx / view.z, py = view.y + fy / view.z;
+    view.z = z; view.x = px - fx / z; view.y = py - fy / z;
+    applyView();
+  }
+  function resetView() { view.z = 1; view.x = view.y = 0; applyView(); }
+  function frameFrac(cx, cy) { const r = art.getBoundingClientRect(); return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height }; }
+  art.addEventListener('wheel', (e) => {
+    if (cur.name !== 'studio') return;
+    e.preventDefault();
+    const f = frameFrac(e.clientX, e.clientY);
+    zoomAt(f.x, f.y, view.z * Math.pow(1.0018, -e.deltaY));
+  }, { passive: false });
 
   function sizeArt() {
     const host = art.parentElement; if (!host) return;
@@ -259,6 +293,7 @@
   }
   function startNew(id) {
     P.newPainting(id);
+    resetView();
     hasPicture = true; save.unsaved = false; save.ground = id; store();
     goStudio();
     const ink = pendingInk();
@@ -292,7 +327,7 @@
           '<div class="pmedia"></div><div class="ptools"></div><div class="about"></div>' +
         '</div>' +
         '<div class="pc2">' +
-          '<div class="pal"></div><div class="cname"></div>' +
+          '<div class="pal"></div><div class="crow"></div>' +
           '<div class="sls">' +
             '<div class="sl"><div class="row"><span>SMALL</span><b>SIZE <i class="szdot"></i></b><span>BIG</span></div><input type="range" class="nav" data-sl="size" min="1" max="60" step="0.5"></div>' +
             '<div class="sl"><div class="row"><span data-lo></span><b data-mid></b><span data-hi></span></div><input type="range" class="nav" data-sl="amt" min="0" max="1" step="0.01"></div>' +
@@ -305,16 +340,77 @@
         '</div>' +
       '</div></div>');
     screen.querySelector('.easel').appendChild(art);
+    wireLoupe(); closeWheel(); applyView();
     renderMedia(); renderTools(); renderSide();
     sizeArt();
     P.render();
     updateActs();
   }
+  let wheelEl = null, holdDone = false;
+  function wheelColors() {
+    const out = (save.recent || []).slice(0, 6);
+    [3, 0, 8, 12, 18, WHITE, 9, 2].forEach((i) => { if (out.length < 6 && out.indexOf(PALETTE[i][1]) < 0 && !(med().clear && i === WHITE)) out.push(PALETTE[i][1]); });
+    return out;
+  }
+  function openWheel() {
+    closeWheel();
+    const l = screen.querySelector('.loupe'), st = screen.querySelector('.studio'); if (!l || !st) return;
+    const sr = stage.getBoundingClientRect(), lr = l.getBoundingClientRect(), em = parseFloat(stage.style.fontSize || '12');
+    const cx = lr.left + lr.width / 2 - sr.left, cy = lr.top + lr.height / 2 - sr.top;
+    const tall = document.documentElement.classList.contains('tall');
+    const cols = wheelColors(), R = 8.2 * em;
+    // sideways the loupe sits in the bottom-right corner, so the fan opens up and to the left; upright it opens upward
+    const a0 = tall ? 195 : 180, a1 = tall ? 345 : 268;
+    wheelEl = document.createElement('div'); wheelEl.className = 'wheel';
+    // sideways the corner is tight, so two arcs: the newest three close to the thumb, the next three further out
+    const two = !tall && cols.length > 3;
+    wheelEl.innerHTML = cols.map((h, k) => {
+      const ring2 = two && k >= 3, j = ring2 ? k - 3 : k, cnt = two ? (ring2 ? cols.length - 3 : 3) : cols.length;
+      const rr = two ? (ring2 ? 10.6 : 6.3) * em : R;
+      const an = (a0 + 6 + (a1 - a0 - 12) * (cnt > 1 ? j / (cnt - 1) : 0.5)) * Math.PI / 180;
+      return '<button class="wh" data-hex="' + h + '" style="left:' + (cx + Math.cos(an) * rr) + 'px;top:' + (cy + Math.sin(an) * rr) + 'px;background:' + h + ';animation-delay:' + k * 25 + 'ms"></button>';
+    }).join('');
+    st.appendChild(wheelEl);
+    blip(880, 0.06);
+  }
+  function closeWheel() { if (wheelEl) { wheelEl.remove(); wheelEl = null; } }
+  function wireLoupe() {
+    const l = screen.querySelector('.loupe'); if (!l) return;
+    let timer = 0, held = false, hi = null;
+    const light = (b) => { if (hi === b) return; if (hi) hi.classList.remove('hi'); hi = b; if (b) b.classList.add('hi'); };
+    l.addEventListener('pointerdown', (e) => {
+      if (lopen) return;
+      held = false; light(null);
+      try { l.setPointerCapture(e.pointerId); } catch (er) { /* fine */ }
+      timer = setTimeout(() => { held = true; openWheel(); }, 320);
+    });
+    l.addEventListener('pointermove', (e) => {
+      if (!wheelEl || !held) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      light(el && el.classList && el.classList.contains('wh') ? el : null);
+    });
+    const done = (e) => {
+      clearTimeout(timer);
+      if (!held) return;
+      held = false; holdDone = true; setTimeout(() => { holdDone = false; }, 400);
+      // let go on a colour: that's the one. Let go anywhere else: the fan stays open for a tap
+      if (hi && e.type === 'pointerup') { pickHex(hi.dataset.hex); light(null); closeWheel(); }
+    };
+    l.addEventListener('pointerup', done);
+    l.addEventListener('pointercancel', done);
+  }
+  stage.addEventListener('pointerdown', (e) => {
+    if (!wheelEl) return;
+    const b = e.target.closest && e.target.closest('.wh');
+    if (b) { pickHex(b.dataset.hex); }
+    if (!e.target.closest || !e.target.closest('.loupe')) { closeWheel(); e.stopPropagation(); }
+  }, true);
   function setLoupe(on) {
     const st = screen.querySelector('.studio'); if (!st) return;
     lopen = !!on;
     st.classList.toggle('lopen', lopen);
-    if (lopen) { renderSzDot(); if (document.body.classList.contains('navmode')) setFocus(navEls()[0] || null); }
+    if (!lopen && ST.mixing) { ST.mixing = false; ST.dish = []; renderSide(); }
+    if (lopen) { renderSzDot(); renderCrow(); if (document.body.classList.contains('navmode')) setFocus(navEls()[0] || null); }
     else if (focusEl && focusEl.closest('.lpanel')) setFocus(document.body.classList.contains('navmode') ? screen.querySelector('.loupe') : null);
   }
   function renderLoupe() {
@@ -339,7 +435,7 @@
     if (!m.tools.length) h = '<span class="lbl">SPRAY CAN &mdash; SIZE MAKES THE SPRAY WIDER</span>';
     el.innerHTML = h;
     const ab = screen.querySelector('.about');
-    if (ab) ab.textContent = (m.id === 'water' && t === 'washrect') ? WASH_ABOUT[ST.washMode] : m.about;
+    if (ab) ab.textContent = (m.id === 'water' && t === 'washrect') ? WASH_ABOUT[ST.washMode] : TOOL_ABOUT[t] && !m.clear ? TOOL_ABOUT[t] : m.about;
   }
   // upright has no room for the about line in the panel, so it pops up as a toast instead
   function sayAbout() { if (document.documentElement.classList.contains('tall')) { const ab = screen.querySelector('.about'); if (ab) toast(ab.textContent, 3200); } }
@@ -348,9 +444,8 @@
     const clear = med().clear;
     pal.innerHTML = PALETTE.map((p, i) => '<button class="sw nav' + (i === ST.color ? ' on' : '') + (clear && i === WHITE ? ' off' : '') +
       '" data-act="color" data-i="' + i + '" style="background:' + p[1] + '" aria-label="' + p[0] + '"></button>').join('');
-    // a colour picked off the picture (PICK) has no swatch; its name line shows a dot of it instead
-    const name = ST.color === -1 ? 'PICKED COLOR' : PALETTE[ST.color][0];
-    screen.querySelector('.cname').innerHTML = (ST.color === -1 ? '<span style="display:inline-block;width:.9em;height:.9em;border-radius:50%;vertical-align:-.1em;margin-right:.3em;background:' + ST.picked + '"></span>' : '') + esc(name);
+    pal.classList.toggle('mixing', !!ST.mixing);
+    renderCrow();
     const m = med();
     const sz = screen.querySelector('[data-sl="size"]'), am = screen.querySelector('[data-sl="amt"]');
     sz.value = sizeOf(); am.value = amtOf();
@@ -358,6 +453,52 @@
     screen.querySelector('[data-hi]').textContent = m.hi;
     screen.querySelector('[data-mid]').textContent = m.id === 'spray' ? 'DISTANCE' : m.id === 'marker' ? 'INK' : m.id === 'crayon' ? 'PRESS' : 'PAINT';
     renderLoupe(); renderSzDot();
+  }
+  // the row under the colours: your last colours + MIX, or (mixing) the dish, what it makes, USE IT / DONE
+  function renderCrow() {
+    const el = screen.querySelector('.crow'); if (!el) return;
+    if (ST.mixing) {
+      const n = ST.dish.reduce((a, d) => a + d.n, 0);
+      let grad = '#f1e2cc', res = '';
+      if (n) {
+        let acc = 0;
+        grad = 'conic-gradient(' + ST.dish.map((d) => { const a0 = acc / n * 360; acc += d.n; return d.hex + ' ' + a0 + 'deg ' + (acc / n * 360) + 'deg'; }).join(',') + ')';
+        res = mixHex();
+      }
+      el.innerHTML = '<span class="dish" style="background:' + grad + '"></span><span class="eq">=</span>' +
+        '<span class="res"' + (res ? ' style="background:' + res + '"' : '') + '>' + (res ? '' : '?') + '</span>' +
+        '<span class="drops">' + (n ? n + (n === 1 ? ' DROP' : ' DROPS') : 'TAP COLORS') + '</span>' +
+        '<button class="chip gold nav" data-act="usemix"' + (n ? '' : ' disabled') + '>USE IT</button>' +
+        '<button class="chip nav" data-act="mix">DONE</button>';
+      return;
+    }
+    const rec = (save.recent || []).slice(0, 6);
+    el.innerHTML = '<span class="clbl">' + (rec.length ? 'LAST<br>USED' : 'YOUR<br>COLORS') + '</span>' +
+      rec.map((h) => '<button class="sw mini nav' + (h === colorHex(ST.color) ? ' on' : '') + '" data-act="hex" data-hex="' + h + '" style="background:' + h + '"></button>').join('') +
+      '<button class="chip mixb nav" data-act="mix"><span class="mixi"></span>MIX</button>';
+  }
+  function mixHex() { return rgbHex(P.mix(ST.dish.map((d) => [hexRGB(d.hex), d.n]))); }
+  function pushRecent(h) {
+    const r = (save.recent || []).filter((x) => x !== h); r.unshift(h);
+    save.recent = r.slice(0, 6); store();
+    if (lopen) renderCrow();
+  }
+  // choose a colour by its hex: a palette colour if it is one, otherwise a "picked" one (mixed / picked off the picture)
+  function pickHex(h, name) {
+    const i = PALETTE.findIndex((p) => p[1] === h);
+    if (i >= 0) { act('color', { dataset: { i } }); return; }
+    if (ST.color !== -1) ST.prev = ST.color;
+    ST.color = -1; ST.picked = h; ST.pickedName = name || 'YOUR COLOR';
+    save.color = -1; save.picked = h; ST.eyedrop = false; store();
+    blip(720, 0.07); renderSide(); renderMedia(); renderTools(); updateActs();
+  }
+  function addDrop(h) {
+    const n = ST.dish.reduce((a, d) => a + d.n, 0);
+    if (n >= 12) { toast('The dish is full! USE IT or start again.', 1800); return; }
+    const d = ST.dish.find((x) => x.hex === h);
+    if (d) d.n++; else ST.dish.push({ hex: h, n: 1 });
+    blip(380 + n * 40, 0.08, 'sine', 0.07);
+    renderCrow();
   }
   // the dot by SIZE is the brush drawn at the size it paints on the picture (the picture may be hidden under the panel)
   function renderSzDot() {
@@ -455,15 +596,28 @@
       case 'color': {
         const i = +b.dataset.i;
         if (med().clear && i === WHITE) { toast('There\'s no white in ' + (ST.medium === 'water' ? 'watercolor' : 'markers') + ' -- the paper is your white! Leave gaps.'); return; }
+        if (ST.mixing) { addDrop(PALETTE[i][1]); return; }
         blip(500 + i * 25, 0.06);
         if (i !== ST.color) { ST.prev = ST.color; ST.color = i; }
         save.color = ST.color; save.prev = ST.prev; ST.eyedrop = false; store();
         renderSide(); renderMedia(); renderTools(); updateActs(); return;
       }
+      case 'fit': click(); resetView(); return;
+      case 'hex': if (ST.mixing) addDrop(b.dataset.hex); else pickHex(b.dataset.hex); return;
+      case 'mix':
+        click(); ST.mixing = !ST.mixing; ST.dish = [];
+        if (ST.mixing) toast('Tap colors to drop them in the dish. Tap one twice for more of it!', 3000);
+        renderSide(); return;
+      case 'usemix': if (!ST.dish.length) return; { const h = mixHex(); ST.mixing = false; ST.dish = []; pickHex(h, 'MIXED COLOR'); pushRecent(h); toast('Your own color!', 1400); } return;
       case 'undo': if (P.undo()) { blip(330, 0.08); save.unsaved = true; autosaveSoon(); } updateActs(); return;
       case 'dry': blip(200, 0.4, 'sawtooth', 0.025); P.dryAll(); toast('Whoosh! Everything is dry.', 1800); autosaveSoon(2000); return;
       case 'tilt': click(); P.setTilt(!P.tilt()); toast(P.tilt() ? 'Easel tilted: wet watercolor runs down the page.' : 'Easel flat: the paint stays put.', 2600); updateActs(); return;
-      case 'loupe': blip(lopen ? 520 : 780, 0.07); setLoupe(!lopen); return;
+      case 'loupe':
+        if (holdDone) { holdDone = false; return; }
+        if (wheelEl) { closeWheel(); return; }
+        blip(lopen ? 520 : 780, 0.07); setLoupe(!lopen);
+        if (lopen) tellOnce('hold', 'Tip: press and HOLD the loupe to grab your last colors fast!');
+        return;
       case 'eyedrop': click(); ST.eyedrop = !ST.eyedrop; if (ST.eyedrop) { setLoupe(false); toast('Tap the picture to pick up a color from it.', 2600); } updateActs(); return;
       case 'newpic': click(); askNew(); return;
       case 'save': click(); doSave(); return;
@@ -497,30 +651,98 @@
     return { medium: m.id, tool: tool(), rgb: curRGB(), size: size, amount: amtOf() };
   }
   function pressOf(e) { return e.pointerType === 'pen' && e.pressure > 0 ? e.pressure : 0.6; }
+  // Touch: one finger paints, two fingers pinch to zoom and slide around, a quick two-finger tap is UNDO.
+  // A finger's stroke waits a moment (pend) in case a second finger is on its way, then replays what it missed.
+  const touches = new Map();
+  let gest = null, pend = null;
   cv.addEventListener('pointerdown', (e) => {
-    if (painting || e.button > 0) return;
+    if (e.button > 0) return;
     e.preventDefault();
-    if (lopen) { setLoupe(false); return; }
     try { cv.setPointerCapture(e.pointerId); } catch (er) { /* fine */ }
+    if (lopen) { setLoupe(false); return; }
+    if (e.pointerType === 'touch') {
+      touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (gest) return;
+      if (touches.size === 2) { startGesture(); return; }
+      if (touches.size > 2) return;
+    }
+    if (painting) return;
     const p = toArt(e);
     if (ST.eyedrop) {
-      const c = P.pick(p.x, p.y); ST.picked = rgbHex(c); save.picked = ST.picked;
+      const c = P.pick(p.x, p.y); ST.picked = rgbHex(c); ST.pickedName = 'PICKED COLOR'; save.picked = ST.picked;
       if (ST.color !== -1) ST.prev = ST.color;
       ST.color = -1; ST.eyedrop = false; save.color = -1; store();
+      pushRecent(ST.picked);
       blip(990, 0.08); renderSide(); renderMedia(); renderTools(); updateActs();
       toast('Picked up that color!', 1500);
       return;
     }
+    if (e.pointerType === 'touch') {
+      pend = { id: e.pointerId, pts: [[p, pressOf(e)]], cx: e.clientX, cy: e.clientY, timer: setTimeout(flushPend, 90) };
+      return;
+    }
     beginPaint(e.pointerId, p, pressOf(e));
   });
+  function flushPend() {
+    if (!pend) return;
+    const q = pend; pend = null; clearTimeout(q.timer);
+    ringPos = null; moveRing(q.pts[0][0]);
+    beginPaint(q.id, q.pts[0][0], q.pts[0][1]);
+    for (let k = 1; k < q.pts.length; k++) movePaint(q.pts[k][0], q.pts[k][1]);
+  }
+  function startGesture() {
+    if (pend) { clearTimeout(pend.timer); pend = null; }
+    else if (painting && painting.id !== 'pad') {
+      // a second finger came down just after the first: that wasn't a stroke, take it back
+      if (performance.now() - painting.t < 450) {
+        const w = painting.wash; painting = null; sprayHiss(false);
+        if (w) rectEl.classList.remove('on'); else { P.end(); P.undo(); }
+        updateActs();
+      } else endPaint();
+    }
+    const [a, b] = [...touches.values()];
+    gest = { ids: [...touches.keys()], d0: Math.hypot(a.x - b.x, a.y - b.y) || 1, c0: frameFrac((a.x + b.x) / 2, (a.y + b.y) / 2),
+      z0: view.z, vx: view.x, vy: view.y, t: performance.now(), moved: false, ending: false };
+  }
+  function moveGesture() {
+    if (gest.ending) return;
+    const [a, b] = gest.ids.map((id) => touches.get(id));
+    if (!a || !b) return;
+    const d = Math.hypot(a.x - b.x, a.y - b.y), c = frameFrac((a.x + b.x) / 2, (a.y + b.y) / 2);
+    const z = Math.max(1, Math.min(ZMAX, gest.z0 * d / gest.d0));
+    if (Math.abs(d - gest.d0) > 14 || Math.hypot(c.x - gest.c0.x, c.y - gest.c0.y) > 0.03) gest.moved = true;
+    const px = gest.vx + gest.c0.x / gest.z0, py = gest.vy + gest.c0.y / gest.z0;
+    view.z = z; view.x = px - c.x / z; view.y = py - c.y / z;
+    applyView();
+  }
   cv.addEventListener('pointermove', (e) => {
+    if (touches.has(e.pointerId)) touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gest) { moveGesture(); return; }
     const p = toArt(e);
-    if (e.pointerType === 'mouse') moveRing(p);
-    if (!painting || painting.id !== e.pointerId) return;
+    if (e.pointerType === 'mouse' || (painting && painting.id === e.pointerId)) moveRing(p);
     const list = e.getCoalescedEvents ? e.getCoalescedEvents() : null;
+    if (pend && pend.id === e.pointerId) {
+      if (list && list.length > 1) list.forEach((ev) => pend.pts.push([toArt(ev), pressOf(ev)])); else pend.pts.push([p, pressOf(e)]);
+      if (Math.hypot(e.clientX - pend.cx, e.clientY - pend.cy) > 14) flushPend();
+      return;
+    }
+    if (!painting || painting.id !== e.pointerId) return;
     if (list && list.length > 1) list.forEach((ev) => movePaint(toArt(ev), pressOf(ev))); else movePaint(p, pressOf(e));
   });
-  const up = (e) => { if (painting && painting.id === e.pointerId) endPaint(); };
+  const up = (e) => {
+    touches.delete(e.pointerId);
+    if (gest) {
+      if (!gest.ending && gest.ids.indexOf(e.pointerId) >= 0) {
+        gest.ending = true;
+        if (!gest.moved && performance.now() - gest.t < 380 && e.type === 'pointerup') { act('undo'); toast('Two-finger tap: UNDO', 1200); }
+      }
+      if (!touches.size) gest = null;
+      return;
+    }
+    if (pend && pend.id === e.pointerId) { if (e.type === 'pointercancel') { clearTimeout(pend.timer); pend = null; return; } flushPend(); }
+    if (painting && painting.id === e.pointerId) endPaint();
+    if (e.pointerType !== 'mouse') { ring.classList.remove('on'); ringPos = null; }
+  };
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
   cv.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') ring.classList.remove('on'); });
@@ -528,11 +750,13 @@
   function beginPaint(id, p, pr) {
     ensureAudio();
     if (ST.medium === 'water' && tool() === 'washrect') {
-      painting = { id, wash: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
+      painting = { id, t: performance.now(), wash: { x0: p.x, y0: p.y, x1: p.x, y1: p.y } };
+      pushRecent(colorHex(ST.color));
       drawRect();
       return;
     }
-    painting = { id };
+    painting = { id, t: performance.now() };
+    pushRecent(colorHex(ST.color));
     P.begin(p.x, p.y, pr, strokeOpts());
     save.unsaved = true;
     if (ST.medium === 'water' && !told.resist && P._S.top.some((v) => v === 3)) {
@@ -568,20 +792,69 @@
     rectEl.style.width = Math.abs(w.x1 - w.x0) * sx + '%'; rectEl.style.height = Math.abs(w.y1 - w.y0) * sy + '%';
     rectEl.classList.add('on');
   }
-  function ringSize() {
-    const m = ST.medium, s = sizeOf(), t = tool();
-    let r = s;
-    if (m === 'marker' && t === 'fine') r = Math.max(1, s * 0.45);
-    if (m === 'water' && t === 'flat') r = s * 1.5;
-    if (m === 'spray') r = s * (0.35 + amtOf() * 0.95) * 1.2;
-    return r;
+  // ---- the brush cursor: an outline of what the tool will actually paint, at its real size, turned the way you're
+  // moving (flat brushes, the knife and the fan lie across the stroke). x = the way you're going, y = across.
+  // span = half the width across, for the SIZE dot.
+  function cursorShape() {
+    const m = ST.medium, t = tool(), s = sizeOf(), a = amtOf(), c = colorHex(ST.color);
+    const fill = (o) => ' fill="' + c + '" fill-opacity="' + o + '"';
+    const circ = (r, extra) => '<circle r="' + r + '"' + (extra || '') + '/>';
+    if (m === 'water') {
+      if (t === 'flat') { const w = 1.5 * s, h = 0.42 * s + 1.2; return { E: Math.hypot(w, h), span: w, rot: true, svg: '<rect x="' + (-h) + '" y="' + (-w) + '" width="' + 2 * h + '" height="' + 2 * w + '" rx="' + h * 0.6 + '"' + fill(0.25) + '/>' }; }
+      if (t === 'water') return { E: s, span: s, svg: circ(s, ' fill="#9bd4ff" fill-opacity=".18" stroke-dasharray="3 3"') };
+      if (t === 'sponge') return { E: s, span: s, svg: circ(s, ' fill="none" stroke-dasharray="1 3"') + circ(s * 0.55, ' fill="none" stroke-dasharray="1 3"') };
+      if (t === 'salt') { let d = ''; for (let k = 0; k < 7; k++) { const an = k * 2.4, r = s * Math.sqrt((k + 0.5) / 7); d += circ(Math.max(1, s * 0.07), ' cx="' + Math.cos(an) * r + '" cy="' + Math.sin(an) * r + '" fill="#fff"'); } return { E: s, span: s, svg: d }; }
+      return { E: s, span: s, svg: circ(s, fill(0.22)) };
+    }
+    if (m === 'oil' || m === 'acrylic') {
+      if (t === 'flat') { const w = s * 1.13, h = s * 0.3; return { E: Math.hypot(w, h), span: w, rot: true, svg: '<rect x="' + (-h) + '" y="' + (-w) + '" width="' + 2 * h + '" height="' + 2 * w + '" rx="' + h * 0.4 + '"' + fill(0.3) + '/>' }; }
+      if (t === 'knife') {
+        // the blade lays a slab as wide as it is long; the handle (behind) paints nothing
+        const L = s * 1.1, W = Math.max(1.5, s * 0.22), H = L + s * 0.6;
+        return { E: H, span: L, rot: true, svg: '<path d="M' + (-W) + ' ' + (-L) + ' L' + W + ' ' + (-L) + ' L' + W + ' ' + (L - W) + ' Q' + W + ' ' + L + ' 0 ' + L + ' Q' + (-W) + ' ' + L + ' ' + (-W) + ' ' + (L - W) + ' Z"' + fill(0.35) + '/>' +
+          '<path d="M0 ' + (-L) + ' L0 ' + (-H) + '" stroke-width="3"/>' };
+      }
+      if (t === 'fan') {
+        let d = '', tines = '';
+        for (let k = 0; k <= 16; k++) { const ox = -1.4 + k * 2.8 / 16; d += (k ? ' L' : 'M') + (-0.32 * ox * ox * s) + ' ' + ox * s; }
+        for (let k = 0; k < 7; k++) { const ox = -1.3 + k * 2.6 / 6, x = -0.32 * ox * ox * s; tines += ' M' + x + ' ' + ox * s + ' L' + (x - s * 0.35) + ' ' + ox * s * 0.82; }
+        return { E: 1.45 * s, span: 1.4 * s, rot: true, svg: '<path d="' + d + '" fill="none" stroke-width="2.5"/><path d="' + tines + '" fill="none" stroke-opacity=".7"/>' };
+      }
+      if (t === 'blend') return { E: s, span: s, svg: circ(s, ' fill="none" stroke-dasharray="4 3"') + '<path d="M' + (-s * 0.5) + ' 0 Q0 ' + (-s * 0.35) + ' ' + s * 0.5 + ' 0" fill="none"/>' };
+      if (t === 'tube') { const r = s * 0.57; return { E: r, span: r, svg: circ(r, fill(0.55)) + circ(r * 0.35, ' fill="#fff" fill-opacity=".5" stroke="none"') }; }
+      return { E: s * 1.17, span: s * 1.17, svg: circ(s * 1.17, fill(0.22)) };
+    }
+    if (m === 'spray') { const r = s * (0.35 + a * 0.95) * 1.2; return { E: r, span: r, svg: circ(r, ' fill="' + c + '" fill-opacity=".12" stroke-dasharray="2 4"') + circ(r * 0.4, ' fill="none" stroke-dasharray="2 4" stroke-opacity=".6"') }; }
+    if (m === 'marker') {
+      if (t === 'fine') { const r = Math.max(1, s * 0.45); return { E: r, span: r, svg: circ(r, fill(0.4)) }; }
+      if (t === 'chisel') { const L = s * 1.25, W = Math.max(1, s * 0.3); return { E: L, span: L, svg: '<rect x="' + (-W) + '" y="' + (-L) + '" width="' + 2 * W + '" height="' + 2 * L + '" transform="rotate(-45)"' + fill(0.4) + '/>' }; }
+      return { E: s, span: s, svg: circ(s, fill(0.3)) };
+    }
+    if (t === 'smudge') return { E: s, span: s, svg: circ(s, ' fill="none" stroke-dasharray="4 3"') };
+    return { E: s, span: s, svg: circ(s, fill(0.3)) };
   }
-  let ringPos = null;
+  function ringSize() { return cursorShape().span; }
+  let ringPos = null, ringKey = '', ringShape = null;
+  const dir = { x: 1, y: 0 };
   function moveRing(p) {
+    if (ringPos) {
+      // the same smoothed direction the paint uses
+      const ddx = p.x - ringPos.x, ddy = p.y - ringPos.y, d = Math.hypot(ddx, ddy);
+      if (d > 0.5) { const k = Math.min(1, d / 6); dir.x += (ddx / d - dir.x) * k; dir.y += (ddy / d - dir.y) * k; const l = Math.hypot(dir.x, dir.y) || 1; dir.x /= l; dir.y /= l; }
+    }
     ringPos = p;
-    const r = ringSize() * 2 * cv.getBoundingClientRect().width / P.PW;
+    const key = ST.medium + tool() + sizeOf() + amtOf() + colorHex(ST.color);
+    if (key !== ringKey || !ringShape) {
+      ringKey = key; ringShape = cursorShape();
+      const E = ringShape.E + 2;
+      ring.innerHTML = '<svg viewBox="' + (-E) + ' ' + (-E) + ' ' + 2 * E + ' ' + 2 * E + '"><g>' +
+        '<g class="o">' + ringShape.svg + '</g><g class="i">' + ringShape.svg + '</g></g></svg>';
+    }
+    const st = P._S.stroke, ang = ringShape.rot ? Math.atan2(st ? st.dy : dir.y, st ? st.dx : dir.x) * 180 / Math.PI : 0;
+    ring.firstChild.firstChild.setAttribute('transform', 'rotate(' + ang.toFixed(1) + ')');
+    const px = (ringShape.E + 2) * 2 * (zw.offsetWidth || 600) / P.PW;
     ring.style.left = (p.x / P.PW * 100) + '%'; ring.style.top = (p.y / P.PH * 100) + '%';
-    ring.style.width = ring.style.height = Math.max(4, r) + 'px';
+    ring.style.width = ring.style.height = Math.max(6 / view.z, px) + 'px';
     ring.classList.toggle('on', !ST.eyedrop && !(ST.medium === 'water' && tool() === 'washrect'));
   }
   let ringHide = 0;
@@ -673,6 +946,9 @@
       if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'Z')) { e.preventDefault(); act('undo'); return; }
       if (k === 'Tab' || k === 'c' || k === 'C') { e.preventDefault(); act('loupe'); return; }
       if (k >= '1' && k <= '6') { act('medium', { dataset: { id: MEDIA[+k - 1].id } }); return; }
+      if (k === '=' || k === '+') { zoomAt(0.5, 0.5, view.z * 1.4); return; }
+      if (k === '-' || k === '_') { zoomAt(0.5, 0.5, view.z / 1.4); return; }
+      if (k === '0') { resetView(); return; }
       if (k === '[') { nudgeSize(-2); return; }
       if (k === ']') { nudgeSize(2); return; }
       if (k === 'u' || k === 'U') { act('undo'); return; }
@@ -703,6 +979,17 @@
       gp.y = Math.max(0, Math.min(P.PH - 1, gp.y + ay * 420 * dt));
       moveRing({ x: gp.x, y: gp.y });
       if (painting) movePaint({ x: gp.x, y: gp.y }, 0.6);
+      if (view.z > 1) {
+        // keep the brush cursor on screen while zoomed in
+        const fx = (gp.x / P.PW - view.x) * view.z, fy = (gp.y / P.PH - view.y) * view.z, e = 0.1;
+        if (fx < e) view.x -= (e - fx) / view.z; else if (fx > 1 - e) view.x += (fx - 1 + e) / view.z;
+        if (fy < e) view.y -= (e - fy) / view.z; else if (fy > 1 - e) view.y += (fy - 1 + e) / view.z;
+        applyView();
+      }
+    }
+    if (Pad360.down(B.RT) || Pad360.down(B.LT)) {
+      const f = { x: (gp.x / P.PW - view.x) * view.z, y: (gp.y / P.PH - view.y) * view.z };
+      zoomAt(f.x, f.y, view.z * Math.pow(Pad360.down(B.RT) ? 2.2 : 1 / 2.2, dt));
     }
     if (Pad360.pressed(B.A)) { gp.on = true; moveRing({ x: gp.x, y: gp.y }); if (!painting) beginPaint('pad', { x: gp.x, y: gp.y }, 0.6); }
     if (Pad360.released(B.A) && painting && painting.id === 'pad') endPaint();
@@ -758,5 +1045,5 @@
   }
   requestAnimationFrame(loop);
 
-  window.DreamCanvasDebug = { P, ST, save, act, goStudio, goTitle, goPick, startNew, autosave, gallery };
+  window.DreamCanvasDebug = { P, ST, save, act, goStudio, goTitle, goPick, startNew, autosave, gallery, zoomAt, resetView, view, moveRing };
 })();

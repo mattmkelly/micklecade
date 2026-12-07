@@ -328,6 +328,7 @@
     if (st.m === 'oil' || st.m === 'acrylic') {
       if (st.tool === 'blend') st.smudge = null;
       else if (st.tool === 'knife') { st.kc = st.rgb.slice(); }
+      else if (st.tool === 'tube') tubeStart(st);
       else makeBristles(st);
     } else if (st.m === 'marker') S.mask.fill(0);
     if (st.m === 'spray') return;
@@ -344,7 +345,7 @@
       st.dx += (nx - st.dx) * k; st.dy += (ny - st.dy) * k;
       const l = Math.hypot(st.dx, st.dy) || 1; st.dx /= l; st.dy /= l;
     }
-    st.still = 0;
+    if (st.tool !== 'tube' || d > 1.5) st.still = 0;
     if (st.m === 'spray') { st.x = x; st.y = y; return; }
     const sp = spacing(st);
     let t = st.rem;
@@ -366,7 +367,9 @@
     const R = st.size;
     switch (st.m) {
       case 'water': return Math.max(1, R * 0.18);
-      case 'oil': case 'acrylic': return st.tool === 'blend' ? Math.max(1, R * 0.15) : Math.max(0.8, R * 0.09);
+      case 'oil': case 'acrylic': if (st.tool === 'tube') return Math.max(0.6, st.size * 0.12);
+        if (st.tool === 'fan') return Math.max(0.6, Math.min(1.3, R * 0.05));
+        return st.tool === 'blend' ? Math.max(1, R * 0.15) : Math.max(0.8, R * 0.09);
       case 'marker': return Math.max(0.6, R * 0.2);
       case 'crayon': return Math.max(0.8, R * 0.22);
     }
@@ -378,6 +381,7 @@
       case 'oil': case 'acrylic':
         if (st.tool === 'blend') smudgeStamp(st, x, y, 0.55);
         else if (st.tool === 'knife') knifeStamp(st, x, y);
+        else if (st.tool === 'tube') tubeStamp(st, x, y, pr, 0);
         else bristleStamp(st, x, y, pr);
         break;
       case 'marker': markerStamp(st, x, y, st.size, 1); break;
@@ -463,19 +467,25 @@
 
   // ---- oil + acrylic bristle brush
   function makeBristles(st) {
-    const R = st.size, flat = st.tool === 'flat';
-    const n = Math.max(10, Math.min(80, Math.round(R * 3.2)));
+    const R = st.size, flat = st.tool === 'flat', fan = st.tool === 'fan';
+    const n = Math.max(10, Math.min(fan ? 70 : 80, Math.round(R * (fan ? 2.6 : 3.2))));
+    // FAN: thin bristles spread out in an arc, bunched into clumps with gaps, so it leaves streaks (grass, fur, leaves)
+    const clumps = Math.max(5, Math.min(13, Math.round(R / 2.2)));
     const r = rng((Math.random() * 1e9) | 0);
     st.br = [];
     const thick = st.m === 'oil' ? 0.2 + st.amt * 0.95 : 0.12 + st.amt * 0.45;
     for (let k = 0; k < n; k++) {
       let ox, oy;
-      if (flat) { ox = -1 + (k + 0.2 + r() * 0.6) / n * 2; oy = (r() - 0.5) * 0.3; }
+      if (fan) {
+        const j = (r() * clumps) | 0, cc = -1 + (j + 0.5) / clumps * 2;
+        ox = (cc + (r() - 0.5) * (1.1 / clumps)) * 1.4;
+        oy = -0.32 * ox * ox + (r() - 0.5) * 0.12;       // the tips curve back like an open fan
+      } else if (flat) { ox = -1 + (k + 0.2 + r() * 0.6) / n * 2; oy = (r() - 0.5) * 0.3; }
       else { const a = r() * 6.283, d = Math.sqrt(r()); ox = Math.cos(a) * d; oy = Math.sin(a) * d; }
-      st.br.push({ ox, oy, load: 0.8 + 0.4 * r(), rad: Math.max(1.2, R * (flat ? 0.13 : 0.17) * (0.6 + 0.8 * r())), th: thick * (0.4 + 1.2 * r() * r() + 0.2),
+      st.br.push({ ox, oy, load: fan ? 0.85 + 0.5 * r() : 0.8 + 0.4 * r(), rad: Math.max(fan ? 1.0 : 1.2, R * (fan ? 0.08 : flat ? 0.13 : 0.17) * (0.6 + 0.8 * r())), th: thick * (fan ? 0.6 : 1) * (0.4 + 1.2 * r() * r() + 0.2),
         c: [st.rgb[0], st.rgb[1], st.rgb[2]] });
     }
-    st.reach = st.m === 'oil' ? 380 + st.amt * 620 : 320 + st.amt * 380;
+    st.reach = (st.m === 'oil' ? 380 + st.amt * 620 : 320 + st.amt * 380) * (fan ? 1.6 : 1);
   }
   function bristleStamp(st, x, y, pr) {
     const oil = st.m === 'oil';
@@ -557,6 +567,47 @@
       }
     }
     if (sw > 0) km(kc, 0, sr / sw, sg / sw, sb / sw, 0.08 * sw / area);
+    markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
+  }
+
+  // ---- SQUEEZE THE TUBE: a rope of paint straight out of the tube, much thicker than a brush can lay it.
+  // Each pixel remembers how thick the paint was before this stroke (base), so the rope sits on top of what's there and
+  // crossing your own rope piles it higher. Held still, it keeps coming out into a blob (grow).
+  let tubeBase = null, tubeSeen = null;
+  function tubeStart(st) {
+    if (!tubeBase) { tubeBase = new Float32Array(N); tubeSeen = new Uint8Array(N); }
+    else tubeSeen.fill(0);
+    st.H = 0.9 + st.amt * 2.1;
+  }
+  function tubeStamp(st, x, y, pr, grow) {
+    const oil = st.m === 'oil';
+    const R = st.size * 0.55 * (0.8 + 0.4 * (pr || 0.6)) * (1 + grow * 0.7);
+    const H = st.H * (1 + grow * 0.35);
+    // the rope coils a little as it comes out of the nozzle
+    const coil = 1 + 0.07 * Math.sin(st.travel / Math.max(1.5, R * 0.9));
+    const ext = R + 1.5;
+    const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
+    const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
+    const c = st.rgb;
+    for (let yy = y0; yy <= y1; yy++) {
+      for (let xx = x0; xx <= x1; xx++) {
+        const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
+        const r2 = (ox * ox + oy * oy) / (R * R);
+        if (r2 >= 1) continue;
+        const i = yy * PW + xx, o = i * 3;
+        if (!tubeSeen[i]) { tubeSeen[i] = 1; tubeBase[i] = S.imp[i]; }
+        const prof = Math.pow(1 - r2, 0.55);
+        const h = tubeBase[i] + H * prof * coil;
+        if (h > S.imp[i]) S.imp[i] = h;
+        // the middle is pure tube colour; the very edge pushes into wet paint underneath
+        const f = r2 < 0.75 ? 1 : (1 - r2) * 4;
+        if (S.wetT[i] > S.now && f < 1) km(S.col, o, c[0], c[1], c[2], f);
+        else lerp3(S.col, o, c[0], c[1], c[2], f);
+        S.wetT[i] = S.now + (oil ? 240 : 9);
+        S.top[i] = oil ? OIL : ACRYLIC;
+        S.build[i] = 1;
+      }
+    }
     markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
   }
 
@@ -964,6 +1015,10 @@
       st.lastSpeed = (st.lastSpeed || 0) * 0.7 + sp * 0.3;
       st.px = st.x; st.py = st.y;
       if (st.m === 'spray') sprayTick(st, dt);
+      if (st.tool === 'tube' && (st.m === 'oil' || st.m === 'acrylic')) {
+        if (sp < 6) { st.still += dt; if (st.still > 0.12) tubeStamp(st, st.x, st.y, st.pr, Math.min(1.6, (st.still - 0.12) * 1.1)); }
+        else st.still = 0;
+      }
       if (st.m === 'marker' && sp < 4) {
         // a marker held still keeps soaking into the paper
         st.still += dt;
@@ -1117,7 +1172,7 @@
     }
     x.putImageData(im, 0, 0);
     const colURL = c.toDataURL('image/jpeg', 0.92);
-    for (let i = 0; i < N; i++) { const v = Math.min(255, S.imp[i] * 180) | 0; d[i * 4] = v; d[i * 4 + 1] = S.top[i] * 40; d[i * 4 + 2] = 0; d[i * 4 + 3] = 255; }
+    for (let i = 0; i < N; i++) { const v = Math.min(255, S.imp[i] * 180) | 0; d[i * 4] = v; d[i * 4 + 1] = S.top[i] * 40; d[i * 4 + 2] = v < 255 ? 0 : Math.min(255, S.imp[i] * 60) | 0; d[i * 4 + 3] = 255; }
     x.putImageData(im, 0, 0);
     return { g: S.ground.id, seed: S.seed, col: colURL, imp: c.toDataURL('image/png') };
   }
@@ -1136,7 +1191,7 @@
       im.src = url;
     };
     load(o.col, (d) => { for (let i = 0; i < N; i++) { S.col[i * 3] = d[i * 4] / 255; S.col[i * 3 + 1] = d[i * 4 + 1] / 255; S.col[i * 3 + 2] = d[i * 4 + 2] / 255; } });
-    load(o.imp, (d) => { for (let i = 0; i < N; i++) { S.imp[i] = d[i * 4] / 180; S.top[i] = Math.round(d[i * 4 + 1] / 40); } });
+    load(o.imp, (d) => { for (let i = 0; i < N; i++) { S.imp[i] = d[i * 4] < 255 || !d[i * 4 + 2] ? d[i * 4] / 180 : d[i * 4 + 2] / 60; S.top[i] = Math.round(d[i * 4 + 1] / 40); } });
   }
   // a line drawing from DreamDraw goes onto the fresh picture as dry ink: watercolour and markers glaze over it,
   // opaque paint covers it (the lines keep their own colours; see-through parts of the image leave the ground alone)
@@ -1174,6 +1229,8 @@
     begin: beginStroke, move: moveStroke, end: endStroke,
     washRect, washing: () => !!S.wash,
     undo, canUndo, dryAll, wetness, pick,
+    // mixes paints like pigments do: list of [[r,g,b], drops]
+    mix: (list) => { const a = new Float32Array(3); let n = 0; list.forEach(([c, k]) => { if (!k) return; if (!n) { a[0] = c[0]; a[1] = c[1]; a[2] = c[2]; } else km(a, 0, c[0], c[1], c[2], k / (n + k)); n += k; }); return [a[0], a[1], a[2]]; },
     setTilt: (v) => { S.tilt = !!v; }, tilt: () => S.tilt,
     preview, serialize, restore, snapshotURL, inkImage,
     changed: () => !!S.changed, clearChanged: () => { S.changed = false; },
