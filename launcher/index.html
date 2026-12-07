@@ -61,9 +61,10 @@
   .rows button {
     all: unset; cursor: pointer; line-height: 1.15; color: rgba(255,255,255,.45);
     font-size: clamp(.8rem, 2.2vh, 1.05rem); font-weight: 600; letter-spacing: .5px;
-    transition: color .3s, font-size .3s; touch-action: manipulation;
+    transition: color .3s, font-size .3s; touch-action: manipulation; white-space: nowrap;
   }
-  .rows button.current { color: #fff; font-size: clamp(1.6rem, 5.5vh, 2.6rem); font-weight: 700;
+  /* sized by the height AND the width, so MICKLECADE stays on one line next to the badge */
+  .rows button.current { color: #fff; font-size: clamp(1.25rem, min(5.5vh, 7vw), 2.6rem); font-weight: 700;
     text-shadow: 0 0 18px var(--accent); }
   .rows button.current::before { content: ""; display: inline-block; width: .22em; height: .22em;
     background: #fff; margin: 0 .25em .2em 0; vertical-align: middle; }
@@ -101,6 +102,10 @@
 
   /* ---- The cards: left-anchored looping carousel, one track per row ---- */
   .stage { position: relative; flex: 1; min-height: 0; perspective: 1400px; touch-action: none; }
+  /* swipes work from anywhere, so the browser mustn't take them as page scrolls (the
+     sheets and the player list still scroll) */
+  body { touch-action: none; }
+  .sheet-body, .picker-panel { touch-action: pan-y; }
   .track { position: absolute; inset: 0; opacity: 0; visibility: hidden;
     transition: transform .38s ease, opacity .38s ease, visibility 0s .38s; }
   .track.above { transform: translateY(-30%); }
@@ -146,6 +151,17 @@
   }
 
   /* ---- A game, opened over the launcher (so full screen stays on from game to game) ---- */
+  /* INPUT DEBUG overlay (MICKLECADE row): every input and what the launcher made of it */
+  .dbg { position: fixed; right: 8px; bottom: 8px; z-index: 150; width: min(320px, 72vw);
+    background: rgba(0,0,0,.78); border: 1px solid rgba(255,255,255,.25); border-radius: 8px; padding: 8px;
+    font: 11px/1.35 Consolas, "Courier New", monospace; color: #d6f6ff; pointer-events: none;
+    max-height: calc(100% - 16px); overflow: hidden; display: flex; flex-direction: column; }
+  .dbg .dbg-log { flex: 1; min-height: 0; overflow: hidden; }
+  .dbg[hidden] { display: none; }
+  .dbg canvas { width: 100%; height: 48px; display: block; background: rgba(255,255,255,.05); border-radius: 4px; }
+  .dbg .key { font-size: 10px; color: rgba(255,255,255,.55); margin: 2px 0 0; }
+  .dbg pre { margin: 4px 0 0; white-space: pre-wrap; font: inherit; }
+  .dbg .dbg-log { color: #fff3c4; border-top: 1px solid rgba(255,255,255,.15); padding-top: 4px; }
   .game-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 200; background: #000; }
 
   /* ---- HIGH SCORES and CREDITS sheets ---- */
@@ -301,6 +317,13 @@
           <g fill="#4ff0ff"><circle cx="24" cy="30" r="3"/><circle cx="138" cy="24" r="2.5"/><circle cx="140" cy="92" r="3"/><circle cx="20" cy="90" r="2"/></g>
         </svg>
       </div>
+      <div class="card special" data-open="debug" data-title="INPUT DEBUG" data-blurb="Shows every swipe, scroll and button press<br>on top of the menu. Open it again to turn it off.">
+        <svg viewBox="0 0 160 120" aria-hidden="true">
+          <rect x="22" y="22" width="116" height="76" rx="8" fill="#0c0624" stroke="#4ff0ff" stroke-width="3"/>
+          <path d="M30 60 h14 l6 -22 l10 44 l8 -30 l6 8 h12 l6 -14 l8 28 l6 -14 h22" fill="none" stroke="#ffe14f" stroke-width="3" stroke-linejoin="round"/>
+          <line x1="30" y1="60" x2="130" y2="60" stroke="#4ff0ff" stroke-width="1" opacity="0.4"/>
+        </svg>
+      </div>
     </div>
   </main>
 
@@ -341,6 +364,13 @@
       </div>
       <button class="close" type="button">CLOSE</button>
     </div>
+  </div>
+
+  <div class="dbg" hidden>
+    <canvas width="304" height="48"></canvas>
+    <div class="key">last 2.5 s of scroll events: <span style="color:#7fd8ff">up/down</span> <span style="color:#ffb35c">sideways</span></div>
+    <pre class="dbg-state"></pre>
+    <pre class="dbg-log"></pre>
   </div>
 
   <div class="picker" hidden>
@@ -464,6 +494,7 @@
       i = Math.max(0, Math.min(rows.length - 1, i));
       if (i === cur) return;
       cur = i;
+      dbg('ROW -> ' + rows[i].name);
       rows.forEach((r, j) => {
         r.el.classList.toggle('current', j === i);
         r.el.classList.toggle('above', j < i);
@@ -488,7 +519,8 @@
 
     function activate(card) {
       if (!card) return;
-      if (card.dataset.open === 'players') openPicker();
+      if (card.dataset.open === 'debug') dbgToggle(!dbgOn);
+      else if (card.dataset.open === 'players') openPicker();
       else if (card.dataset.open) openSheet(card.dataset.open);
       else if (card.href) openGame(card.href);
     }
@@ -710,21 +742,52 @@
     // flick throws the row a long way and lets it glide to a stop (like a touchpad's scroll).
     // The flick speed is measured over the last ~100 ms, not the last touch event -- phones
     // often send a tiny last move just before the finger lifts.
+    // Up/down swipes switch rows. They work from anywhere on the screen (not just the cards),
+    // a slanted thumb swipe still counts as up/down, a quick short flick counts, and the row
+    // tugs along with the finger so you can see it's working.
     let drag = null, justDragged = false, glide = 12;
-    stage.addEventListener('pointerdown', (e) => {
+    document.addEventListener('pointerdown', (e) => {
       if (e.button > 0 || overlayOpen()) return;
+      if (e.target.closest('button, input, a:not(.card), .sheet, .picker')) return;
       const touch = e.pointerType !== 'mouse';
+      justDragged = false;   // a swipe whose click never came mustn't swallow this tap
+      dbg('down (' + e.pointerType + ')');
       drag = { x: e.clientX, y: e.clientY, pos: row().pos, axis: null, touch,
-               gain: touch ? 1.35 : 1, samples: [{ x: e.clientX, t: performance.now() }] };
+               gain: touch ? 1.35 : 1, samples: [{ x: e.clientX, y: e.clientY, t: performance.now() }] };
       glide = 12;
     });
+    // Shows the effort going into an up/down swipe before it switches row. p runs 0..1
+    // toward the threshold (+ = the next row down the list, - = the one above): the row tugs
+    // that way, the next row's name lights up and its background color starts to fade in.
+    // At the first / last row there's nothing to show but a small stretch. rowPreview(0) puts
+    // it all back (the normal transitions then spring it home, or carry on into the switch).
+    function rowPreview(p) {
+      const el = row().el, btns = nav.children;
+      const to = cur + Math.sign(p), has = !!p && to >= 0 && to < rows.length;
+      const a = Math.min(1, Math.abs(p));
+      el.style.transition = p ? 'none' : '';
+      el.style.transform = p ? 'translateY(' + (-Math.sign(p) * a * (has ? 36 : 10)).toFixed(1) + 'px)' : '';
+      for (let i = 0; i < rows.length; i++) {
+        const lit = has && i === to;
+        btns[i].style.color = lit ? 'rgba(255,255,255,' + (0.45 + 0.55 * a).toFixed(2) + ')' : '';
+        btns[i].style.textShadow = lit ? '0 0 ' + Math.round(14 * a) + 'px var(--accent)' : '';
+        bgs[i].style.transition = lit ? 'none' : '';
+        bgs[i].style.opacity = lit ? (0.6 * a).toFixed(3) : '';
+      }
+    }
     window.addEventListener('pointermove', (e) => {
       if (!drag) return;
       const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-      if (!drag.axis && Math.hypot(dx, dy) > 10) drag.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      // up/down wins unless the swipe is clearly sideways (thumbs swipe on a slant)
+      if (!drag.axis && Math.hypot(dx, dy) > 10) {
+        drag.axis = Math.abs(dx) > Math.abs(dy) * 1.3 ? 'x' : 'y';
+        dbg('drag locks ' + (drag.axis === 'x' ? 'sideways' : 'up/down'));
+      }
+      drag.dx = dx; drag.dy = dy;
       const t = performance.now();
-      drag.samples.push({ x: e.clientX, t });
+      drag.samples.push({ x: e.clientX, y: e.clientY, t });
       while (drag.samples.length > 2 && t - drag.samples[0].t > 100) drag.samples.shift();
+      if (drag.axis === 'y') rowPreview(-dy / 45);   // finger up = toward the next row down
       if (drag.axis === 'x') {
         const raw = drag.pos - dx * drag.gain / stepPx();
         // a mouse drag gets the same gentle pull toward each card as the touchpad; a finger
@@ -739,8 +802,21 @@
       if (s.length < 2 || now - b.t > 60 || b.t - a.t < 8) return 0;
       return (b.x - a.x) / (b.t - a.t);
     }
+    function flickSpeedY() {   // px per ms, like flickSpeed()
+      const s = drag.samples, a = s[0], b = s[s.length - 1];
+      if (s.length < 2 || performance.now() - b.t > 60 || b.t - a.t < 8) return 0;
+      return (b.y - a.y) / (b.t - a.t);
+    }
     function endDrag(e) {
       if (!drag) return;
+      if (drag.axis === 'y') rowPreview(0);
+      if (e.type === 'pointercancel') {   // the browser took the gesture: do nothing with it
+        dbg('cancel (browser took it)');
+        if (drag.axis === 'x') { row().target = Math.round(row().pos); dirty = true; }
+        justDragged = !!drag.axis;
+        drag = null;
+        return;
+      }
       const dy = e.clientY - drag.y;
       if (drag.axis === 'x') {
         const r = row(), v = flickSpeed() * drag.gain;
@@ -753,9 +829,16 @@
         cards = Math.max(-6, Math.min(6, cards));
         r.target = Math.round(r.pos + cards);
         glide = Math.abs(r.target - r.pos) > 1.5 ? 5 : 12;   // long throws slow down gently
+        dbg('up: flick ' + v.toFixed(2) + ' px/ms, coast ' + cards.toFixed(1) + ' cards');
         dirty = true;
       }
-      else if (drag.axis === 'y' && Math.abs(dy) > 40) setRow(cur + (dy < 0 ? 1 : -1));
+      else if (drag.axis === 'y') {
+        // a long enough swipe, or a short quick flick, switches row
+        const vy = flickSpeedY();
+        if (Math.abs(dy) > 36 || (Math.abs(dy) > 14 && Math.abs(vy) > 0.35 && Math.sign(vy) === Math.sign(dy))) {
+          setRow(cur + (dy < 0 ? 1 : -1));
+        } else dbg('up: too short (' + Math.round(dy) + ' px, ' + vy.toFixed(2) + ' px/ms)');
+      }
       justDragged = !!drag.axis;
       drag = null;
     }
@@ -777,7 +860,7 @@
     const PULL = 0.35;    // how much of the swipe shows as lean before the snap (0 = none)
     const MAGNET = 0.6;   // mouse drags: 0 = no pull, under 1 = stickier near each card
     function magnet(x) { return x - MAGNET * Math.sin(2 * Math.PI * x) / (2 * Math.PI); }
-    let accY = 0, rowQuiet = 0, wheelRaw = 0, wheelBase = 0, wheelX = false, wheelTimer = 0, wheelSamples = [];
+    let accY = 0, wheelYTimer = 0, wheelRaw = 0, wheelBase = 0, wheelX = false, wheelTimer = 0, wheelSamples = [];
     function wheelSettle() {
       wheelX = false;
       const r = row();
@@ -785,18 +868,46 @@
       glide = 14;
       dirty = true;
     }
-    window.addEventListener('wheel', (e) => {
-      if (overlayOpen()) return;   // sheets and the picker scroll themselves
-      e.preventDefault();
-      const now = performance.now();
-      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
-      const dx = e.deltaX * unit, dy = e.deltaY * unit;
-      // mid-swipe, up/down wobble from the fingers doesn't count
-      if (!wheelX && Math.abs(dy) > Math.abs(dx)) {
-        accY += dy;
-        if (Math.abs(accY) >= 40 && now > rowQuiet) { setRow(cur + Math.sign(accY)); rowQuiet = now + 450; accY = 0; }
-        return;
+    // Each swipe ("gesture": events with no pause over 160 ms) locks to up/down or sideways
+    // from its first few events, so the sideways jitter in a two-finger pull can't swallow it.
+    // A clear push the other way mid-gesture starts a new gesture on that axis.
+    // Up/down is one row per swipe: after the switch, the swipe's momentum is ignored until
+    // the fingers push again -- the events have died down to under half their peak and then
+    // rise clearly -- or the swipe changes direction.
+    const g = { axis: null, ax: 0, ay: 0, last: 0, done: false, dir: 0, peak: 0, low: Infinity };
+    function newGesture(axis) {
+      g.axis = axis || null; g.ax = 0; g.ay = 0;
+      g.done = false; g.dir = 0; g.peak = 0; g.low = Infinity; g.ignored = 0;
+      accY = 0;
+      if (axis) dbg('scroll: new gesture (' + (axis === 'x' ? 'sideways' : 'up/down') + ')');
+    }
+    function wheelUpDown(dy) {
+      const size = Math.abs(dy);
+      if (g.done) {
+        // the dip is measured from the strongest event on, so a swipe still speeding up
+        // after its switch isn't mistaken for a new push
+        if (size > g.peak) { g.peak = size; g.low = size; } else g.low = Math.min(g.low, size);
+        const pushedAgain = g.low < g.peak * 0.5 && size >= g.low * 2 + 10;
+        if (pushedAgain || (size > 4 && Math.sign(dy) !== g.dir)) {
+          dbg(pushedAgain ? 'scroll: pushed again (low ' + g.low.toFixed(0) + ', peak ' + g.peak.toFixed(0) + ')' : 'scroll: reversed');
+          newGesture('y');
+        } else { g.ignored++; return; }
       }
+      accY += dy;
+      clearTimeout(wheelYTimer);
+      if (Math.abs(accY) >= 60) {
+        rowPreview(0);
+        dbg('scroll: up/down reached ' + Math.round(accY) + '/60');
+        setRow(cur + Math.sign(accY));
+        g.done = true; g.dir = Math.sign(accY); g.peak = size; g.low = size;
+        accY = 0;
+      } else {
+        // not there yet: show the effort, and spring back if the swipe stops short
+        rowPreview(accY / 60);
+        wheelYTimer = setTimeout(() => { accY = 0; rowPreview(0); }, 180);
+      }
+    }
+    function wheelSideways(dx, now) {
       if (!dx) return;
       const r = row();
       if (!wheelX) {   // a new swipe starts from the card the row is heading for
@@ -804,8 +915,19 @@
         wheelBase = Math.round(r.target);
         wheelRaw = 0;
         wheelSamples = [];
+        g.xpeak = 0; g.xlow = Infinity; g.lock = null; g.xmax = 0;
+      }
+      // Landing lock: once a thrown swipe's momentum is fading (events under half their peak) and
+      // it's moving slowly, it commits to the card it's on -- the last trickle of momentum
+      // can't tip it over halfway into the next card. Pushing again unlocks it.
+      const size = Math.abs(dx);
+      if (size > g.xpeak) { g.xpeak = size; g.xlow = size; } else g.xlow = Math.min(g.xlow, size);
+      if (g.lock !== null && size >= g.xlow * 2 + 10) {
+        g.lock = null; g.xpeak = size; g.xlow = size;
+        dbg('scroll: pushed again, landing unlocked');
       }
       wheelRaw += dx / stepPx();
+      if (g.lock !== null) wheelRaw = Math.max(g.lock - 0.45, Math.min(g.lock + 0.45, wheelRaw));
       // Swipe speed (cards a second, over the last ~100 ms) scales the detents away: a fast
       // swipe follows the fingers 1:1 with no catching on every card, and the pull fades back
       // in as it slows, so the touchpad's own momentum eases into the card you land on.
@@ -814,6 +936,14 @@
       const s0 = wheelSamples[0], span = now - s0.t;
       const speed = span > 0 ? Math.abs(wheelRaw - s0.raw) / span * 1000 : 0;
       const fast = Math.max(0, Math.min(1, (speed - 2) / 6));   // 2 cards/s = detents, 8+ = free
+      g.xmax = Math.max(g.xmax, speed);
+      // only a thrown swipe (one that went over 4 cards/s) locks: a slow pull toward the next
+      // card keeps the plain "past halfway = next card" detents
+      if (g.lock === null && g.xmax > 4 && size < g.xpeak * 0.5 && speed < 3) {
+        g.lock = Math.round(wheelRaw);
+        wheelRaw = Math.max(g.lock - 0.45, Math.min(g.lock + 0.45, wheelRaw));
+        dbg('scroll: landing locked on card ' + (mod(wheelBase + g.lock, row().cards.length) % row().real.length + 1));
+      }
       const pull = PULL + (1 - PULL) * fast;
       const near = Math.round(wheelRaw);   // past halfway = the next card, straight away
       r.target = wheelBase + near + pull * (wheelRaw - near);
@@ -821,6 +951,28 @@
       dirty = true;
       clearTimeout(wheelTimer);
       wheelTimer = setTimeout(wheelSettle, 90);
+    }
+    window.addEventListener('wheel', (e) => {
+      if (overlayOpen()) return;   // sheets and the picker scroll themselves
+      e.preventDefault();
+      const now = performance.now();
+      const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1;
+      const dx = e.deltaX * unit, dy = e.deltaY * unit;
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (dbgOn) { dbgWheel.push({ t: now, dx, dy }); dbgLastWheel = { t: now, dx, dy, mode: e.deltaMode }; }
+      if (now - g.last > 160) newGesture();
+      g.last = now;
+      // a clear push on the other axis starts a new gesture there
+      if (g.axis === 'x' && ay > 10 && ay > ax * 2) newGesture('y');
+      else if (g.axis === 'y' && ax > 10 && ax > ay * 2) newGesture('x');
+      if (!g.axis) {   // decide from the first ~6 px of movement
+        g.ax += ax; g.ay += ay;
+        if (Math.max(g.ax, g.ay) < 6) return;
+        g.axis = g.ax > g.ay ? 'x' : 'y';
+        dbg('scroll: locks ' + (g.axis === 'x' ? 'sideways' : 'up/down') + ' (x ' + g.ax.toFixed(0) + ', y ' + g.ay.toFixed(0) + ')');
+      }
+      if (g.axis === 'y') wheelUpDown(dy);
+      else wheelSideways(dx, now);
     }, { passive: false });
 
     // ---- Keyboard ----
@@ -841,15 +993,67 @@
         else if (e.key === 'ArrowUp') { scrollSheet(-1); e.preventDefault(); }
         return;
       }
+      dbg('key ' + e.key);
       if (e.key === 'ArrowRight') step(1);
       else if (e.key === 'ArrowLeft') step(-1);
       else if (e.key === 'ArrowDown') setRow(cur + 1);
       else if (e.key === 'ArrowUp') setRow(cur - 1);
       else if (e.key === 'p' || e.key === 'P') openPicker();
-      else if ((e.key === 'Enter' || e.key === ' ') && !e.target.closest('button')) launch();
+      else if ((e.key === 'Enter' || e.key === ' ') && !(e.target.closest && e.target.closest('button'))) launch();
       else return;
       e.preventDefault();
     });
+
+    // ---- INPUT DEBUG overlay ----
+    // The MICKLECADE row's INPUT DEBUG card turns it on and off (remembered in
+    // micklecade.inputDebug). It shows the row's position, each scroll event and what the
+    // launcher decided about it, finger drags, keys and controller buttons, plus a graph of
+    // the last 2.5 s of scroll events. (var, not let: dbg() runs during start-up.)
+    var dbgOn = false, dbgLines = [], dbgWheel = [], dbgLastWheel = null;
+    const dbgEl = document.querySelector('.dbg');
+    const dbgCanvas = dbgEl.querySelector('canvas'), dbgCtx = dbgCanvas.getContext('2d');
+    const dbgState = dbgEl.querySelector('.dbg-state'), dbgLogEl = dbgEl.querySelector('.dbg-log');
+    function dbg(msg) {
+      if (!dbgOn) return;
+      dbgLines.unshift((performance.now() / 1000).toFixed(2) + '  ' + msg);
+      if (dbgLines.length > 12) dbgLines.length = 12;
+      dbgLogEl.textContent = dbgLines.join('\n');
+    }
+    function dbgToggle(on) {
+      dbgOn = on;
+      dbgEl.hidden = !on;
+      dbgLines = []; dbgWheel = []; dbgLastWheel = null;
+      try { localStorage.setItem('micklecade.inputDebug', on ? '1' : ''); } catch (e) {}
+      dbg('input debug on');
+    }
+    function dbgFrame(now) {
+      const r = row(), f = (n) => (n >= 0 ? ' ' : '') + n.toFixed(2);
+      const w = dbgLastWheel;
+      const lines = [
+        'row    ' + r.name + '   pos' + f(r.pos) + '  target' + f(r.target) + '  glide ' + glide,
+        'scroll ' + (w ? 'dx ' + w.dx.toFixed(1) + '  dy ' + w.dy.toFixed(1) + '  mode ' + w.mode + '  ' + Math.round(now - w.t) + ' ms ago' : '(none yet)'),
+        'gesture ' + (g.axis ? (g.axis === 'x' ? 'sideways' : 'up/down') : '-') + '  acc ' + Math.round(accY) + '/60' +
+          (g.done ? '  DONE peak ' + g.peak.toFixed(0) + ' low ' + g.low.toFixed(0) + ' ignored ' + (g.ignored || 0) : ''),
+        'sideways raw ' + wheelRaw.toFixed(2) + '  base ' + wheelBase + (wheelX ? '  (sliding)' : '') + (g.lock != null && wheelX ? '  LOCKED' : ''),
+        'drag   ' + (drag ? drag.touch ? 'touch ' : 'mouse ' : '-') + (drag ? (drag.axis || 'deciding') + '  dx ' + Math.round(drag.dx || 0) + ' dy ' + Math.round(drag.dy || 0) : ''),
+      ];
+      const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+      lines.push('pad    ' + (pads.length ? pads[0].id.slice(0, 28) + '  lx ' + pads[0].axes[0].toFixed(2) + ' ly ' + pads[0].axes[1].toFixed(2) : 'none'));
+      dbgState.textContent = lines.join('\n');
+      // graph: bars from the middle line, up/down blue, sideways orange
+      while (dbgWheel.length && now - dbgWheel[0].t > 2500) dbgWheel.shift();
+      const cw = dbgCanvas.width, ch = dbgCanvas.height, mid = ch / 2;
+      dbgCtx.clearRect(0, 0, cw, ch);
+      dbgCtx.fillStyle = 'rgba(255,255,255,.25)';
+      dbgCtx.fillRect(0, mid, cw, 1);
+      dbgWheel.forEach((ev) => {
+        const x = Math.round((ev.t - (now - 2500)) / 2500 * (cw - 2));
+        const sy = Math.max(-mid, Math.min(mid, ev.dy * mid / 60));
+        const sx = Math.max(-mid, Math.min(mid, ev.dx * mid / 60));
+        dbgCtx.fillStyle = '#7fd8ff'; dbgCtx.fillRect(x, mid, 2, -sy);
+        dbgCtx.fillStyle = '#ffb35c'; dbgCtx.fillRect(x + 1, mid, 1, -sx);
+      });
+    }
 
     // ---- Each frame: slide the cards, and read the Xbox 360 controller ----
     // D-pad/left stick left-right (hold to repeat) and LB/RB move along, up-down changes row,
@@ -881,6 +1085,11 @@
         holdDir = 0;
       } else if (hasPad) {
         Pad360.poll();
+        if (dbgOn) {
+          Object.keys(Pad360.BTN).forEach((k) => { if (Pad360.pressed(Pad360.BTN[k])) dbg('pad ' + k); });
+          if (Pad360.dxPressed()) dbg('pad stick x ' + Pad360.dxPressed());
+          if (Pad360.dyPressed()) dbg('pad stick y ' + Pad360.dyPressed());
+        }
         if (Pad360.pressed(Pad360.BTN.Y)) openPicker();
         const dir = Pad360.dx();
         if (dir !== holdDir) {
@@ -905,6 +1114,7 @@
         }
         if (dirty) { layout(r); dirty = false; }
       }
+      if (dbgOn) dbgFrame(t);
       requestAnimationFrame(loop);
     }
 
@@ -918,6 +1128,7 @@
     } catch (e) {}
     rows[startRow].pos = rows[startRow].target = startIdx;
     window.addEventListener('resize', measure);
+    try { if (localStorage.getItem('micklecade.inputDebug')) dbgToggle(true); } catch (e) {}
     setRow(startRow);
     measure();
     updateBadge();
