@@ -546,40 +546,79 @@
     }
     if (bx1 >= bx0) markDirty(bx0 - 1, by0 - 1, bx1 + 1, by1 + 1);
   }
-  // ---- PALETTE KNIFE: the blade really moves paint. It's split into cells along its edge; each cell carries a volume
-  // of paint and its colour. The blade rides a small gap above the paper (thicker paint slider = bigger gap): wet paint
-  // standing above the gap is scraped up into the blade, and the blade's paint fills in below the gap -- so it spreads
-  // paint out, pushes and pulls what's already there, and blends colours by how much of each there is (by volume, as
-  // pigment mixes). Dry paint can't be moved, only spread over. The canvas weave's dips keep a little paint when you
-  // scrape. Whatever's left on the blade when you lift it stays there as a heap. Slider all the way down = a clean knife.
+  // ---- PALETTE KNIFE: the blade really moves paint. It's split into cells along its edge; each cell carries paint.
+  // The blade rides a small gap above the paper (thicker paint slider = bigger gap): wet paint standing above the gap is
+  // scraped up onto the blade, and the blade's paint fills in below the gap -- so it spreads paint out and pushes and
+  // pulls what's already there. Each cell keeps two paints apart: its own load (c, v) and what it scraped up (pc, pv).
+  // A knife folds colours together without stirring them, so it lays them down in streaks (lanes along the blade that
+  // wander slowly) and only slowly mixes them -- not one muddy average. Wet paint under the blade gets pressed and
+  // smeared with the blade's paint every pass. Dry paint can't be moved, only spread over. The canvas weave's dips
+  // keep a little paint when you scrape. What's left on the blade when you lift it stays as a heap.
+  // Slider all the way down = a clean knife.
   function knifeStart(st) {
     const oil = st.m === 'oil', L = st.size * 1.1;
     const n = Math.max(8, Math.min(48, Math.round(2 * L / 1.5)));
     const cw = 2 * L / n;
     const k = { n, cw, L, W: Math.max(1.5, st.size * 0.22), c: new Float32Array(n * 3), v: new Float32Array(n),
+      pc: new Float32Array(n * 3), pv: new Float32Array(n), mc: new Float32Array(3),
       gap: oil ? 0.06 + st.amt * 0.66 : 0.05 + st.amt * 0.41 };
     const a = st.amt < 0.06 ? 0 : st.amt;
     const v0 = a * cw * (250 + 650 * a) * (oil ? 0.6 : 0.42);
-    for (let j = 0; j < n; j++) { k.v[j] = v0; k.c[j * 3] = st.rgb[0]; k.c[j * 3 + 1] = st.rgb[1]; k.c[j * 3 + 2] = st.rgb[2]; }
+    for (let j = 0; j < n; j++) {
+      k.v[j] = v0;
+      for (let q = 0; q < 3; q++) { k.c[j * 3 + q] = st.rgb[q]; k.pc[j * 3 + q] = st.rgb[q]; }
+    }
     k.cap = cw * 260;
     // a real blade isn't perfectly straight: each cell sits a little higher or lower, so scrapes come out streaky
     const r = rng((Math.random() * 1e9) | 0);
     k.gc = new Float32Array(n);
     for (let j = 0; j < n; j++) k.gc[j] = 0.8 + 0.4 * r();
     for (let pass = 0; pass < 2; pass++) for (let j = 1; j < n - 1; j++) k.gc[j] = (k.gc[j - 1] + 2 * k.gc[j] + k.gc[j + 1]) / 4;
+    // the streak lanes: a random value per cell, smoothed a little so a lane is a few cells wide, spread back out to 0..1
+    k.ln = new Float32Array(n); k.lp = new Float32Array(n);
+    for (let j = 0; j < n; j++) { k.ln[j] = r(); k.lp[j] = r() * 6.283; }
+    for (let pass = 0; pass < 3; pass++) for (let j = 1; j < n - 1; j++) k.ln[j] = (k.ln[j - 1] + 2 * k.ln[j] + k.ln[j + 1]) / 4;
+    let lo = 1, hi = 0;
+    for (let j = 0; j < n; j++) { lo = Math.min(lo, k.ln[j]); hi = Math.max(hi, k.ln[j]); }
+    for (let j = 0; j < n; j++) k.ln[j] = (k.ln[j] - lo) / Math.max(1e-3, hi - lo);
     st.kn = k;
     // how thick each pixel was before this stroke, so a thin scrape only half-covers what's under it
     if (!tubeBase) { tubeBase = new Float32Array(N); tubeSeen = new Uint8Array(N); } else tubeSeen.fill(0);
   }
+  // how much of the scraped-up paint (vs the knife's own) goes down at this spot on the blade: lanes, not an average
+  function knifeLane(k, j, travel) {
+    const V = k.v[j] + k.pv[j];
+    if (V < 1e-6) return 0;
+    const q = k.pv[j] / V;
+    const ns = k.ln[j] + 0.18 * Math.sin(travel * 0.025 + k.lp[j]);
+    const t = 0.5 + (q - ns) * 2.6;
+    return t < 0 ? 0 : t > 1 ? 1 : t;
+  }
+  // the colour cell j lays down when tp of it comes from the scraped paint
+  function knifeMix(k, jo, tp) {
+    const m = k.mc;
+    m[0] = k.c[jo]; m[1] = k.c[jo + 1]; m[2] = k.c[jo + 2];
+    km(m, 0, k.pc[jo], k.pc[jo + 1], k.pc[jo + 2], tp);
+    return m;
+  }
+  // take `amt` of paint off cell j, tp of it from the scraped paint (the rest from its own load)
+  function knifeTake(k, j, amt, tp) {
+    let a = amt * tp, b = amt - a;
+    if (a > k.pv[j]) { b += a - k.pv[j]; a = k.pv[j]; }
+    if (b > k.v[j]) { a = Math.min(k.pv[j], a + b - k.v[j]); b = k.v[j]; }
+    k.pv[j] -= a; k.v[j] -= b;
+  }
   function knifeStamp(st, x, y) {
     const k = st.kn; if (!k) return;
     const oil = st.m === 'oil', dryT = oil ? 240 : 5, medium = oil ? OIL : ACRYLIC;
-    const L = k.L, Wd = k.W, n = k.n, cv = k.c, vol = k.v;
+    const L = k.L, Wd = k.W, n = k.n, cv = k.c, vol = k.v, pc = k.pc, pv = k.pv;
     const px = -st.dy, py = st.dx;
     const ext = L + Wd;
     const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
     const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
     const tooth = S.ground.tooth;
+    const lane = new Float32Array(n);
+    for (let j = 0; j < n; j++) lane[j] = knifeLane(k, j, st.travel);
     for (let yy = y0; yy <= y1; yy++) {
       for (let xx = x0; xx <= x1; xx++) {
         const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
@@ -594,55 +633,72 @@
         const mov = Math.max(0, S.imp[i] - tubeBase[i]);
         const g = k.gap * k.gc[j] + tooth * (1 - S.gH[i]) * 0.14;      // the blade can't reach into the weave's dips
         if (mov > g) {
-          // scrape: paint above the gap goes onto the blade, mixed in by volume
+          // scrape: paint above the gap goes onto the blade, kept with the other scraped paint
           const ex = (mov - g) * f * 0.6;
-          const tv = vol[j] + ex;
-          if (tv > 1e-6) km(cv, jo, S.col[o], S.col[o + 1], S.col[o + 2], ex / tv);
-          vol[j] = tv; S.imp[i] -= ex;
-          // the blade's paint is pressed into what's left: trade a little both ways (height stays the same), so the
-          // blade's colour streaks into the wet paint instead of vanishing under it
-          if (vol[j] > 1e-4) {
-            const e = Math.min(vol[j] * 0.04, S.imp[i] * 0.45) * f;
-            if (e > 1e-5) {
-              const pr = S.col[o], pg = S.col[o + 1], pb = S.col[o + 2];
-              km(S.col, o, cv[jo], cv[jo + 1], cv[jo + 2], e / Math.max(e, S.imp[i]));
-              km(cv, jo, pr, pg, pb, e / vol[j]);
-            }
-          }
+          const tv = pv[j] + ex;
+          if (tv > 1e-6) km(pc, jo, S.col[o], S.col[o + 1], S.col[o + 2], ex / tv);
+          pv[j] = tv; S.imp[i] -= ex;
           S.wetT[i] = S.now + dryT;
-        } else if (vol[j] > 0) {
+        } else if (vol[j] + pv[j] > 0) {
           // spread: the blade's paint fills in up to the gap (more if the blade is overloaded: a pushed heap trails off it)
-          const over = vol[j] > k.cap ? (vol[j] - k.cap) / k.cap : 0;
+          const V = vol[j] + pv[j];
+          const over = V > k.cap ? (V - k.cap) / k.cap : 0;
           // as the blade runs low it lays less, so the stroke tapers off instead of stopping dead
-          const low = Math.min(1, vol[j] / (k.cw * 40));
+          const low = Math.min(1, V / (k.cw * 40));
           const want = (g - mov) * f * 0.4 * (0.25 + 0.75 * low) + over * 0.05 * f;
-          const dep = Math.min(want, vol[j] * 0.08);
+          const dep = Math.min(want, V * 0.08);
           if (dep > 0.0005) {
             // wet: colours mix by volume. Dry underneath: the new film covers by its thickness (thin scrapes show through)
             let t;
             if (wasWet) t = dep / (mov + dep);
             else { const c0 = mov / (mov + 0.06), c1 = (mov + dep) / (mov + dep + 0.06); t = (c1 - c0) / (1 - c0); }
-            km(S.col, o, cv[jo], cv[jo + 1], cv[jo + 2], t);
-            S.imp[i] += dep; vol[j] -= dep;
+            const m = knifeMix(k, jo, lane[j]);
+            km(S.col, o, m[0], m[1], m[2], t);
+            knifeTake(k, j, dep, lane[j]);
+            S.imp[i] += dep;
             if (S.imp[i] > 3.5) S.imp[i] = 3.5;
             S.wetT[i] = S.now + dryT;
             if (dep > 0.01) S.top[i] = medium;
           }
         }
+        // wet paint under the blade gets pressed and smeared: a little of the blade's paint (in its lane) goes in and the
+        // same amount of what's there comes up, every pass -- so scraped and spread spots blend instead of speckling
+        if (S.wetT[i] > S.now && S.imp[i] > 0.02 && vol[j] + pv[j] > 1e-3) {
+          const V = vol[j] + pv[j];
+          const e = Math.min(V * 0.01, S.imp[i] * 0.1) * f;
+          if (e > 1e-5) {
+            const pr = S.col[o], pg = S.col[o + 1], pb = S.col[o + 2];
+            const m = knifeMix(k, jo, lane[j]);
+            km(S.col, o, m[0], m[1], m[2], e / S.imp[i]);
+            knifeTake(k, j, e, lane[j]);
+            const tv = pv[j] + e;
+            km(pc, jo, pr, pg, pb, e / tv);
+            pv[j] = tv;
+          }
+        }
       }
     }
-    // the paint on the blade slowly runs together along the edge
     for (let q = 0; q < n - 1; q++) {
-      const a = q * 3, b = a + 3, va = vol[q], vb = vol[q + 1];
-      if (va + vb < 1e-6) continue;
-      const m = 0.04;
-      km(cv, a, cv[b], cv[b + 1], cv[b + 2], m * vb / (va + vb));
-      km(cv, b, cv[a], cv[a + 1], cv[a + 2], m * va / (va + vb));
-      // and the volume itself flows a little toward the emptier cell (colour goes with it)
-      const fl = (va - vb) * 0.06;
-      if (fl > 0) { if (vb + fl > 1e-6) km(cv, b, cv[a], cv[a + 1], cv[a + 2], fl / (vb + fl)); }
-      else if (fl < 0) { if (va - fl > 1e-6) km(cv, a, cv[b], cv[b + 1], cv[b + 2], -fl / (va - fl)); }
-      vol[q] -= fl; vol[q + 1] += fl;
+      const a = q * 3, b = a + 3;
+      // the paint on the blade slowly runs together along the edge, and its volume flows a little toward the emptier cell
+      for (const [C, Vv] of [[cv, vol], [pc, pv]]) {
+        const va = Vv[q], vb = Vv[q + 1];
+        if (va + vb < 1e-6) continue;
+        km(C, a, C[b], C[b + 1], C[b + 2], 0.04 * vb / (va + vb));
+        km(C, b, C[a], C[a + 1], C[a + 2], 0.04 * va / (va + vb));
+        const fl = (va - vb) * 0.06;
+        if (fl > 0) { if (vb + fl > 1e-6) km(C, b, C[a], C[a + 1], C[a + 2], fl / (vb + fl)); }
+        else if (fl < 0) { if (va - fl > 1e-6) km(C, a, C[b], C[b + 1], C[b + 2], -fl / (va - fl)); }
+        Vv[q] -= fl; Vv[q + 1] += fl;
+      }
+    }
+    // and the two paints fold into each other only slowly
+    for (let j = 0; j < n; j++) {
+      const mv = pv[j] * 0.004;
+      if (mv <= 0) continue;
+      const tv = vol[j] + mv;
+      km(cv, j * 3, pc[j * 3], pc[j * 3 + 1], pc[j * 3 + 2], mv / tv);
+      vol[j] = tv; pv[j] -= mv;
     }
     markDirty(x0 - 1, y0 - 1, x1 + 1, y1 + 1);
   }
@@ -652,16 +708,20 @@
     const oil = st.m === 'oil', medium = oil ? OIL : ACRYLIC, dryT = oil ? 240 : 5;
     const L = k.L, Wd = k.W, n = k.n;
     const px = -st.dy, py = st.dx, x = st.x, y = st.y;
+    const tot = new Float32Array(n);
     let any = false;
-    for (let j = 0; j < n; j++) if (k.v[j] > k.cw * 0.5) { any = true; break; }
+    for (let j = 0; j < n; j++) { tot[j] = k.v[j] + k.pv[j]; if (tot[j] > k.cw * 0.5) any = true; }
     if (!any) return;
     const ext = L + Wd * 6 + 8;
     const x0 = Math.max(0, Math.floor(x - ext)), x1 = Math.min(PW - 1, Math.ceil(x + ext));
     const y0 = Math.max(0, Math.floor(y - ext)), y1 = Math.min(PH - 1, Math.ceil(y + ext));
     // a low, rounded heap: a tall narrow ridge catches the light as bright white lines that look like missing paint
     const depth = Math.max(7, Wd * 4.5);
-    const sv = new Float32Array(n);
-    for (let j = 0; j < n; j++) sv[j] = (k.v[Math.max(0, j - 2)] + k.v[Math.max(0, j - 1)] * 2 + k.v[j] * 3 + k.v[Math.min(n - 1, j + 1)] * 2 + k.v[Math.min(n - 1, j + 2)]) / 9;
+    const sv = new Float32Array(n), lane = new Float32Array(n);
+    for (let j = 0; j < n; j++) {
+      sv[j] = (tot[Math.max(0, j - 2)] + tot[Math.max(0, j - 1)] * 2 + tot[j] * 3 + tot[Math.min(n - 1, j + 1)] * 2 + tot[Math.min(n - 1, j + 2)]) / 9;
+      lane[j] = knifeLane(k, j, st.travel);
+    }
     for (let yy = y0; yy <= y1; yy++) {
       for (let xx = x0; xx <= x1; xx++) {
         const ox = xx + 0.5 - x, oy = yy + 0.5 - y;
@@ -673,7 +733,8 @@
         if (h < 0.005) continue;
         const i = yy * PW + xx, o = i * 3;
         const wet = S.wetT[i] > S.now, mov = wet ? S.imp[i] : 0;
-        km(S.col, o, k.c[jo], k.c[jo + 1], k.c[jo + 2], wet ? h / (mov + h) : Math.min(1, h / 0.05));
+        const m = knifeMix(k, jo, lane[j]);
+        km(S.col, o, m[0], m[1], m[2], wet ? h / (mov + h) : Math.min(1, h / 0.05));
         S.imp[i] = Math.min(3.5, S.imp[i] + h); S.wetT[i] = S.now + dryT; S.top[i] = medium;
       }
     }
