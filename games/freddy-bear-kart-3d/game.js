@@ -30,7 +30,7 @@
   function blankTrack() { return { name: '', theme: 'meadow', hills: 1, cells: [[2, 6]], extras: {}, props: {}, closed: false }; }
   function loadSave() {
     const s = {
-      look: [{ racer: 0, hat: 'none', paint: 'own', stick: 1, assist: 0 }, { racer: 2, hat: 'none', paint: 'own', stick: 1, assist: 0 }],
+      look: [{ racer: 0, kart: 'classic', hat: 'none', paint: 'own', stick: 1, assist: 0 }, { racer: 2, kart: 'classic', hat: 'none', paint: 'own', stick: 1, assist: 0 }],
       speed: 0, players: 1, music: true, coins: 0, gold: false, gfx: 'auto',
       my: [blankTrack(), blankTrack(), blankTrack()], best: {}, cups: {}, gp: {},
     };
@@ -219,6 +219,8 @@
   scene.fog = new THREE.Fog(0x8fd8ff, 220, 820);
 
   const camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 1800);
+  // open the page with #devcam to steer the camera from the console (for checking scenery)
+  const DEV_CAM = location.hash === '#devcam' ? (window.devCam = { on: false, pos: [0, 30, 0], look: [0, 0, 0], world: () => world, build: (d) => buildWorld(d), loopFrom: (x, y, m) => loopFrom(x, y, m) }) : null;
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x6a8a4a, 1.9);
   scene.add(hemi);
@@ -453,21 +455,49 @@
     { id: 'top', name: 'TOP HAT', coins: 160 },
     { id: 'crown', name: 'CROWN', coins: 250 },
   ];
-  const PAINTS = [
-    { id: 'own', name: 'OWN COLOUR', coins: 0 },
-    { id: 'cherry', name: 'CHERRY', coins: 15, color: 0xff3b4f },
-    { id: 'mint', name: 'MINT', coins: 40, color: 0x6dffc0 },
-    { id: 'sky', name: 'SKY', coins: 80, color: 0x4fb8ff },
-    { id: 'grape', name: 'GRAPE', coins: 120, color: 0x9a5cff },
-    { id: 'rainbow', name: 'RAINBOW', coins: 200 },
-    { id: 'gold', name: 'GOLDEN', gold: true, color: 0xffcc22 },
+  // every colour comes plain, GLOSSY (a wet-look shine) and SPARKLE (metal flakes that glint as it turns)
+  const PAINTS = (() => {
+    const base = [
+      { id: 'own', name: 'OWN COLOUR', coins: 0 },
+      { id: 'cherry', name: 'CHERRY', coins: 15, color: 0xff3b4f },
+      { id: 'mint', name: 'MINT', coins: 40, color: 0x6dffc0 },
+      { id: 'black', name: 'BLACK', coins: 50, color: 0x1c1f2a },
+      { id: 'white', name: 'WHITE', coins: 50, color: 0xf2f4fa },
+      { id: 'pink', name: 'PINK', coins: 60, color: 0xff6fc8 },
+      { id: 'sky', name: 'SKY', coins: 80, color: 0x4fb8ff },
+      { id: 'silver', name: 'SILVER', coins: 100, color: 0xc8ced8 },
+      { id: 'grape', name: 'GRAPE', coins: 120, color: 0x9a5cff },
+      { id: 'rainbow', name: 'RAINBOW', coins: 200, rainbow: true },
+    ];
+    const out = [];
+    for (const b of base) {
+      out.push(b);
+      out.push(Object.assign({}, b, { id: 'g-' + b.id, name: 'GLOSSY ' + b.name, coins: b.coins + 30, finish: 'gloss' }));
+      out.push(Object.assign({}, b, { id: 's-' + b.id, name: 'SPARKLE ' + b.name, coins: b.coins + 60, finish: 'sparkle' }));
+    }
+    out.push({ id: 'gold', name: 'GOLDEN', gold: true, color: 0xffcc22 });
+    return out;
+  })();
+  // kart bodies: each one drives differently (multiplies the driver's own speed / zoom / turn).
+  // heavy karts push lighter ones about when they bump, and get pushed less themselves.
+  const KARTS = [
+    { id: 'classic', name: 'CLASSIC', coins: 0,   top: 1,    acc: 1,    turn: 1,    weight: 1,   say: 'A bit of everything' },
+    { id: 'bubble',  name: 'BUBBLE',  coins: 0,   top: 0.96, acc: 1.04, turn: 1.16, weight: 0.8, say: 'Turns super tight' },
+    { id: 'buggy',   name: 'BUGGY',   coins: 30,  top: 0.97, acc: 1.18, turn: 1.0,  weight: 0.9, say: 'Zooms off the line' },
+    { id: 'rocket',  name: 'ROCKET',  coins: 90,  top: 1.07, acc: 0.88, turn: 0.9,  weight: 1,   say: 'Fastest, but wide turns' },
+    { id: 'truck',   name: 'TRUCK',   coins: 150, top: 1.02, acc: 0.86, turn: 0.92, weight: 1.6, say: 'Big and heavy: bump them away!' },
+    { id: 'bike',    name: 'MOTORBIKE', coins: 120, top: 1.04, acc: 1.08, turn: 1.08, weight: 0.7, say: 'Quick and nimble, but light' },
   ];
+  const kartOf = (id) => KARTS.find((k) => k.id === id) || KARTS[0];
+  // a driver in a kart: their stats times the kart's
+  const kartStats = (d, kid) => { const kt = kartOf(kid); return Object.assign({}, d, { top: d.top * kt.top, acc: d.acc * kt.acc, turn: d.turn * kt.turn, weight: kt.weight, kart: kt.id }); };
   const isUnlocked = (it) => (it.gold ? save.gold : save.coins >= (it.coins || 0));
-  const unlockedSet = () => HATS.concat(PAINTS).filter(isUnlocked).map((it) => it.name);
+  const unlockedSet = () => HATS.concat(PAINTS, KARTS).filter(isUnlocked).map((it) => it.name);
   save.look.forEach((l, i) => {
     if (!(l.racer >= 0 && l.racer < RACERS.length)) l.racer = i ? 2 : 0;
     if (!HATS.some((h) => h.id === l.hat && isUnlocked(h))) l.hat = 'none';
     if (!PAINTS.some((p) => p.id === l.paint && isUnlocked(p))) l.paint = 'own';
+    if (!KARTS.some((k) => k.id === l.kart && isUnlocked(k))) l.kart = 'classic';
   });
   if (save.look[1].racer === save.look[0].racer) save.look[1].racer = (save.look[0].racer + 2) % RACERS.length;
   if (!(save.speed >= 0 && save.speed < 3)) save.speed = 0;
@@ -504,6 +534,9 @@
   // material changes or glows (the kart paint, gold) get one mesh per material. Anything in
   // `keep` (moving parts like wheels, arms, ears, the boost flame) is left alone.
   const vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  // the GOLDEN paint turns the whole kart gold: tyres, hubs, seat, frame and all (the dark parts go deep gold)
+  const goldTrimMat = new THREE.MeshPhongMaterial({ vertexColors: true, color: 0xffd23a, emissive: 0x7a5200,
+    specular: 0xfff0b0, shininess: 90 });
   function bake(group, keep = [], own = []) {
     const buckets = new Map();
     const rel = new THREE.Matrix4();
@@ -596,24 +629,71 @@
     const g = new THREE.Group();
     const tilt = new THREE.Group();
     g.add(tilt);
-    const paint = lam(def.kart), fur = lam(def.fur), belly = lam(def.belly), earIn = lam(def.earIn);
+    const paint = new THREE.MeshPhongMaterial({ color: def.kart, shininess: 12, specular: 0x111111 });
+    const fur = lam(def.fur), belly = lam(def.belly), earIn = lam(def.earIn);
 
-    // kart
-    part(tilt, GEO.box, paint, 0, 0.5, 0, 1.7, 0.42, 2.7);
-    part(tilt, GEO.box, paint, 0, 0.66, 1.2, 1.1, 0.36, 0.8);
-    part(tilt, GEO.box, MAT.white, 0, 0.86, 1.2, 0.5, 0.06, 0.82);
-    part(tilt, GEO.box, MAT.dark, 0, 0.5, -1.4, 1.5, 0.3, 0.2);
-    part(tilt, GEO.box, MAT.dark, -0.6, 0.9, -1.25, 0.14, 0.5, 0.14);
-    part(tilt, GEO.box, MAT.dark, 0.6, 0.9, -1.25, 0.14, 0.5, 0.14);
-    part(tilt, GEO.box, paint, 0, 1.18, -1.3, 1.8, 0.1, 0.5);
+    // kart bodies (one shows at a time: the player's pick)
+    const bodies = {};
+    const body = (id) => { const b = new THREE.Group(); b.visible = id === 'classic'; tilt.add(b); bodies[id] = b; return b; };
+    let b = body('classic');
+    part(b, GEO.box, paint, 0, 0.5, 0, 1.7, 0.42, 2.7);
+    part(b, GEO.box, paint, 0, 0.66, 1.2, 1.1, 0.36, 0.8);
+    part(b, GEO.box, MAT.white, 0, 0.86, 1.2, 0.5, 0.06, 0.82);
+    part(b, GEO.box, MAT.dark, 0, 0.5, -1.4, 1.5, 0.3, 0.2);
+    part(b, GEO.box, MAT.dark, -0.6, 0.9, -1.25, 0.14, 0.5, 0.14);
+    part(b, GEO.box, MAT.dark, 0.6, 0.9, -1.25, 0.14, 0.5, 0.14);
+    part(b, GEO.box, paint, 0, 1.18, -1.3, 1.8, 0.1, 0.5);
+    // BUBBLE: a round little pod with a clear canopy ring
+    b = body('bubble');
+    part(b, GEO.sphere, paint, 0, 0.62, 0.05, 0.95, 0.42, 1.45);
+    part(b, GEO.sphere, MAT.white, 0, 0.72, 1.05, 0.5, 0.2, 0.42);
+    part(b, GEO.sphere, MAT.dark, 0, 0.55, -1.3, 0.55, 0.22, 0.2);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.07, 6, 18), MAT.white);
+    ring.rotation.x = PI / 2; ring.position.set(0, 0.95, -0.2); b.add(ring);
+    // BUGGY: a low tub, a roll cage and a big spare tyre on the back
+    b = body('buggy');
+    part(b, GEO.box, paint, 0, 0.48, 0.1, 1.6, 0.36, 2.4);
+    part(b, GEO.box, paint, 0, 0.6, 1.25, 1.3, 0.26, 0.5);
+    for (const sx of [-0.7, 0.7]) {
+      part(b, GEO.box, MAT.dark, sx, 1.3, -0.7, 0.1, 1.3, 0.1);
+      const bar = part(b, GEO.box, MAT.dark, sx, 1.5, -0.1, 0.1, 0.1, 1.3); bar.rotation.x = 0.35;
+    }
+    part(b, GEO.box, MAT.dark, 0, 1.95, -0.7, 1.5, 0.1, 0.1);
+    const spare = part(b, GEO.wheel, MAT.tyre, 0, 0.95, -1.45, 1.1, 0.8, 0.8); spare.rotation.y = PI / 2;
+    // ROCKET: long and low, a pointy nose, fins and a big exhaust
+    b = body('rocket');
+    part(b, GEO.box, paint, 0, 0.45, -0.1, 1.4, 0.34, 2.6);
+    const nose = part(b, GEO.cone, paint, 0, 0.5, 1.75, 0.55, 1.2, 0.34); nose.rotation.x = PI / 2;
+    part(b, GEO.box, MAT.white, 0, 0.64, 0.2, 0.3, 0.04, 2.4);
+    for (const sx of [-1, 1]) { const fin = part(b, GEO.box, paint, sx * 0.62, 1.0, -1.25, 0.08, 0.8, 0.6); fin.rotation.z = sx * 0.3; }
+    const ex = part(b, GEO.cyl, MAT.dark, 0, 0.55, -1.55, 0.32, 0.5, 0.32); ex.rotation.x = PI / 2;
+    // TRUCK: a big tall box with a grille, bull bar and stacks
+    b = body('truck');
+    part(b, GEO.box, paint, 0, 0.72, 0, 1.95, 0.75, 2.9);
+    part(b, GEO.box, MAT.dark, 0, 0.75, 1.47, 1.5, 0.45, 0.06);
+    for (let gx = -0.6; gx <= 0.61; gx += 0.3) part(b, GEO.box, MAT.white, gx, 0.75, 1.5, 0.06, 0.4, 0.04);
+    part(b, GEO.box, MAT.hub, 0, 0.42, 1.62, 1.8, 0.14, 0.14);
+    for (const sx of [-0.78, 0.78]) part(b, GEO.cyl, MAT.hub, sx, 1.45, -1.2, 0.1, 0.9, 0.1);
+    // MOTORBIKE: a slim frame on two wheels, a fuel tank, a seat, a front fairing and handlebars
+    b = body('bike');
+    part(b, GEO.box, MAT.hub, 0, 0.55, 0.05, 0.22, 0.18, 2.2);
+    part(b, GEO.sphere, paint, 0, 0.92, 0.55, 0.36, 0.26, 0.6);
+    part(b, GEO.box, MAT.dark, 0, 0.78, -0.35, 0.42, 0.14, 0.9);
+    const fair = part(b, GEO.sphere, paint, 0, 1.0, 1.15, 0.42, 0.42, 0.3); fair.rotation.x = -0.3;
+    part(b, GEO.sphere, MAT.white, 0, 1.0, 1.42, 0.14, 0.12, 0.06);
+    part(b, GEO.box, MAT.dark, 0, 1.3, 0.95, 1.2, 0.07, 0.07);
+    const fork = part(b, GEO.box, MAT.hub, 0, 0.85, 1.2, 0.12, 0.8, 0.1); fork.rotation.x = -0.35;
+    part(b, GEO.box, paint, 0, 0.98, -1.15, 0.36, 0.08, 0.6);
+    const pipe = part(b, GEO.cyl, MAT.hub, 0.3, 0.45, -0.8, 0.09, 1.0, 0.09); pipe.rotation.x = PI / 2;
     const col = part(tilt, GEO.box, MAT.dark, 0, 0.98, 0.52, 0.1, 0.1, 0.5);
     col.rotation.x = -0.7;
     const wheelRim = part(tilt, GEO.wheel, MAT.dark, 0, 1.14, 0.36, 0.55, 0.6, 0.6);
     wheelRim.rotation.y = PI / 2;
-    const wheels = [];
+    const wheels = [], allWheels = [];
     [[-0.98, 0.9, 1], [0.98, 0.9, 1], [-1.02, -0.9, 1.18], [1.02, -0.9, 1.18]].forEach(([x, z, s], i) => {
       const w = new THREE.Group();
       w.position.set(x, 0.42 * s, z);
+      allWheels.push({ w, x, z, s, front: i < 2 });
       part(w, GEO.wheel, MAT.tyre, 0, 0, 0, s);
       part(w, GEO.wheel, MAT.hub, 0, 0, 0, 1.06 * s, 0.5 * s, 0.5 * s);
       tilt.add(w);
@@ -713,8 +793,13 @@
     bubble.visible = false;
 
     // glue the still parts together (the steering wheels, arms, ears and flame keep moving)
-    bake(tilt, [flame, rider, ...wheels], [paint]);
-    wheels.forEach((w) => bake(w));
+    bake(tilt, [flame, rider, ...allWheels.map((a) => a.w), ...Object.values(bodies)], [paint]);
+    Object.values(bodies).forEach((bd) => bake(bd, [], [paint]));
+    allWheels.forEach((a) => bake(a.w));
+    // the kart's own parts (not the bear): these go gold with the GOLDEN paint
+    const trim = [];
+    tilt.traverse((o) => { if (o.isMesh && o.material === vcMat) trim.push(o); });
+    rider.traverse((o) => { const i = trim.indexOf(o); if (i >= 0) trim.splice(i, 1); });
     bake(rider, [head, ...arms]);
     bake(head, bow ? [...ears, bow] : ears);
     ears.forEach((e) => bake(e));
@@ -726,9 +811,12 @@
     scene.add(shadow);
     g.visible = false;
     scene.add(g);
-    return { def, g, tilt, wheels, flame, ears, head, rider, arms, shadow, bubble, paint, bow, hats: {}, hat: null, rainbow: false };
+    return { def, g, tilt, wheels, allWheels, bodies, trim, flame, ears, head, rider, arms, shadow, bubble, paint, bow, hats: {}, hat: null, rainbow: false };
   }
   const models = RACERS.map(makeRacer);
+  // the computer drivers each have a kart of their own (the same every race)
+  const AI_KART = ['classic', 'bubble', 'buggy', 'rocket', 'truck', 'bike', 'bubble'];
+  models.forEach((m, i) => { m.aiKart = AI_KART[i % AI_KART.length]; });
 
   // put a player's hat and paint on a model (no look = the racer's own colours)
   function applyLook(m, look) {
@@ -741,10 +829,38 @@
       m.hat.visible = true;
     }
     if (m.bow) m.bow.visible = !m.hat;          // (Rita's bow comes off under a hat)
+    // the kart body, and its wheels: chunky ones on the buggy (at the back) and the truck
+    const kid = look && look.kart ? look.kart : m.aiKart || 'classic';
+    for (const id in m.bodies) m.bodies[id].visible = id === kid;
+    for (const a of m.allWheels) {
+      const k = kid === 'truck' ? 1.3 : kid === 'buggy' && !a.front ? 1.3 : kid === 'rocket' ? 0.85 : kid === 'bubble' ? 0.9 : kid === 'bike' ? 1.15 : 1;
+      const wide = kid === 'truck' ? 1.12 : kid === 'bike' ? 0 : 1;     // the bike's two pairs sit in the middle: one wheel each end
+      a.w.scale.setScalar(k);
+      a.w.position.set(a.x * wide, 0.42 * a.s * k, kid === 'bike' ? (a.front ? 1.3 : -1.15) : a.z);
+    }
     const p = PAINTS.find((x) => x.id === (look ? look.paint : 'own')) || PAINTS[0];
-    m.rainbow = p.id === 'rainbow';
+    m.rainbow = !!p.rainbow;
     m.paint.color.setHex(p.color != null ? p.color : m.def.kart);
     m.paint.emissive.setHex(p.id === 'gold' ? 0x4a3000 : 0x000000);
+    setFinish(m.paint, p.finish || (p.id === 'gold' ? 'gloss' : ''));
+    for (const o of m.trim) o.material = p.gold ? goldTrimMat : vcMat;
+  }
+  // paint finishes: plain, glossy (a sharp bright shine) or sparkle (metal flakes that catch the light)
+  const flakeTex = canvasTex(64, 64, (g, w, h) => {
+    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 260; i++) {
+      const v = 150 + Math.floor(Math.random() * 105);
+      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(Math.random() * w, Math.random() * h, 1, 1);
+    }
+    for (let i = 0; i < 40; i++) { g.fillStyle = '#ffffff'; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); }
+  }, true);
+  flakeTex.repeat.set(3, 3);
+  function setFinish(mat, finish) {
+    const was = mat.map;
+    if (finish === 'gloss') { mat.shininess = 110; mat.specular.setHex(0xffffff); mat.map = null; }
+    else if (finish === 'sparkle') { mat.shininess = 70; mat.specular.setHex(0xc8c8c8); mat.map = flakeTex; }
+    else { mat.shininess = 12; mat.specular.setHex(0x111111); mat.map = null; }
+    if (was !== mat.map) mat.needsUpdate = true;
   }
   function kartColor(m) { return m.rainbow ? 0xff5c8f : m.paint.color.getHex(); }
 
@@ -895,6 +1011,155 @@
     return best;
   }
 
+  // ---------- The start / finish arch ----------
+  // One for every theme: posts and toppers to match, a FINISH banner that ripples in the wind and a
+  // checkered flag flying from each post (the old one was a stretched checker box).
+  const FINISH_STYLE = {
+    meadow: { banner: ['#2fa84f', '#ffffff', '#123a1c'], post: ['stripe', '#ffffff', '#3fa652'], top: 'flower' },
+    snow:   { banner: ['#3a7fd0', '#ffffff', '#123a6a'], post: ['ice'], top: 'snowman' },
+    beach:  { banner: ['#ff7a4a', '#fff6d8', '#7a2a10'], post: ['palm'], top: 'beachball' },
+    night:  { banner: ['#3a1f6e', '#ff9ad6', '#ffffff'], post: ['stripe', '#ffffff', '#ff4fa8'], top: 'lolly', glow: true },
+    space:  { banner: ['#0c0822', '#4ff0ff', '#ff4fe0'], post: ['neon'], top: 'ring', glow: true },
+  };
+  const finishAnims = [];
+  const finishMatCache = {};
+  function finishMats(theme) {
+    if (finishMatCache[theme]) return finishMatCache[theme];
+    const st = FINISH_STYLE[theme] || FINISH_STYLE.meadow, [bg, fg, edge] = st.banner;
+    const banner = canvasTex(1024, 160, (g, w, h) => {
+      g.fillStyle = bg; g.fillRect(0, 0, w, h);
+      if (theme === 'space' || theme === 'night') {
+        g.fillStyle = 'rgba(255,255,255,0.7)';
+        for (let i = 0; i < 80; i++) g.fillRect((i * 97) % w, (i * 53) % h, i % 6 ? 2 : 4, i % 6 ? 2 : 4);
+      }
+      if (theme === 'snow') {       // snowflakes
+        g.strokeStyle = 'rgba(255,255,255,0.45)'; g.lineWidth = 3;
+        for (let i = 0; i < 14; i++) {
+          const x = 40 + i * 73, y = 40 + (i % 3) * 40;
+          for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; g.beginPath(); g.moveTo(x - Math.cos(a) * 12, y - Math.sin(a) * 12); g.lineTo(x + Math.cos(a) * 12, y + Math.sin(a) * 12); g.stroke(); }
+        }
+      }
+      const c = 20;
+      for (let x = 0; x < w / c; x++) for (let r = 0; r < 2; r++) {
+        g.fillStyle = (x + r) % 2 ? '#141414' : '#ffffff';
+        g.fillRect(x * c, r * c / 2, c, c / 2); g.fillRect(x * c, h - c + r * c / 2, c, c / 2);
+      }
+      g.font = '900 100px "Arial Black", Arial, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      if (st.glow) { g.shadowColor = fg; g.shadowBlur = 26; }
+      g.lineJoin = 'round'; g.lineWidth = 14; g.strokeStyle = edge; g.strokeText('FINISH', w / 2, h / 2 + 5);
+      g.fillStyle = fg; g.fillText('FINISH', w / 2, h / 2 + 5);
+    });
+    const check = canvasTex(96, 64, (g) => {
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { g.fillStyle = (i + j) % 2 ? '#141414' : '#ffffff'; g.fillRect(i * 16, j * 16, 16, 16); }
+    });
+    const stripeTex = st.post[0] === 'stripe' ? canvasTex(16, 64, (g) => {
+      for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? st.post[2] : st.post[1]; g.fillRect(0, i * 8, 16, 8); }
+    }, true) : null;
+    if (stripeTex) stripeTex.repeat.set(1, 4);
+    const cloth = (map) => st.glow ? new THREE.MeshBasicMaterial({ map, side: THREE.DoubleSide })
+      : new THREE.MeshLambertMaterial({ map, side: THREE.DoubleSide });
+    const ballTex = canvasTex(128, 64, (g, w, h) => {
+      ['#ff4a4a', '#ffffff', '#3a7fd0', '#ffffff', '#ffe14f', '#ffffff'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 6, 0, w / 6 + 1, h); });
+    });
+    const lollyTex = canvasTex(128, 128, (g) => {
+      g.fillStyle = '#ffffff'; g.beginPath(); g.arc(64, 64, 64, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#ff4fa8'; g.lineWidth = 14;
+      g.beginPath(); for (let k = 0; k < 200; k++) { const a = k * 0.16, r = k * 0.3; g.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); } g.stroke();
+    });
+    return (finishMatCache[theme] = {
+      st, banner: cloth(banner), flag: cloth(check),
+      post: stripeTex ? new THREE.MeshLambertMaterial({ map: stripeTex })
+        : st.post[0] === 'ice' ? new THREE.MeshLambertMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.85 })
+        : st.post[0] === 'palm' ? lam(0x9a7040) : new THREE.MeshBasicMaterial({ color: 0x4ff0ff }),
+      dark: lam(0x2a2a33), white: lam(0xffffff), orange: lam(0xff8a2a), yellow: lam(0xffd23f), brown: lam(0x6a4020),
+      green: lam(0x3fae5a), pink: new THREE.MeshBasicMaterial({ color: 0xff4fe0 }), cyan: new THREE.MeshBasicMaterial({ color: 0x4ff0ff }),
+      ball: new THREE.MeshLambertMaterial({ map: ballTex }), lolly: new THREE.MeshBasicMaterial({ map: lollyTex, side: THREE.DoubleSide }),
+    });
+  }
+  // a cloth plane that ripples; `pin`: 'left' (held at its left edge) or 'both' (tied at both ends)
+  function wavyCloth(w, h, nx, ny, mat, pin) {
+    const geo = new THREE.PlaneGeometry(w, h, nx, ny);
+    const base = geo.attributes.position.array.slice();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.wave = (t, amp) => {
+      const a = geo.attributes.position.array;
+      for (let i = 0; i < a.length; i += 3) {
+        const u = base[i] / w + 0.5, v = base[i + 1] / h + 0.5;
+        const k = pin === 'left' ? u : Math.sin(Math.PI * u);
+        a[i + 2] = Math.sin(u * 9 - t * 5 + v * 1.5) * amp * k + Math.sin(u * 4 - t * 2.3) * amp * 0.4 * k;
+        if (pin === 'left') a[i + 1] = base[i + 1] - u * u * h * 0.12;
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.computeVertexNormals();
+    };
+    mesh.userData.wave(0, 0);
+    return mesh;
+  }
+  function buildFinishArch(theme, place, shared) {
+    const M = finishMats(theme), st = M.st, kind = st.post[0];
+    const PX = ROAD + 2.4, PH = 9.5;
+    const at = (mat, geo, lat, y, sx, sy, sz) => {
+      const m = place(shared(new THREE.Mesh(geo, mat)), 0, lat, y);
+      m.scale.set(sx, sy, sz === undefined ? sx : sz);
+      return m;
+    };
+    for (const s of [-1, 1]) {
+      const lat = s * PX;
+      // the post
+      if (kind === 'palm') {
+        for (let k = 0; k < 6; k++) at(M.post, GEO.cyl, lat + Math.sin(k * 0.7) * 0.15 * s, 0.8 + k * 1.55, 0.55 - k * 0.03, 1.5);
+      } else at(M.post, GEO.cyl, lat, PH / 2, kind === 'neon' ? 0.3 : 0.5, PH);
+      if (kind === 'neon') for (let k = 0; k < 4; k++) at(k % 2 ? M.pink : M.cyan, GEO.cyl, lat, 1.4 + k * 2.2, 0.75, 0.25);
+      // the topper
+      const ty = PH + 0.6;
+      if (st.top === 'flower') {
+        const head = at(M.yellow, GEO.cyl, lat, ty + 1.2, 1.5, 0.3);
+        const mid = at(M.brown, GEO.cyl, lat, ty + 1.2, 0.7, 0.42);
+        for (const m of [head, mid]) { m.rotation.order = 'YXZ'; m.rotation.x = PI / 2; }
+        at(M.green, GEO.cyl, lat, ty + 0.2, 0.12, 1.6);
+        finishAnims.push((t) => { head.rotation.z = mid.rotation.z = t * 0.8 * s; });
+      } else if (st.top === 'snowman') {
+        at(M.white, GEO.sphere, lat, ty + 0.4, 1.1);
+        const head = at(M.white, GEO.sphere, lat, ty + 1.9, 0.75);
+        const nose = at(M.orange, GEO.cone, lat, ty + 1.9, 0.14, 0.7);
+        nose.rotation.order = 'YXZ'; nose.rotation.x = PI / 2;
+        at(M.dark, GEO.cyl, lat, ty + 2.75, 0.5, 0.7);
+        at(M.dark, GEO.cyl, lat, ty + 2.4, 0.8, 0.08);
+        void head;
+      } else if (st.top === 'beachball') {
+        const ball = at(M.ball, GEO.sphere, lat, ty + 1, 1.2);
+        const y0 = ball.position.y;
+        finishAnims.push((t) => { ball.rotation.x = t * 2 * s; ball.position.y = y0 + Math.abs(Math.sin(t * 2.4 + s)) * 0.8; });
+      } else if (st.top === 'lolly') {
+        at(M.white, GEO.cyl, lat, ty + 0.6, 0.12, 2);
+        const disc = place(shared(new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), M.lolly)), 0, lat, ty + 2.6);
+        finishAnims.push((t) => { disc.rotation.z = t * 1.5 * s; });
+      } else if (st.top === 'ring') {
+        const orb = at(M.pink, GEO.sphere, lat, ty + 1.1, 0.55);
+        const ring = place(new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.12, 8, 32), M.cyan), 0, lat, ty + 1.1);
+        const y0 = orb.position.y;
+        finishAnims.push((t) => { ring.rotation.set(t * 1.8, t * 1.1 * s, 0); orb.position.y = ring.position.y = y0 + Math.sin(t * 2.5 + s) * 0.3; });
+      }
+      // a checkered flag flying outward from a pole on each post
+      at(M.dark, GEO.cyl, lat + s * 0.7, PH + 1.2, 0.09, 4.6);
+      const flag = wavyCloth(3.4, 2.2, 12, 4, M.flag, 'left');
+      // both flags stream the same way along the road, as if one breeze blows through the arch
+      place(flag, 0, lat + s * 0.7, PH + 2.4);
+      flag.rotation.y -= PI / 2;
+      flag.position.add(new THREE.Vector3(1, 0, 0).applyQuaternion(flag.quaternion).multiplyScalar(1.7));
+      finishAnims.push((t) => flag.userData.wave(t, 0.35));
+    }
+    // the banner, tied between the posts
+    const banner = wavyCloth(PX * 2 - 0.9, 2.8, 30, 4, M.banner, 'both');
+    place(banner, 0, 0, PH - 1.4);
+    banner.rotation.y += PI;            // its front faces the karts coming in
+    finishAnims.push((t) => banner.userData.wave(t * 0.7, 0.18));
+    const rope = at(kind === 'neon' ? M.cyan : M.dark, GEO.cyl, 0, PH, 0.08, PX * 2);
+    rope.rotation.order = 'YXZ';
+    rope.rotation.z = PI / 2;
+  }
+
   const trackGroup = new THREE.Group();
   scene.add(trackGroup);
   const roadMat = new THREE.MeshLambertMaterial({ map: roadTex, side: THREE.DoubleSide });
@@ -903,6 +1168,40 @@
   const boostMat = new THREE.MeshBasicMaterial({ map: boostTex, side: THREE.DoubleSide });
   const rampMat = new THREE.MeshLambertMaterial({ map: rampTex, side: THREE.DoubleSide });
   const boxMat = new THREE.MeshBasicMaterial({ map: boxTex, transparent: true, opacity: 0.92 });
+  // item boxes: a see-through rainbow glass cube with glowing white edges and a big "?" floating inside
+  // the glass: a rainbow sheen with a bright rim and a diagonal glint (no "?" on the sides)
+  const boxGlassTex = canvasTex(128, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, '#ff7ab0'); grad.addColorStop(0.33, '#ffe46a'); grad.addColorStop(0.66, '#6af4ff'); grad.addColorStop(1, '#c09cff');
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    const sheen = g.createLinearGradient(0, 0, w, h);
+    sheen.addColorStop(0.2, 'rgba(255,255,255,0)'); sheen.addColorStop(0.32, 'rgba(255,255,255,.85)');
+    sheen.addColorStop(0.38, 'rgba(255,255,255,0)'); sheen.addColorStop(0.48, 'rgba(255,255,255,.45)'); sheen.addColorStop(0.52, 'rgba(255,255,255,0)');
+    g.fillStyle = sheen; g.fillRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(255,255,255,.95)'; g.lineWidth = 9; g.strokeRect(4, 4, w - 8, h - 8);
+  });
+  boxGlassTex.wrapS = THREE.RepeatWrapping;
+  const boxGlassMat = new THREE.MeshPhongMaterial({ map: boxGlassTex, transparent: true, opacity: 0.6, shininess: 200, specular: 0xffffff,
+    emissive: 0x2a1a40, side: THREE.DoubleSide, depthWrite: false });
+  const boxEdgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+  const boxEdgeMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+  const boxQTex = canvasTex(64, 64, (g, w, h) => {
+    g.font = '900 54px Arial Black, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 8; g.strokeStyle = '#ff4fd8'; g.strokeText('?', w / 2, h / 2 + 3);
+    g.fillStyle = '#ffffff'; g.fillText('?', w / 2, h / 2 + 3);
+  });
+  const boxQMat = new THREE.SpriteMaterial({ map: boxQTex, depthWrite: false });
+  function makeItemBox() {
+    const grp = new THREE.Group();
+    const glass = new THREE.Mesh(GEO.box, boxGlassMat);
+    const edges = new THREE.LineSegments(boxEdgeGeo, boxEdgeMat);
+    const q = new THREE.Sprite(boxQMat);
+    q.scale.setScalar(0.75);
+    grp.add(glass, edges, q);
+    grp.traverse((o) => { o.userData.shared = true; });
+    grp.userData.q = q;
+    return grp;
+  }
   const mudMat = new THREE.MeshLambertMaterial({ map: mudTex, side: THREE.DoubleSide });
   const iceMat = new THREE.MeshLambertMaterial({ map: iceTex, side: THREE.DoubleSide, transparent: true, opacity: 0.9 });
   const brickMat = new THREE.MeshLambertMaterial({ map: brickTex, side: THREE.DoubleSide });
@@ -911,13 +1210,79 @@
   const targetMat = new THREE.MeshBasicMaterial({ map: targetTex, side: THREE.DoubleSide, transparent: true });
   const pipeFloorMat = new THREE.MeshBasicMaterial({ map: pipeFloorTex, side: THREE.DoubleSide });
   const pipeWallMat = new THREE.MeshBasicMaterial({ map: pipeWallTex, side: THREE.DoubleSide });
-  const pipeBackMat = lam(0x3a2470);
+  const pipeBackMat = new THREE.MeshLambertMaterial({ color: 0x3a2470, side: THREE.DoubleSide });
+  const pipeLipMat = new THREE.MeshBasicMaterial({ color: 0x7ff6ff, side: THREE.DoubleSide });     // the glowing coping along the top
+  const pipeRibMat = new THREE.MeshBasicMaterial({ color: 0xffd84f });
   swirlTex.center.set(0.5, 0.5);
   // portals come in pairs: in through a blue one, out of the orange one after it
   const PORTAL_COL = [0x4fb8ff, 0xff9a2e];
   const swirlMat = PORTAL_COL.map((c) => new THREE.MeshBasicMaterial({ map: swirlTex, color: c, side: THREE.DoubleSide,
     transparent: true, opacity: 0.75, depthWrite: false }));
   const stoneMat = lam(0x9a9aa6);
+  // what a bridge is made of in each world: side walls, the deck seen from under it, its trim and pillars
+  const bridgeCache = {};
+  function bridgeStyle(theme) {
+    if (bridgeCache[theme]) return bridgeCache[theme];
+    const S = {
+      meadow: { wall: brickMat, deck: lamC(0x8a8a96), trim: lamC(0xd8d0c0), pillar: brickMat, cap: lamC(0xd8d0c0) },
+      snow:   { wall: lamC(0xdfeefa), deck: lamC(0xa8cfe8), trim: lamC(0xffffff), pillar: new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x1a3a5a }), cap: lamC(0xffffff), round: true },
+      beach:  { wall: new THREE.MeshLambertMaterial({ map: brickTex, color: 0xf0c890 }), deck: lamC(0x9a7040), trim: lamC(0xc98a50), pillar: lamC(0x9a7040), round: true },
+      night:  { wall: lamC(0x6b3a1e), deck: lamC(0x5a2f16), trim: new THREE.MeshLambertMaterial({ map: lollyTex }), pillar: new THREE.MeshLambertMaterial({ map: lollyTex }), cap: lamC(0xff7ac0), round: true },
+      space:  { wall: stoneMat, deck: stoneMat, trim: new THREE.MeshBasicMaterial({ color: 0x4ff0ff, side: THREE.DoubleSide }), pillar: stoneMat },
+    }[theme] || null;
+    return (bridgeCache[theme] = S || bridgeStyle('meadow'));
+  }
+  // what a tunnel is made of in each world: inside, outside (the mound over it), the archway, lamps
+  const tunnelCache = {};
+  function tunnelStyle(theme) {
+    if (tunnelCache[theme]) return tunnelCache[theme];
+    const bush = (c) => (p, q) => {
+      const m = new THREE.Mesh(GEO.sphere, c[q % c.length]);
+      m.scale.set(1.4 + (q % 3) * 0.4, 1 + (q % 2) * 0.4, 1.4 + (q % 3) * 0.3);
+      m.position.set(p[0], p[1] + 0.3, p[2]); m.userData.shared = true; trackGroup.add(m);
+    };
+    const glow = (c) => new THREE.MeshBasicMaterial({ color: c });
+    const dbl = (c) => new THREE.MeshLambertMaterial({ color: c, side: THREE.DoubleSide });   // seen from both sides
+    let st;
+    if (theme === 'snow') {
+      st = { inner: new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x1a3a5a, side: THREE.DoubleSide }),
+        outer: dbl(0xf4f8ff), face: dbl(0xa8d8f0), arch: lamC(0x9fd8ff), icicles: new THREE.MeshLambertMaterial({ color: 0xdff6ff, emissive: 0x2a4a6a }),
+        lamp: glow(0x9fe8ff), decor: (p, q) => {
+          if (q % 2) { const t = new THREE.Mesh(GEO.cone, lamC(0x2f6f5a)); t.scale.set(1.4, 3, 1.4); t.position.set(p[0], p[1] + 1.4, p[2]); t.userData.shared = true; trackGroup.add(t); }
+          else bush([lamC(0xffffff)])(p, q);
+        } };
+    } else if (theme === 'beach') {
+      st = { inner: new THREE.MeshLambertMaterial({ map: brickTex, color: 0xf0c890, side: THREE.DoubleSide }),
+        outer: dbl(0xc9a066), face: dbl(0xe0c08a), arch: lamC(0xe8d0a0), lamp: glow(0xffd27a),
+        decor: (p, q) => {
+          if (q === 3) {        // a palm on top
+            const tr = new THREE.Mesh(GEO.cyl, lamC(0x9a7040)); tr.scale.set(0.35, 4, 0.35); tr.position.set(p[0], p[1] + 2, p[2]);
+            const cr = new THREE.Mesh(GEO.sphere, lamC(0x3fae5a)); cr.scale.set(2.6, 0.7, 2.6); cr.position.set(p[0], p[1] + 4.1, p[2]);
+            tr.userData.shared = cr.userData.shared = true; trackGroup.add(tr, cr);
+          } else bush([lamC(0xa88450), lamC(0x8f7040)])(p, q);
+        } };
+    } else if (theme === 'night') {
+      st = { inner: new THREE.MeshLambertMaterial({ map: lollyTex, side: THREE.DoubleSide }),
+        outer: dbl(0x6b3a1e), face: dbl(0xffc0e0), arch: lamC(0xff7ac0), lamp: glow(0xffe14f),
+        decor: (p, q) => {   // sprinkles and gumdrops on the chocolate
+          const c = [0xff7ac0, 0x4ff0ff, 0xffe14f, 0x8cff6a][q % 4];
+          const m = new THREE.Mesh(GEO.sphere, lamC(c)); m.scale.set(1, 0.8, 1); m.position.set(p[0], p[1] + 0.3, p[2]);
+          m.userData.shared = true; trackGroup.add(m);
+        } };
+    } else if (theme === 'space') {
+      st = { inner: new THREE.MeshBasicMaterial({ color: 0x2a1a5a, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }),
+        outer: null, arch: glow(0x4ff0ff), lamp: glow(0xff4fd8), decor: () => {} };
+    } else {
+      st = { inner: brickMat, outer: dbl(0x5fb040), face: dbl(0x9a9aa6), arch: stoneMat, lamp: glow(0xffe9a0),
+        decor: (p, q) => {
+          if (q % 3 === 0) {    // a flower
+            const f = new THREE.Mesh(GEO.sphere, lamC([0xff6fa8, 0xffe14f, 0xffffff][q % 3 === 0 ? (q / 3) % 3 : 0]));
+            f.scale.setScalar(0.6); f.position.set(p[0], p[1] + 0.5, p[2]); f.userData.shared = true; trackGroup.add(f);
+          } else bush([lamC(0x2f8f45), lamC(0x3fa652)])(p, q);
+        } };
+    }
+    return (tunnelCache[theme] = st);
+  }
   const fenceMat = new THREE.MeshLambertMaterial({ map: fenceTex, side: THREE.DoubleSide });
   const lollyMat = new THREE.MeshLambertMaterial({ map: lollyTex });
   // space: the road and its rails glow by themselves (no lighting to work out, so they're cheap too)
@@ -926,8 +1291,38 @@
   const guardMat = new THREE.MeshBasicMaterial({ color: 0x7ff0ff, side: THREE.DoubleSide, transparent: true, opacity: 0.8 });
   const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false });
   const planetMat = new THREE.MeshLambertMaterial({ color: 0xffffff, fog: false });
-  const coinGeo = new THREE.CylinderGeometry(0.85, 0.85, 0.22, 16).rotateX(PI / 2);
-  const coinMat = new THREE.MeshLambertMaterial({ color: 0xffd23f, emissive: 0x6a4a00 });
+  const COIN_FACE_TURN = PI / 2;      // the caps' texture comes out turned once the coin stands up: turn it back
+  const coinGeo = new THREE.CylinderGeometry(0.85, 0.85, 0.22, 20).rotateX(PI / 2);
+  // golden koala coins: a stamped koala face on each side, a ridged rim, and a shine (Phong)
+  const coinFaceTex = canvasTex(128, 128, (g, w, h) => {
+    const c = w / 2;
+    const rg = g.createRadialGradient(c, c, 4, c, c, c);
+    rg.addColorStop(0, '#ffdc55'); rg.addColorStop(0.7, '#ffd23f'); rg.addColorStop(1, '#d99a10');
+    g.fillStyle = rg; g.fillRect(0, 0, w, h);
+    g.strokeStyle = '#a86b00'; g.lineWidth = 6; g.beginPath(); g.arc(c, c, c - 8, 0, TAU); g.stroke();
+    g.strokeStyle = '#fff1a0'; g.lineWidth = 2; g.beginPath(); g.arc(c, c, c - 13, 0, TAU); g.stroke();
+    // the koala: big round ears, a round head, a big nose
+    g.fillStyle = '#d99a0a';
+    for (const sx of [-1, 1]) { g.beginPath(); g.arc(c + sx * 27, c - 16, 17, 0, TAU); g.fill(); }
+    g.beginPath(); g.arc(c, c + 6, 28, 0, TAU); g.fill();
+    g.fillStyle = '#ffe680';
+    for (const sx of [-1, 1]) { g.beginPath(); g.arc(c + sx * 27, c - 16, 9, 0, TAU); g.fill(); }
+    g.fillStyle = '#8a5600';
+    g.beginPath(); g.ellipse(c, c + 12, 9, 12, 0, 0, TAU); g.fill();
+    for (const sx of [-1, 1]) { g.beginPath(); g.arc(c + sx * 13, c - 2, 3.5, 0, TAU); g.fill(); }
+  });
+  coinFaceTex.center.set(0.5, 0.5);
+  coinFaceTex.rotation = COIN_FACE_TURN;
+  const coinRimTex = canvasTex(64, 8, (g, w, h) => {
+    g.fillStyle = '#e0a400'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#9a6400'; for (let x = 0; x < w; x += 4) g.fillRect(x, 0, 2, h);
+  });
+  coinRimTex.wrapS = THREE.RepeatWrapping; coinRimTex.repeat.set(6, 1);
+  const coinMat = [
+    new THREE.MeshPhongMaterial({ map: coinRimTex, emissive: 0x4a3000, shininess: 80, specular: 0xffffcc }),
+    new THREE.MeshPhongMaterial({ map: coinFaceTex, emissive: 0x5a3c00, shininess: 90, specular: 0xffffff }),
+    new THREE.MeshPhongMaterial({ map: coinFaceTex, emissive: 0x5a3c00, shininess: 90, specular: 0xffffff }),
+  ];
   const lamCache = {};
   const lamC = (c) => lamCache[c] || (lamCache[c] = lam(c));
   const rampGeo = (() => {
@@ -1217,8 +1612,7 @@
 
     // item boxes (a third number puts one up on a deck)
     def.boxes.forEach(([x, z, y]) => {
-      const m = new THREE.Mesh(GEO.box, boxMat);
-      m.userData.shared = true;
+      const m = makeItemBox();
       m.position.set(x, y != null ? y : height(x, z) + 1.6, z);
       m.scale.setScalar(1.8);
       trackGroup.add(m);
@@ -1306,6 +1700,7 @@
     if (def.arena) { buildArena(def); return; }
 
     // out with the old
+    finishAnims.length = 0;
     trackGroup.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
     while (trackGroup.children.length) trackGroup.remove(trackGroup.children[0]);
 
@@ -1660,6 +2055,40 @@
       const w = tside[a + 1];
       pipeSheet(w, 0, 2 * ROAD, 2, pipeFloorMat, a, b - a);
       pipeSheet(w, 2 * ROAD, 'L', 16, pipeWallMat, a, b - a);
+      // the top of the wall: a glowing lip, then a solid back down to the ground, with ribs
+      const lip = [], back = [], ribs = [];
+      for (let j = a; j <= b; j++) {
+        const f = tilt[j], L = pipeLen(f);
+        profile(f, L);
+        const lat = w * (P[0] - ROAD), y = surf(j, w * ROAD) + 0.05 + P[1];
+        const top = [px[j] + nx[j] * lat, y, pz[j] + nz[j] * lat];
+        // the wall leans in at the top, so the back goes out a bit and straight down
+        const out = lat + w * (0.6 + 1.2 * f);
+        const lipO = [px[j] + nx[j] * out, y + 0.15, pz[j] + nz[j] * out];
+        const gnd = Math.min(hy[j] - 1, y - 0.2);
+        lip.push(top, [top[0], top[1] + 0.35, top[2]], lipO);
+        back.push(lipO, [lipO[0], gnd, lipO[2]]);
+        if ((j - a) % 6 === 3 && f > 0.25) ribs.push([lipO, gnd, Math.atan2(tx[j], tz[j])]);
+      }
+      const strip = (pts, per, mat) => {
+        const pos = [], idx = [], n = pts.length / per;
+        pts.forEach((q) => pos.push(q[0], q[1], q[2]));
+        for (let i = 0; i < n - 1; i++) for (let c = 0; c < per - 1; c++) {
+          const k = i * per + c; idx.push(k, k + 1, k + per, k + 1, k + per + 1, k + per);
+        }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+        g.setIndex(idx); g.computeVertexNormals();
+        trackGroup.add(new THREE.Mesh(g, mat));
+      };
+      strip(lip, 3, pipeLipMat);
+      strip(back, 2, pipeBackMat);
+      for (const [q, gnd, h] of ribs) {
+        const hgt = q[1] - gnd;
+        const rib = new THREE.Mesh(GEO.box, pipeRibMat);
+        rib.scale.set(0.5, hgt, 0.5); rib.position.set(q[0], gnd + hgt / 2, q[2]); rib.rotation.y = h;
+        rib.userData.shared = true; trackGroup.add(rib);
+      }
     });
     ribbon(-EDGE, -ROAD, at(-EDGE, 0.05), at(-ROAD, 0.05), 5, th.space ? glowCurbMat : curbMat);
     ribbon(ROAD, EDGE, at(ROAD, 0.05), at(EDGE, 0.05), 5, th.space ? glowCurbMat : curbMat);
@@ -1680,14 +2109,32 @@
     }
 
     // bridges: rails on top, and earth walls down to the grass except where the lower road runs under
+    const BS = bridgeStyle(def.theme);
     bridges.forEach((b) => {
       const gap = Math.round((EDGE + 4) / SP);
       [-1, 1].forEach((s) => {
         ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), at(s * EDGE, 1.1), 3, curbMat, b.over - Math.round(b.nb * 0.85), Math.round(b.nb * 1.7));
         if (th.space) return;      // nothing for a bridge to stand on out here
-        ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), (j) => hyBase[j] - 1, 0, stoneMat, b.over - b.nb, b.nb - gap);
-        ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), (j) => hyBase[j] - 1, 0, stoneMat, b.over + gap, b.nb - gap);
+        ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), (j) => hyBase[j] - 1, 0, BS.wall, b.over - b.nb, b.nb - gap);
+        ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), (j) => hyBase[j] - 1, 0, BS.wall, b.over + gap, b.nb - gap);
+        // where the lower road goes under: a thick deck with a trim along each side, not a bare road seen from below
+        ribbon(s * EDGE, s * EDGE, at(s * EDGE, 0), at(s * EDGE, -1.6), 0, BS.trim, b.over - gap, gap * 2);
       });
+      if (th.space) return;
+      ribbon(-EDGE, EDGE, at(-EDGE, -1.6), at(EDGE, -1.6), 0, BS.deck, b.over - gap, gap * 2);
+      // pillars holding it up, either side of the road underneath
+      for (const o of [-gap, gap]) for (const s of [-1, 1]) {
+        const j = mod(b.over + o, N), x = px[j] + nx[j] * s * (EDGE - 0.6), z = pz[j] + nz[j] * s * (EDGE - 0.6);
+        const top = surf(j, s * (EDGE - 0.6)) - 1.4, bot = hyBase[j] - 1, hgt = Math.max(0.5, top - bot);
+        const col = new THREE.Mesh(BS.round ? GEO.cyl : GEO.box, BS.pillar);
+        col.scale.set(BS.round ? 1.1 : 1.6, hgt, BS.round ? 1.1 : 1.6); col.position.set(x, bot + hgt / 2, z); col.rotation.y = Math.atan2(tx[j], tz[j]);
+        col.userData.shared = true; trackGroup.add(col);
+        if (BS.cap) {
+          const cap = new THREE.Mesh(GEO.box, BS.cap);
+          cap.scale.set(2.2, 0.5, 2.2); cap.position.set(x, top - 0.1, z); cap.rotation.y = col.rotation.y;
+          cap.userData.shared = true; trackGroup.add(cap);
+        }
+      }
     });
 
     // the fence / hedge each side, with gaps where it would cross another part of the road
@@ -1739,11 +2186,7 @@
 
     // start line and arch
     ribbon(-ROAD, ROAD, at(-ROAD, 0.09), at(ROAD, 0.09), 0, checkMat, N - 1, 2);
-    const postMat = lamC(0xffffff);
-    place(shared(new THREE.Mesh(GEO.box, postMat)), 0, -ROAD - 2.4, 4).scale.set(0.8, 9.5, 0.8);
-    place(shared(new THREE.Mesh(GEO.box, postMat)), 0, ROAD + 2.4, 4).scale.set(0.8, 9.5, 0.8);
-    const banner = new THREE.Mesh(new THREE.BoxGeometry(ROAD * 2 + 6, 2, 0.5), checkMat);
-    place(banner, 0, 0, 0).position.y = hy[0] + 8.6;
+    buildFinishArch(def.theme, place, shared);
 
     // boost pads, ramps, item boxes, mud, ice and tunnels sit where their square meets the road
     extras.forEach(({ kind, spot }) => {
@@ -1756,7 +2199,7 @@
         ramp.rotation.x = -Math.atan((hy[(spot + 2) % N] - hy[mod(spot - 2, N)]) / (4 * SP));
       } else if (kind === 'items') {
         [-6.6, -2.2, 2.2, 6.6].forEach((lat) => {
-          const m = place(shared(new THREE.Mesh(GEO.box, boxMat)), spot, lat, 1.6);
+          const m = place(makeItemBox(), spot, lat, 1.6);
           m.scale.setScalar(1.8);
           T.boxes.push({ x: m.position.x, y: m.position.y, z: m.position.z, mesh: m, t: 0 });
         });
@@ -1772,26 +2215,80 @@
           const j = mod(spot + o, N), out = Math.max(0, Math.abs(o) - half);
           T.wall[j] = Math.min(T.wall[j], TUNNEL_LIM + out * 1.4);
         }
-        const pos = [], uv = [], idx = [];
-        for (let i = 0; i <= half * 2; i++) {
-          const j = mod(spot - half + i, N);
-          for (let a = 0; a <= seg; a++) {
-            const ang = a / seg * PI, lat = Math.cos(ang) * R;
-            pos.push(px[j] + nx[j] * lat, surf(j, lat) - 0.4 + Math.sin(ang) * R * 0.85, pz[j] + nz[j] * lat);
-            uv.push(a / seg * 6, i / 5);
-            if (i < half * 2 && a < seg) { const k = i * (seg + 1) + a; idx.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
+        const TS = tunnelStyle(def.theme);
+        // a half-tube over the road from i0 to i1, radius r (squashed to hk tall)
+        const shell = (r, hk, mat, i0, i1, ur, bump, flare = 0) => {
+          const pos = [], uv = [], idx = [], n = i1 - i0;
+          for (let i = 0; i <= n; i++) {
+            const j = mod(spot + i0 + i, N);
+            for (let a = 0; a <= seg; a++) {
+              const ang = a / seg * PI, lat = Math.cos(ang) * (r + flare * (1 - Math.sin(ang)) ** 2);
+              const endK = Math.min(1, Math.min(i, n - i) / 2);      // no lumps at the very ends, so the end walls meet it
+              const lump = bump ? (Math.sin(i * 1.7 + a * 2.3) * 0.5 + Math.sin(i * 0.6 - a) * 0.4) * bump * Math.sin(ang) * endK : 0;
+              pos.push(px[j] + nx[j] * lat * (1 + lump * 0.05), surf(j, lat) - 0.4 + Math.sin(ang) * (r * hk + lump), pz[j] + nz[j] * lat * (1 + lump * 0.05));
+              uv.push(a / seg * ur, i / 5);
+              if (i < n && a < seg) { const k = i * (seg + 1) + a; idx.push(k, k + seg + 1, k + 1, k + 1, k + seg + 1, k + seg + 2); }
+            }
+          }
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+          g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+          g.setIndex(idx);
+          g.computeVertexNormals();
+          const m = new THREE.Mesh(g, mat);
+          trackGroup.add(m);
+          return m;
+        };
+        // the inside wall
+        shell(R, 0.85, TS.inner, -half, half, 6, 0);
+        // the outside: a hill / rock / snow drift / chocolate mound the road goes into (not in space)
+        const R2 = R + 3.2, FL = 7;      // the mound's base spreads out wide, like a real hill
+        const moundLat = (ang) => Math.cos(ang) * (R2 + FL * (1 - Math.sin(ang)) ** 2);
+        if (TS.outer) {
+          shell(R2, 1.05, TS.outer, -half, half, 4, 2.2, FL);
+          // fill the front and back between the arch and the mound
+          [-half, half].forEach((o) => {        // right where the tube and the archway end: no gap
+            const j = mod(spot + o, N), pos = [], idx = [];
+            for (let a = 0; a <= seg; a++) {
+              const ang = a / seg * PI;
+              for (const [r, hk, fl] of [[R, 0.85, 0], [R2, 1.05, FL]]) {
+                const lat = Math.cos(ang) * (r + fl * (1 - Math.sin(ang)) ** 2);
+                pos.push(px[j] + nx[j] * lat, surf(j, lat) - 0.4 + Math.sin(ang) * r * hk, pz[j] + nz[j] * lat);
+              }
+              if (a < seg) { const k = a * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+            }
+            const g = new THREE.BufferGeometry();
+            g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+            g.setIndex(idx); g.computeVertexNormals();
+            trackGroup.add(new THREE.Mesh(g, TS.face || TS.outer));
+          });
+          // things on top of the mound
+          const top = (o, lat, up) => [px[mod(spot + o, N)] + nx[mod(spot + o, N)] * lat, surf(mod(spot + o, N), lat) - 0.4 + up, pz[mod(spot + o, N)] + nz[mod(spot + o, N)] * lat];
+          for (let q = 0; q < 7; q++) {
+            const o = Math.round((q / 6 - 0.5) * half * 1.6), ang = PI / 2 + ((q * 37) % 9 - 4) * 0.16;
+            const p0 = top(o, moundLat(ang), Math.sin(ang) * R2 * 1.05 + 0.1);
+            TS.decor(p0, q);
           }
         }
-        const g = new THREE.BufferGeometry();
-        g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-        g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-        g.setIndex(idx);
-        g.computeVertexNormals();
-        trackGroup.add(new THREE.Mesh(g, brickMat));
-        [spot - half, spot + half].forEach((j) => {
-          const ring = place(new THREE.Mesh(new THREE.TorusGeometry(R, 1.1, 6, 18, PI), stoneMat), mod(j, N), 0, -0.4);
+        // the archway at each end, and lamps along the ceiling inside
+        [-half, half].forEach((o) => {
+          const j = mod(spot + o, N);
+          const ring = place(new THREE.Mesh(new THREE.TorusGeometry(R, 1.1, 6, 18, PI), TS.arch), j, 0, -0.4);
           ring.scale.y = 0.85;
+          if (TS.icicles) for (let a = 1; a < 9; a++) {
+            const ang = a / 9 * PI, lat = Math.cos(ang) * (R - 0.8);
+            const ic = new THREE.Mesh(GEO.cone, TS.icicles);
+            ic.scale.set(0.35, 1.2 + (a % 3) * 0.5, 0.35); ic.rotation.x = PI;
+            ic.position.set(px[j] + nx[j] * lat, surf(j, lat) - 0.4 + Math.sin(ang) * (R - 0.8) * 0.85 - 0.7, pz[j] + nz[j] * lat);
+            ic.userData.shared = true;
+            trackGroup.add(ic);
+          }
         });
+        for (let o = -half + 2; o <= half - 2; o += 4) {
+          const lamp = place(new THREE.Mesh(GEO.sphere, TS.lamp), mod(spot + o, N), 0, R * 0.85 - 0.9);
+          lamp.scale.set(0.5, 0.3, 0.5);
+          lamp.userData.shared = true;
+        }
       }
     });
 
@@ -1920,7 +2417,11 @@
   const ballGeo = new THREE.SphereGeometry(0.7, 10, 8);
   const ballMat = lam(0xffffff);
   const honeyGeo = new THREE.CylinderGeometry(1.7, 1.9, 0.14, 14);
-  const honeyMat = lam(0xffb81e);
+  // honey: a bit glowy so it shows up on any road, and drawn just in front of the road (polygonOffset)
+  // so a puddle on a hill never sinks into it
+  const honeyMat = new THREE.MeshLambertMaterial({ color: 0xffb81e, emissive: 0x6a3a00, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  const honeyShineMat = new THREE.MeshBasicMaterial({ color: 0xffeb8a, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -6 });
+  const honeyShineGeo = new THREE.CircleGeometry(0.55, 12).rotateX(-PI / 2);
   const cams = [camera, new THREE.PerspectiveCamera(62, 16 / 9, 0.5, 1800)];
   cams[0].layers.enable(2);      // player 1's camera sees player 2's tall balloons (layer 2), not their own (1)
   cams[1].layers.enable(1);      // and the other way round
@@ -2310,7 +2811,7 @@
         x = Math.sin(a) * rr; z = Math.cos(a) * rr; h = Math.atan2(-x, -z); lat = 0;
       }
       const k = {
-        ri, def: RACERS[ri], model: models[ri], pi: pi >= 0 ? pi : null,
+        ri, def: kartStats(RACERS[ri], pi >= 0 ? save.look[pi].kart : models[ri].aiKart), model: models[ri], pi: pi >= 0 ? pi : null,
         idx, lap: 0, lat, x, z, balloons: 3, score: 0, outT: 0, goal: null, bal: null,
         h, md: h, v: 0, ay: 0, vy: 0, gy: 0, air: false, airT: 0, steer: 0,
         fell: false, fallT: 0, roadY: 0, offT: 0, rescue: 0, moved: false, boost: 0, spin: 0, safe: 0, shield: 0, tiny: 0, tinyS: 1, item: null, item2: null, uses: 0, itemWait: 0, wrongT: 0,
@@ -3073,6 +3574,19 @@
       scene.add(mesh);
       puddles.push({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, owner: k, age: 0, mesh });
       const T = world, j = mod(k.idx - Math.round(3.2 / T.SP), T.N);
+      const shine = new THREE.Mesh(honeyShineGeo, honeyShineMat);
+      shine.position.set(-0.45, 0.09, -0.35);
+      mesh.add(shine);
+      if (!T.arena && !T.tilt[j]) {
+        // lie flat on the road, tipped to match the hill it's on (a level puddle on a slope sinks in)
+        const lat = (mesh.position.x - T.px[j]) * T.nx[j] + (mesh.position.z - T.pz[j]) * T.nz[j];
+        const jb = mod(j - 1, T.N), jf = mod(j + 1, T.N);
+        const along = (T.surf(jf, lat, true) - T.surf(jb, lat, true)) / (2 * T.SP);
+        const across = (T.surf(j, lat + 1, true) - T.surf(j, lat - 1, true)) / 2;
+        const up = new THREE.Vector3(-along * T.tx[j] - across * T.nx[j], 1, -along * T.tz[j] - across * T.nz[j]).normalize();
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+        mesh.position.y = T.surf(j, lat, true) + 0.12;
+      }
       if (!T.arena && T.tilt[j]) {
         // dropped on a half-pipe: it sticks to the floor or wall where it's shown
         const lat = (mesh.position.x - T.px[j]) * T.nx[j] + (mesh.position.z - T.pz[j]) * T.nz[j];
@@ -3189,6 +3703,13 @@
       if (b.t > 0) { b.t -= dt; if (b.t <= 0) b.mesh.visible = true; }
       b.mesh.rotation.y += dt * 1.6;
       b.mesh.rotation.x += dt * 0.9;
+      b.bob = (b.bob || Math.random() * 6) + dt * 2.2;
+      b.mesh.position.y = b.y + Math.sin(b.bob) * 0.25;
+      if (b.mesh.userData.q) b.mesh.userData.q.scale.setScalar(0.72 + Math.sin(b.bob * 2) * 0.06);
+    }
+    {   // the glass shimmers: its glint slides across, and it glows a little brighter and dimmer
+      boxGlassTex.offset.x = (boxGlassTex.offset.x + dt * 0.25) % 1;
+      boxGlassMat.emissive.setHSL((performance.now() / 4000) % 1, 0.6, 0.18);
     }
     boostTex.offset.y = (boostTex.offset.y + dt * 1.5) % 1;
     swirlTex.rotation = (swirlTex.rotation - dt * 2.5) % TAU;
@@ -3393,9 +3914,11 @@
       // a full-size kart bumping a shrunk one spins it (and in a battle, so does a boosting one)
       if (a.tiny > 0 && b.tiny <= 0) bonk(a, b); else if (b.tiny > 0 && a.tiny <= 0) bonk(b, a);
       else if (r.battle && r.state === 'go') { if (a.boost > 0 && b.boost <= 0) bonk(b, a); else if (b.boost > 0 && a.boost <= 0) bonk(a, b); }
-      const push = (reach - d) / 2;
-      a.x -= dx / d * push; a.z -= dz / d * push;
-      b.x += dx / d * push; b.z += dz / d * push;
+      // the heavier kart moves less (a truck shoves a bubble kart out of the way)
+      const wa = a.def.weight || 1, wb = b.def.weight || 1, over = reach - d;
+      const pa = over * wb / (wa + wb), pb = over * wa / (wa + wb);
+      a.x -= dx / d * pa; a.z -= dz / d * pa;
+      b.x += dx / d * pb; b.z += dz / d * pb;
     }
     if (r.state === 'go') stepItems(dt);
     stepCoins(dt);
@@ -3553,13 +4076,15 @@
   // The garage: DRIVER -> PAINT -> HAT, one step at a time (then the same for player 2).
   // gStep is the step, gSel the tile the keyboard / controller is on, garageThen where DONE goes.
   let gStep = 0, gSel = 0, garageThen = 'go';
+  let gPreview = null;      // a locked kart or paint you tapped: shown on the turntable to try it out (not saved)
   const G_STEPS = [
     { key: 'racer', title: 'CHOOSE YOUR DRIVER', short: 'DRIVER' },
+    { key: 'kart', title: 'CHOOSE YOUR KART', short: 'KART' },
     { key: 'paint', title: 'CHOOSE YOUR PAINT', short: 'PAINT' },
     { key: 'hat', title: 'CHOOSE YOUR HAT', short: 'HAT' },
   ];
-  const gItems = () => (gStep === 0 ? RACERS.map((d, i) => ({ id: i, name: d.name, coins: 0 })) : gStep === 1 ? PAINTS : HATS);
-  const gCurrent = () => { const l = save.look[pickIdx]; return gStep === 0 ? l.racer : gStep === 1 ? l.paint : l.hat; };
+  const gItems = () => (gStep === 0 ? RACERS.map((d, i) => ({ id: i, name: d.name, coins: 0 })) : gStep === 1 ? KARTS : gStep === 2 ? PAINTS : HATS);
+  const gCurrent = () => { const l = save.look[pickIdx]; return gStep === 0 ? l.racer : gStep === 1 ? (l.kart || 'classic') : gStep === 2 ? l.paint : l.hat; };
   function gFocusCurrent() { gSel = Math.max(0, gItems().findIndex((it) => it.id === gCurrent())); }
   function toRacer(step = 0) {
     hideAll();
@@ -3576,7 +4101,14 @@
     if (!it) return;
     gSel = i;
     const taken = gStep === 0 && pickIdx === 1 && save.players === 2 && it.id === save.look[0].racer;
-    if (taken || !isUnlocked(it)) { uiNope(i); sfxUndo(); return; }
+    if (taken) { uiNope(i); sfxUndo(); return; }
+    if (!isUnlocked(it)) {
+      // locked: you can still look! it goes on the turntable until you pick something else
+      if (gStep === 1 || gStep === 2 || gStep === 3) { gPreview = it.id; showRacer(); showHop = spin; sfxSelect(); uiLast = ''; }
+      else { uiNope(i); sfxUndo(); }
+      return;
+    }
+    gPreview = null;
     if (it.id === gCurrent()) { garageNext(); return; }
     l[G_STEPS[gStep].key] = it.id;
     writeSave();
@@ -3585,18 +4117,21 @@
     sfxSelect();
   }
   function garageNext() {
+    gPreview = null;
     if (gStep < G_STEPS.length - 1) { sfxSelect(); gStep++; gFocusCurrent(); return; }
     pickNext();
   }
   function garageBack() {
     sfxUndo();
+    gPreview = null; showRacer();
     if (gStep > 0) { gStep--; gFocusCurrent(); return; }
     if (pickIdx > 0) { pickIdx--; gStep = G_STEPS.length - 1; gFocusCurrent(); showRacer(); return; }
     toTitle();
   }
   let showHop = -9;      // when the turntable kart last did its happy hop
   function showRacer() {
-    const l = save.look[pickIdx];
+    let l = save.look[pickIdx];
+    if (gPreview != null) l = Object.assign({}, l, { [G_STEPS[gStep].key]: gPreview });
     models.forEach((m, i) => {
       m.g.visible = i === l.racer;
       m.shadow.visible = false;
@@ -4859,13 +5394,16 @@
   const thumbCache = {};
   const TH_W = 200, TH_H = 150;
   function kartThumb(ri, look) {
-    const key = ri + '|' + (look ? look.paint + '|' + look.hat : '-');
+    const key = ri + '|' + (look ? look.paint + '|' + look.hat + '|' + (look.kart || 'classic') : '-');
     if (thumbCache[key]) return thumbCache[key];
     if (!viewW) return '';
     const m = models[ri];
     const was = { parent: m.g.parent, vis: m.g.visible, pos: m.g.position.clone(), q: m.g.quaternion.clone(), sc: m.g.scale.clone(),
       tilt: m.tilt.rotation.clone(), hat: m.hat, col: m.paint.color.getHex(), em: m.paint.emissive.getHex(), rb: m.rainbow,
-      flame: m.flame.visible, bubble: m.bubble.visible };
+      fin: [m.paint.shininess, m.paint.specular.getHex(), m.paint.map], trim: m.trim.map((o) => o.material),
+      flame: m.flame.visible, bubble: m.bubble.visible,
+      bodies: Object.keys(m.bodies).filter((id) => m.bodies[id].visible),
+      wheels: m.allWheels.map((a) => [a.w.scale.x, a.w.position.x, a.w.position.y]) };
     thumbScene.add(m.g);
     m.g.visible = true; m.flame.visible = false; m.bubble.visible = false;
     m.g.position.set(0, 0, 0); m.g.rotation.set(0, -0.62, 0); m.g.scale.setScalar(1); m.tilt.rotation.set(0, 0, 0);
@@ -4887,9 +5425,14 @@
     // ...and everything back the way it was
     if (m.hat && m.hat !== was.hat) m.hat.visible = false;
     m.hat = was.hat;
+    for (const id in m.bodies) m.bodies[id].visible = was.bodies.includes(id);
+    m.allWheels.forEach((a, i) => { const w = was.wheels[i]; a.w.scale.setScalar(w[0]); a.w.position.x = w[1]; a.w.position.y = w[2]; });
     if (m.hat) m.hat.visible = true;
     if (m.bow) m.bow.visible = !m.hat;
     m.paint.color.setHex(was.col); m.paint.emissive.setHex(was.em); m.rainbow = was.rb;
+    m.paint.shininess = was.fin[0]; m.paint.specular.setHex(was.fin[1]);
+    m.trim.forEach((o, i) => { o.material = was.trim[i]; });
+    if (m.paint.map !== was.fin[2]) { m.paint.map = was.fin[2]; m.paint.needsUpdate = true; }
     if (was.parent) was.parent.add(m.g); else thumbScene.remove(m.g);
     m.g.visible = was.vis; m.flame.visible = was.flame; m.bubble.visible = was.bubble;
     m.g.position.copy(was.pos); m.g.quaternion.copy(was.q); m.g.scale.copy(was.sc); m.tilt.rotation.copy(was.tilt);
@@ -5039,21 +5582,25 @@
       </div></div>`;
   }
   function garageHtml() {
-    const l = save.look[pickIdx], d = RACERS[l.racer], step = G_STEPS[gStep];
-    const paint = PAINTS.find((p) => p.id === l.paint) || PAINTS[0], hat = HATS.find((h) => h.id === l.hat) || HATS[0];
+    const l = save.look[pickIdx], step = G_STEPS[gStep];
+    // the stats shown are the driver's in the kart (on the KART step, the kart the cursor is on)
+    const d = kartStats(RACERS[l.racer], gStep === 1 && gItems()[gSel] ? gItems()[gSel].id : l.kart), kt = kartOf(d.kart);
+    const prev = gPreview != null ? gItems().find((it) => it.id === gPreview) : null;
+    const paint = PAINTS.find((p) => p.id === l.paint) || PAINTS[0], hat = HATS.find((h) => h.id === l.hat) || HATS[0];   // (what's saved)
     const two = save.players === 2, last = gStep === G_STEPS.length - 1;
     const nextLabel = !last ? 'NEXT' : pickIdx < save.players - 1 ? 'PLAYER 2' : garageThen === 'title' ? 'DONE' :
       flow === 'gp' ? 'GRAND PRIX' : flow === 'battle' ? 'PICK AN ARENA' : 'PICK A TRACK';
     const tiles = gItems().map((it, i) => {
-      const look = gStep === 0 ? { paint: l.paint, hat: l.hat } : gStep === 1 ? { paint: it.id, hat: l.hat } : { paint: l.paint, hat: it.id };
+      const look = gStep === 0 ? { paint: l.paint, hat: l.hat, kart: l.kart } : gStep === 1 ? { paint: l.paint, hat: l.hat, kart: it.id }
+        : gStep === 2 ? { paint: it.id, hat: l.hat, kart: l.kart } : { paint: l.paint, hat: it.id, kart: l.kart };
       const ri = gStep === 0 ? it.id : l.racer;
       const taken = gStep === 0 && two && pickIdx === 1 && it.id === save.look[0].racer;
       const locked = !isUnlocked(it), on = it.id === gCurrent();
       const tag = taken ? 'PLAYER 1' : locked ? (it.gold ? 'WIN THE CUP' : `<i class="coin"></i>${it.coins}`) : on ? '&#10003; PICKED' : '';
       return `<button class="tile${on ? ' on' : ''}${locked ? ' locked' : ''}${taken ? ' taken' : ''}${selIf(gSel === i)}" data-act="pick" data-i="${i}">
-        <img src="${gStep === 2 ? hatThumb(it.id) : kartThumb(ri, look)}" alt=""><span class="t-name">${esc(it.name)}</span><span class="t-tag">${tag}</span></button>`;
+        <img src="${gStep === 3 ? hatThumb(it.id) : kartThumb(ri, look)}" alt=""><span class="t-name">${esc(it.name)}</span><span class="t-tag">${tag || (gStep === 1 ? it.say : '')}</span></button>`;
     }).join('');
-    const nu = gStep ? nextUnlock(gStep === 1 ? PAINTS : HATS) : '';
+    const nu = gStep ? nextUnlock(gStep === 1 ? KARTS : gStep === 2 ? PAINTS : HATS) : '';
     return `<div class="scr"><div class="veil"></div>
       <div class="topbar"><h2${pickIdx ? ' style="color:#8fe36b"' : ''}>${two ? 'PLAYER ' + (pickIdx + 1) + ': ' : ''}${step.title}</h2>
         <ol class="stepper">${G_STEPS.map((s, i) => `<li class="${i === gStep ? 'on' : i < gStep ? 'done' : ''}"><span>${i < gStep ? '&#10003;' : i + 1}</span>${s.short}</li>`).join('')}</ol>
@@ -5061,7 +5608,8 @@
       <div class="garage">
         <div class="showroom">
           <div class="stats"><span>SPEED</span>${pips(d.top * 1.05 - 0.05)}<span>ZOOM</span>${pips(d.acc)}<span>TURN</span>${pips(d.turn)}</div>
-          <div class="show-name">${d.name}</div><div class="show-sub">${paint.name} PAINT &nbsp;&middot;&nbsp; ${hat.name}</div>
+          <div class="show-name">${d.name}</div><div class="show-sub">${prev ? `TRYING ${esc(prev.name)} &nbsp;&middot;&nbsp; ${prev.gold ? 'WIN THE CUP FOR IT' : 'UNLOCKS AT ' + prev.coins + ' COINS'}`
+            : `${kt.name} KART &nbsp;&middot;&nbsp; ${paint.name} PAINT &nbsp;&middot;&nbsp; ${hat.name}`}</div>
         </div>
         <div class="picker glass"><div class="grid">${tiles}</div>
           ${nu ? `<div class="next-unlock">NEXT: ${nu}</div>` : ''}
@@ -5155,7 +5703,7 @@
     const L = save.look;
     let s = mode + '|' + save.coins + '|' + save.players + '|' + save.speed;
     if (mode === 'title') s += '|' + titleSel + '|' + L[0].racer + L[0].paint + L[0].hat + save.gp['s' + save.speed];
-    else if (mode === 'racer') s += '|' + gStep + '|' + gSel + '|' + pickIdx + '|' + JSON.stringify(L) + garageThen + flow;
+    else if (mode === 'racer') s += '|' + gStep + '|' + gSel + '|' + pickIdx + '|' + JSON.stringify(L) + garageThen + flow + '|' + gPreview;
     else if (mode === 'track') s += '|' + flow + battleKind;
     else if (mode === 'race') s += '|' + (race ? (race.results ? 'R' : '') + (paused ? 'P' + pauseSel : '') : '');
     else if (mode === 'cup') s += '|' + (cup ? cup.standings.length : '');
@@ -5267,6 +5815,7 @@
       return;
     }
     camera.aspect = cw / ch; camera.updateProjectionMatrix();
+    if (DEV_CAM && DEV_CAM.on) { camera.position.set(...DEV_CAM.pos); camera.lookAt(...DEV_CAM.look); }
     renderer.render(scene, camera);
   }
 
@@ -5291,6 +5840,7 @@
     pollPad();
     spin += raw;
     clearArmed = Math.max(0, clearArmed - raw);
+    for (const f of finishAnims) f(spin);
 
     if (race) { for (let s = 0; s < steps && !paused; s++) { if (race) stepRace(dt); } }
     else if (mode === 'racer') {

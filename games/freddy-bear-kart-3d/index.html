@@ -201,8 +201,12 @@
   .tile .t-tag { display: flex; align-items: center; gap: .35em; color: var(--muted); font-size: .64em; font-weight: 800; letter-spacing: .05em; min-height: 1.2em; }
   .tile.on { background: rgba(255, 210, 63, .18); border-color: var(--gold); }
   .tile.on .t-tag { color: var(--gold); }
-  .tile.locked img, .tile.taken img { filter: grayscale(.85) brightness(.55); }
-  .tile.locked .t-tag { color: #ffd23f; }
+  /* locked: still in full colour (so you can see the paint); a padlock badge and a gold price pill say it's not yours yet */
+  .tile.taken img { filter: grayscale(.85) brightness(.55); }
+  .tile.locked { position: relative; border-style: dashed; }
+  .tile.locked::after { content: '🔒'; position: absolute; top: .3em; right: .3em; font-size: .85em; line-height: 1;
+    background: rgba(12, 14, 40, .8); border: 1px solid rgba(255, 210, 63, .7); border-radius: 50%; padding: .25em; }
+  .tile.locked .t-tag { color: #3a2400; background: #ffd23f; border-radius: 1em; padding: .05em .55em; font-weight: 900; }
   .tile.nope { animation: nope .35s; }
   @keyframes nope { 25% { transform: translateX(-.35em); } 75% { transform: translateX(.35em); } }
   .next-unlock { color: var(--muted); font-size: .72em; font-weight: 800; letter-spacing: .06em; text-align: center; }
@@ -398,6 +402,6 @@
   <script src="../../shared/carousel.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js"></script>
+  <script src="game.js?v=19"></script>
 </body>
 </html>
