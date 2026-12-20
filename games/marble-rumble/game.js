@@ -1872,6 +1872,7 @@
         const stand = new THREE.Mesh(GEO.box, ghostMat || MAT.dark);
         stand.position.copy(toW(B, sa * (HW - 0.2), (PY - 0.3) / 2, 0));
         stand.scale.set(0.25, PY + 0.3, 0.5);
+        stand.quaternion.copy(quatOf(B));   // thin across the track whichever way the piece faces
         group.add(stand);
       }
       const axle = new THREE.Mesh(GEO.cyl, ghostMat || MAT.dark);
@@ -4233,6 +4234,11 @@
     drawHud();
   }
 
+  // index.html#debug: test hooks for checking pieces by script
+  if (location.hash === '#debug') window.mrDebug = {
+    build(types) { lay = layout(types); rebuildTrack(true, lay); return pieces; },
+    get pieces() { return pieces; }, marbles, player, stepMarble, spawnAt, toW, R, S, HW,
+  };
   uiReady = true;
   setMode('menu');
   startAttract();
