@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300">
+  <defs>
+    <!-- dusk sky, in the same family as the other Dream covers -->
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#140b33"/><stop offset="0.5" stop-color="#36205f"/>
+      <stop offset="0.82" stop-color="#874081"/><stop offset="1" stop-color="#d9687a"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd7a8" stop-opacity="0.5"/><stop offset="0.55" stop-color="#c25fd0" stop-opacity="0.16"/>
+      <stop offset="1" stop-color="#c25fd0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="ball" cx="0.36" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#fff"/><stop offset="0.3" stop-color="#93c5fd"/><stop offset="0.7" stop-color="#3b82f6"/><stop offset="1" stop-color="#1e3a8a"/>
+    </radialGradient>
+    <linearGradient id="logo" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fde68a"/><stop offset="0.35" stop-color="#fdba74"/><stop offset="0.65" stop-color="#f9a8d4"/><stop offset="1" stop-color="#c4b5fd"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="300" fill="url(#sky)"/>
+  <circle cx="200" cy="120" r="170" fill="url(#glow)"/>
+  <g fill="#fff" opacity="0.8"><circle cx="30" cy="30" r="1.4"/><circle cx="80" cy="18" r="1"/><circle cx="350" cy="26" r="1.5"/><circle cx="378" cy="70" r="1"/><circle cx="20" cy="96" r="1"/><circle cx="300" cy="14" r="1"/></g>
+
+  <!-- a film strip: the board, with a ball bouncing across it in onion-skin ghosts -->
+  <g transform="rotate(-4 200 130)">
+    <rect x="30" y="40" width="340" height="180" rx="6" fill="#1b1430" stroke="#2e1a47" stroke-width="2"/>
+    <g fill="#36205f">
+      <rect x="40" y="47" width="12" height="9" rx="2"/><rect x="72" y="47" width="12" height="9" rx="2"/><rect x="104" y="47" width="12" height="9" rx="2"/><rect x="136" y="47" width="12" height="9" rx="2"/>
+      <rect x="168" y="47" width="12" height="9" rx="2"/><rect x="200" y="47" width="12" height="9" rx="2"/><rect x="232" y="47" width="12" height="9" rx="2"/><rect x="264" y="47" width="12" height="9" rx="2"/>
+      <rect x="296" y="47" width="12" height="9" rx="2"/><rect x="328" y="47" width="12" height="9" rx="2"/>
+      <rect x="40" y="204" width="12" height="9" rx="2"/><rect x="72" y="204" width="12" height="9" rx="2"/><rect x="104" y="204" width="12" height="9" rx="2"/><rect x="136" y="204" width="12" height="9" rx="2"/>
+      <rect x="168" y="204" width="12" height="9" rx="2"/><rect x="200" y="204" width="12" height="9" rx="2"/><rect x="232" y="204" width="12" height="9" rx="2"/><rect x="264" y="204" width="12" height="9" rx="2"/>
+      <rect x="296" y="204" width="12" height="9" rx="2"/><rect x="328" y="204" width="12" height="9" rx="2"/>
+    </g>
+    <rect x="42" y="62" width="316" height="136" rx="3" fill="#fffdf7"/>
+    <!-- rule-of-thirds guides -->
+    <g stroke="#f472b6" stroke-width="1" stroke-dasharray="4 3" opacity="0.55">
+      <path d="M147 62 V198 M253 62 V198 M42 107 H358 M42 152 H358"/>
+    </g>
+    <path d="M42 186 H358" stroke="#c4b5fd" stroke-width="2"/>
+    <!-- the bounce path and red ghosts -->
+    <path d="M70 90 Q110 70 140 172 Q175 100 210 172 Q240 128 268 172" fill="none" stroke="#facc15" stroke-width="2" stroke-dasharray="2 5" stroke-linecap="round"/>
+    <g fill="#e11d74">
+      <circle cx="70" cy="92" r="13" opacity="0.18"/><circle cx="108" cy="96" r="13" opacity="0.25"/>
+      <ellipse cx="140" cy="176" rx="17" ry="10" opacity="0.32"/><circle cx="174" cy="128" r="13" opacity="0.4"/>
+      <ellipse cx="210" cy="176" rx="16" ry="10" opacity="0.5"/>
+    </g>
+    <circle cx="242" cy="146" r="14" fill="url(#ball)" stroke="#2a2238" stroke-width="2"/>
+    <path d="M283 172 l10 -3 m-8 9 l11 1" stroke="#2a2238" stroke-width="2" stroke-linecap="round" opacity="0.4"/>
+    <!-- Freddy-ish koala puppet waving, with pins -->
+    <g stroke="#2a2238" stroke-width="2" stroke-linejoin="round">
+      <path d="M330 150 L346 112" stroke-width="10" stroke-linecap="round"/>
+      <path d="M330 150 L346 112" stroke="#2f8fe0" stroke-width="6" stroke-linecap="round"/>
+      <ellipse cx="318" cy="166" rx="16" ry="21" fill="#2f8fe0"/>
+      <rect x="302" y="168" width="32" height="5" fill="#ffd23f" stroke="none"/>
+      <circle cx="302" cy="122" r="9" fill="#9b9ba3"/><circle cx="334" cy="122" r="9" fill="#9b9ba3"/>
+      <circle cx="318" cy="134" r="17" fill="#9b9ba3"/>
+      <ellipse cx="318" cy="138" rx="5" ry="6" fill="#2b2b2b" stroke="none"/>
+      <path d="M302 124 A16 16 0 0 1 334 124 Z" fill="#2f8fe0"/>
+      <circle cx="348" cy="108" r="5" fill="#9b9ba3"/>
+    </g>
+    <circle cx="311" cy="131" r="2" fill="#2a2238"/><circle cx="325" cy="131" r="2" fill="#2a2238"/>
+    <circle cx="330" cy="150" r="3" fill="#fcd34d" stroke="#2a2238" stroke-width="1"/>
+    <circle cx="318" cy="151" r="3" fill="#f472b6" stroke="#2a2238" stroke-width="1"/>
+  </g>
+  <!-- the play button -->
+  <circle cx="64" cy="222" r="22" fill="#10b981" stroke="#2e1a47" stroke-width="2.4"/>
+  <path d="M57 210 L76 222 L57 234 Z" fill="#fff"/>
+  <text x="200" y="283" text-anchor="middle" font-family="system-ui, 'Segoe UI', Arial, sans-serif" font-weight="900" font-size="40"
+    fill="url(#logo)" stroke="#2e1a47" stroke-width="2.4" paint-order="stroke" letter-spacing="1">DREAMIMATION</text>
+</svg>

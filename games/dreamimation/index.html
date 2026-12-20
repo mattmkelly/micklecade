@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>DreamImation</title>
+<link rel="icon" type="image/png" sizes="48x48" href="../../assets/favicon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../../assets/icon-192.png">
+<link rel="apple-touch-icon" href="../../assets/apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.webmanifest">
+<meta name="theme-color" content="#17122a">
+<style>
+  html, body {
+    margin: 0; height: 100%; background: #17122a; overflow: hidden; touch-action: none;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+  }
+  body { width: 100%; }
+  * {
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent; box-sizing: border-box;
+  }
+  #wrap { position: fixed; inset: 0; }
+  #back { display: none; }
+  #hint { display: none; }
+
+  /* The whole window is the workspace: the board floats in it and can be zoomed, turned and flipped. 1em is set from
+     the window size by fit() in game.js. */
+  #stage {
+    position: fixed; inset: 0; overflow: hidden; color: #f3ecff; font-size: 16px; line-height: 1.15;
+    background: radial-gradient(ellipse 80% 70% at 50% 40%, #2a2244, #17122a 75%);
+  }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+  button { font: inherit; color: inherit; border: 0; padding: 0; background: none; cursor: pointer; touch-action: manipulation; }
+
+  /* ---- rails of round-cornered glass buttons down the left and right edges */
+  .rail { position: absolute; display: grid; grid-auto-flow: column; grid-template-rows: repeat(auto-fill, 2.75em);
+    gap: .3em; align-content: start; pointer-events: none; z-index: 5; }
+  #lrail { left: .45em; top: 3.2em; }
+  #rrail { right: .45em; top: .45em; direction: rtl; }
+  #rrail > * { direction: ltr; }
+  .rb { pointer-events: auto; width: 2.75em; height: 2.75em; border-radius: .8em; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: .05em; background: rgba(28, 20, 52, .72); position: relative;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), 0 .15em .4em rgba(0,0,0,.35); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .rb i { font-style: normal; font-size: 1.25em; line-height: 1; }
+  .rb b { font-size: .46em; letter-spacing: .06em; font-weight: 800; opacity: .85; white-space: nowrap; }
+  .rb.on { background: linear-gradient(#a78bfa, #7c3aed); box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 0 .8em rgba(167,139,250,.6); }
+  .rb.lit { box-shadow: inset 0 0 0 .14em #fcd34d, 0 .15em .4em rgba(0,0,0,.35); }
+  .rb:active { transform: scale(.93); }
+  .rb.off { opacity: .35; }
+  .rb .sw { width: 1.6em; height: 1.6em; border-radius: 50%; box-shadow: 0 0 0 .15em #fff, 0 .1em .3em rgba(0,0,0,.5); }
+  .rb .dot { border-radius: 50%; background: #fff; box-shadow: 0 0 0 .12em #fff, 0 0 0 .22em rgba(0,0,0,.4); }
+  .sep { height: .2em; }
+
+  /* ---- tool options, a slim bar along the top middle */
+  #opts { position: absolute; top: .45em; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; gap: .3em; align-items: center;
+    max-width: calc(100% - 8em); flex-wrap: wrap; justify-content: center; pointer-events: none; }
+  #opts > * { pointer-events: auto; }
+  .chip { height: 2.1em; padding: 0 .75em; border-radius: 1.05em; display: inline-flex; align-items: center; gap: .35em; white-space: nowrap;
+    background: rgba(28, 20, 52, .78); font-weight: 800; font-size: .78em; letter-spacing: .04em;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+  .chip.on { background: linear-gradient(#a78bfa, #7c3aed); }
+  .chip.big { height: 2.6em; font-size: .95em; background: linear-gradient(#fb7185, #e11d48); padding: 0 1.2em; }
+  .chip.gold { background: linear-gradient(#fcd34d, #f59e0b); color: #3b1d06; }
+  .chip:active { transform: scale(.95); }
+  .chip .sw { width: 1.1em; height: 1.1em; border-radius: 50%; box-shadow: 0 0 0 .12em #fff; }
+  .lbl { font-size: .7em; font-weight: 800; letter-spacing: .1em; opacity: .7; }
+
+  /* ---- the timeline along the bottom */
+  #tl { position: absolute; left: 0; right: 0; bottom: 0; z-index: 4; background: rgba(18, 12, 36, .86);
+    box-shadow: 0 -.2em 1em rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.1); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .tlbar { display: flex; align-items: center; gap: .25em; padding: .3em .45em; overflow-x: auto; scrollbar-width: none; }
+  .tlbar::-webkit-scrollbar { display: none; }
+  .tb { flex: none; height: 2.2em; min-width: 2.2em; padding: 0 .55em; border-radius: .65em; display: inline-flex; align-items: center; justify-content: center; gap: .3em;
+    background: rgba(255,255,255,.08); font-weight: 800; font-size: .78em; letter-spacing: .03em; white-space: nowrap; }
+  .tb i { font-style: normal; font-size: 1.25em; }
+  .tb.on { background: linear-gradient(#a78bfa, #7c3aed); }
+  .tb.play { background: linear-gradient(#34d399, #059669); min-width: 3em; }
+  .tb.off { opacity: .35; }
+  .tb:active { transform: scale(.94); }
+  .tbsp { flex: 1; min-width: .4em; }
+  .fnum { flex: none; font-weight: 900; font-size: .85em; min-width: 4.8em; text-align: center; font-variant-numeric: tabular-nums; }
+  #tlc { display: block; width: 100%; touch-action: none; }
+  #tl.shut #tlc { display: none; }
+
+  /* ---- pop-up panels */
+  .panel { position: absolute; z-index: 20; display: none; flex-direction: column; gap: .55em; padding: .75em .85em; width: 17em;
+    max-height: calc(100% - 1em); overflow-y: auto; scrollbar-width: thin; border-radius: 1em; background: rgba(30, 22, 56, .96);
+    box-shadow: 0 .6em 2em rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.14); }
+  .panel.open { display: flex; animation: popin .18s cubic-bezier(.2, .9, .3, 1.12); }
+  @keyframes popin { from { opacity: 0; transform: scale(.94); } }
+  .panel h3 { margin: 0; font-size: .8em; letter-spacing: .14em; color: #c4b5fd; display: flex; align-items: center; justify-content: space-between; }
+  .panel h3 button { font-size: 1.2em; opacity: .7; }
+  .row { display: flex; gap: .35em; align-items: center; flex-wrap: wrap; }
+  .row .tb { flex: 1 1 auto; }
+  .slider { display: grid; grid-template-columns: 5.2em 1fr 2.6em; align-items: center; gap: .4em; font-size: .78em; font-weight: 800; letter-spacing: .05em; }
+  .slider span:last-child { text-align: right; opacity: .75; font-variant-numeric: tabular-nums; }
+  input[type=range] { width: 100%; accent-color: #a78bfa; height: 1.6em; }
+  .note { font-size: .7em; line-height: 1.3; opacity: .7; font-weight: 600; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: .3em; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3em; }
+  .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: .35em; }
+  .grid3 .tb, .grid4 .tb { min-width: 0; padding: 0 .25em; font-size: .66em; white-space: normal; text-align: center; line-height: 1.05; }
+  .swatches { display: grid; grid-template-columns: repeat(8, 1fr); gap: .28em; }
+  .swatches button { aspect-ratio: 1; border-radius: .4em; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+  .swatches button.on { box-shadow: 0 0 0 .16em #fff, 0 0 0 .3em #7c3aed; }
+  #sv, #hue { width: 100%; display: block; border-radius: .5em; touch-action: none; }
+  #sv { aspect-ratio: 1.6; }
+  #hue { height: 1.4em; }
+  .lay { display: flex; align-items: center; gap: .35em; padding: .35em; border-radius: .7em; background: rgba(255,255,255,.06); }
+  .lay.on { background: rgba(167,139,250,.28); box-shadow: inset 0 0 0 1px rgba(196,181,253,.6); }
+  .lay .nm { flex: 1; min-width: 0; font-weight: 800; font-size: .8em; letter-spacing: .04em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .lay .nm small { display: block; font-size: .78em; opacity: .6; font-weight: 700; }
+  .lay .ic { width: 2em; height: 2em; border-radius: .55em; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,.08); flex: none; font-size: .95em; }
+  .lay .ic.off { opacity: .35; }
+  .layx { display: flex; flex-direction: column; gap: .45em; padding: .5em .4em .3em; }
+  .kinds { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35em; }
+  .kind { display: flex; flex-direction: column; align-items: center; gap: .2em; padding: .5em .2em; border-radius: .8em; background: rgba(255,255,255,.08); font-weight: 800; font-size: .72em; letter-spacing: .05em; }
+  .kind i { font-style: normal; font-size: 1.9em; }
+  .kind.on { background: linear-gradient(#a78bfa, #7c3aed); }
+  #curve { width: 100%; aspect-ratio: 1.25; display: block; border-radius: .6em; background: rgba(0,0,0,.3); touch-action: none; }
+
+  /* ---- full sheets (new animation, my animations) */
+  .sheet { position: absolute; inset: 0; z-index: 30; display: none; align-items: center; justify-content: center; background: rgba(10, 6, 22, .72); }
+  .sheet.open { display: flex; }
+  .sbox { width: min(46em, 94%); max-height: 94%; overflow-y: auto; padding: 1em 1.2em; border-radius: 1.2em; background: #221a3e;
+    box-shadow: 0 1em 3em rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.14); display: flex; flex-direction: column; gap: .8em; }
+  .sbox h2 { margin: 0; font-size: 1.3em; letter-spacing: .1em; display: flex; justify-content: space-between; align-items: center;
+    background: linear-gradient(90deg, #fcd34d, #f472b6, #a78bfa, #67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sbox h2 button { color: #fff; font-size: .8em; }
+  .starters { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; }
+  .starter { display: flex; flex-direction: column; align-items: center; gap: .25em; padding: .8em .4em; border-radius: 1em; background: rgba(255,255,255,.07);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+  .starter i { font-style: normal; font-size: 2.4em; }
+  .starter b { font-size: .85em; letter-spacing: .06em; }
+  .starter small { font-size: .68em; opacity: .7; text-align: center; line-height: 1.25; }
+  .starter:active { transform: scale(.96); }
+  .gal { display: grid; grid-template-columns: repeat(auto-fill, minmax(10em, 1fr)); gap: .6em; }
+  .gi { display: flex; flex-direction: column; gap: .3em; padding: .45em; border-radius: .8em; background: rgba(255,255,255,.07); }
+  .gi img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #fff; border-radius: .45em; }
+  .gi b { font-size: .75em; letter-spacing: .04em; }
+  .gi .row .tb { font-size: .7em; }
+  .sizes { display: flex; gap: .4em; flex-wrap: wrap; }
+
+  #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); z-index: 40; padding: .6em 1.1em; border-radius: 1em;
+    background: rgba(20, 14, 40, .92); font-weight: 800; font-size: .9em; letter-spacing: .04em; pointer-events: none; opacity: 0; transition: opacity .25s;
+    box-shadow: 0 .4em 1.2em rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.15); text-align: center; max-width: 80%; }
+  #toast.on { opacity: 1; }
+  #busy { position: absolute; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; background: rgba(10,6,22,.6); font-weight: 900; letter-spacing: .1em; }
+  #busy.on { display: flex; }
+</style>
+</head>
+<body>
+  <div id="wrap">
+    <a id="back" href="../../launcher/index.html">&larr; BACK TO MICKLECADE</a>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="lrail" class="rail"></div>
+      <div id="rrail" class="rail"></div>
+      <div id="opts"></div>
+      <div id="tl">
+        <div class="tlbar" id="tlbar"></div>
+        <canvas id="tlc"></canvas>
+      </div>
+      <div class="panel" id="pColor"></div>
+      <div class="panel" id="pBrush"></div>
+      <div class="panel" id="pLayers"></div>
+      <div class="panel" id="pGhost"></div>
+      <div class="panel" id="pGuides"></div>
+      <div class="panel" id="pView"></div>
+      <div class="panel" id="pFile"></div>
+      <div class="panel" id="pCurve"></div>
+      <div class="sheet" id="sNew"><div class="sbox"></div></div>
+      <div class="sheet" id="sGal"><div class="sbox"></div></div>
+      <div id="toast"></div>
+      <div id="busy">WORKING...</div>
+      <video id="cam" playsinline muted autoplay style="display:none"></video>
+      <input type="file" id="file" accept="image/*" multiple style="display:none">
+    </div>
+    <div id="hint">DreamImation is an animation studio. Pick a kind of layer: PAINT (pencils, ink, markers, brushes, watercolor), PIXEL, VECTOR shapes, PUPPET (cut-out pieces on pins) or STOP MOTION photos. Draw a frame, press + DRAW for the next one and see the last ones as GHOSTS. HOLD makes a drawing last longer. MOVE plus KEY makes anything glide on a curve. Pinch to zoom and turn the board, two-finger tap to undo. Space plays, comma and period step frames.</div>
+  </div>
+  <script src="../../shared/fullscreen.js"></script>
+  <script src="../../shared/gamepad.js"></script>
+  <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
+  <script src="anim.js?v=1"></script>
+  <script src="game.js?v=1"></script>
+</body>
+</html>
