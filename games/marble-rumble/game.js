@@ -250,10 +250,20 @@
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
   sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
-  sun.shadow.camera.near = 1; sun.shadow.camera.far = 160;
-  sun.shadow.bias = -0.0008;
+  sun.shadow.camera.near = 20; sun.shadow.camera.far = 110;   // sun sits ~57 away: a tight depth range keeps precision
+  // a big depth bias left a lit ring right under a marble resting on the floor (the shadow only
+  // started a bias-width away); a tiny bias plus a normal offset keeps contact shadows and no acne
+  sun.shadow.bias = -0.0003;
+  sun.shadow.normalBias = 0.06;
   scene.add(sun);
   scene.add(sun.target);
+  // the sun follows the camera; snapping it to whole shadow-map texels stops shadows shimmering
+  const SUN_TEXEL = 80 / 2048;
+  function placeSun(at) {
+    const sx = Math.round(at.x / SUN_TEXEL) * SUN_TEXEL, sy = Math.round(at.y / SUN_TEXEL) * SUN_TEXEL, sz = Math.round(at.z / SUN_TEXEL) * SUN_TEXEL;
+    sun.position.set(sx + 20, sy + 50, sz + 14);
+    sun.target.position.set(sx, sy, sz);
+  }
 
   function canvasTexture(w, h, draw) {
     const c = document.createElement('canvas');
@@ -1128,8 +1138,10 @@
   const UP = new THREE.Vector3(0, 1, 0);
   const flatOn = (B) => new THREE.Matrix4().makeBasis(vecW(B, 1, 0, 0), vecW(B, 0, 0, 1), UP);
   // turns local axes (right, up, along the piece) into a rotation
+  // the piece's turn as a rotation. The track's "right" is three.js's -x (right x up = -forward),
+  // so x is flipped here: a mirrored basis isn't a rotation, and turned some pieces sideways
   const quatOf = (B) => new THREE.Quaternion().setFromRotationMatrix(
-    new THREE.Matrix4().makeBasis(vecW(B, 1, 0, 0), UP, vecW(B, 0, 0, 1)));
+    new THREE.Matrix4().makeBasis(vecW(B, -1, 0, 0), UP, vecW(B, 0, 0, 1)));
 
   // Kid's room pillars: towers of stacked toy blocks, all in one mesh per piece.
   const BLOCK_COLORS = [0xff4d4d, 0xffd23f, 0x4d9bff, 0x5dd36b].map((c) => new THREE.Color(c));
@@ -1335,23 +1347,196 @@
     piece.obstacles.push(gate);
   }
 
+  // ---------- The finish arch ----------
+  // Every world has its own: posts and toppers to match, a waving FINISH banner across the top and
+  // a checkered flag flying from each post. Cloth is a real grid of vertices that ripples, and the
+  // checks keep square tiles at any size (the old banner was one stretched checker box).
+  const FINISH_STYLE = {
+    park:  { post: 'candy', banner: ['#2fa84f', '#ffffff', '#11331b'], top: 'balloon', colors: [0xff4a6a, 0xffd23f, 0x4d9bff] },
+    west:  { post: 'wood', banner: ['#c88a4a', '#3a1f0c', '#f3d9a8'], top: 'lantern', colors: [0xffa63a] },
+    toys:  { post: 'blocks', banner: ['rainbow', '#ffffff', '#2f2f8f'], top: 'spintop', colors: [0xff3030, 0xffd000, 0x2f6bff, 0x5dd36b] },
+    space: { post: 'neon', banner: ['#120a33', '#ff4fe0', '#5ff3ff'], top: 'ring', colors: [0x5ff3ff, 0xff4fe0] },
+  };
+  const finishCache = {};
+  function checkTex(nx, ny) {
+    return canvasTexture(nx * 16, ny * 16, (g) => {
+      for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+        g.fillStyle = (i + j) % 2 ? '#141414' : '#ffffff';
+        g.fillRect(i * 16, j * 16, 16, 16);
+      }
+    });
+  }
+  function finishMats(wid) {
+    if (finishCache[wid]) return finishCache[wid];
+    const st = FINISH_STYLE[wid] || FINISH_STYLE.park, [bg, fg, edge] = st.banner;
+    const banner = canvasTexture(1024, 192, (g, w, h) => {
+      if (bg === 'rainbow') {
+        ['#ff3b3b', '#ff9a1f', '#ffd400', '#3fcf5a', '#2f8bff', '#9a5cff'].forEach((c, i) => { g.fillStyle = c; g.fillRect(0, i * h / 6, w, h / 6 + 1); });
+      } else {
+        g.fillStyle = bg; g.fillRect(0, 0, w, h);
+        if (wid === 'west') {          // wood grain
+          g.strokeStyle = 'rgba(70,35,10,0.35)'; g.lineWidth = 3;
+          for (let y = 14; y < h; y += 22) { g.beginPath(); for (let x = 0; x <= w; x += 16) g.lineTo(x, y + Math.sin(x / 70 + y) * 4); g.stroke(); }
+        }
+        if (wid === 'space') {         // stars behind the neon
+          g.fillStyle = 'rgba(255,255,255,0.7)';
+          for (let i = 0; i < 90; i++) g.fillRect((i * 97) % w, (i * 53) % h, i % 7 ? 2 : 4, i % 7 ? 2 : 4);
+        }
+      }
+      // checks along the top and bottom
+      const c = 24;
+      for (let x = 0; x < w / c; x++) for (let r = 0; r < 2; r++) {
+        g.fillStyle = (x + r) % 2 ? '#141414' : '#ffffff';
+        g.fillRect(x * c, r * c / 2, c, c / 2); g.fillRect(x * c, h - c + r * c / 2, c, c / 2);
+      }
+      g.font = '900 118px "Arial Black", Arial, sans-serif';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      if (wid === 'space') { g.shadowColor = fg; g.shadowBlur = 28; }
+      g.lineJoin = 'round'; g.lineWidth = 16; g.strokeStyle = edge; g.strokeText('FINISH', w / 2, h / 2 + 6);
+      g.fillStyle = fg; g.fillText('FINISH', w / 2, h / 2 + 6);
+      if (wid === 'space') g.fillText('FINISH', w / 2, h / 2 + 6);
+    });
+    banner.anisotropy = 4;
+    const glow = wid === 'space';
+    const cloth = (map) => new THREE.MeshStandardMaterial({ map, side: THREE.DoubleSide, roughness: 0.8,
+      emissive: glow ? 0xffffff : 0x000000, emissiveMap: glow ? map : null, emissiveIntensity: glow ? 0.55 : 0 });
+    const stripe = canvasTexture(16, 64, (g) => {
+      for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#ff3b4a' : '#ffffff'; g.fillRect(0, i * 8, 16, 8); }
+    });
+    stripe.wrapS = stripe.wrapT = THREE.RepeatWrapping; stripe.repeat.set(1, 3);
+    const line = checkTex(16, 2);
+    line.magFilter = THREE.NearestFilter;
+    return (finishCache[wid] = {
+      st, banner: cloth(banner), flag: cloth(checkTex(6, 4)), line: new THREE.MeshStandardMaterial({ map: line, roughness: 0.6 }),
+      candy: new THREE.MeshStandardMaterial({ map: stripe, roughness: 0.35 }),
+      wood: new THREE.MeshStandardMaterial({ color: 0x7a4a24, roughness: 0.9 }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x3a3f58, roughness: 0.5, metalness: 0.4 }),
+      neon: new THREE.MeshStandardMaterial({ color: 0x5ff3ff, emissive: 0x5ff3ff, emissiveIntensity: 1.1, roughness: 0.3 }),
+      pink: new THREE.MeshStandardMaterial({ color: 0xff4fe0, emissive: 0xff4fe0, emissiveIntensity: 1.1, roughness: 0.3 }),
+      lamp: new THREE.MeshStandardMaterial({ color: 0xffc24a, emissive: 0xff9a1f, emissiveIntensity: 1.4, roughness: 0.4 }),
+      bright: st.colors.map((c) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.3, metalness: 0.05 })),
+    });
+  }
+  // a cloth plane that ripples: `pin` is the edge (in u, 0..1) held still
+  function wavyCloth(w, h, nx, ny, mat, pin) {
+    const geo = new THREE.PlaneGeometry(w, h, nx, ny);
+    const base = geo.attributes.position.array.slice();
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.userData.wave = (t, amp) => {
+      const a = geo.attributes.position.array;
+      for (let i = 0; i < a.length; i += 3) {
+        const u = base[i] / w + 0.5, v = base[i + 1] / h + 0.5;
+        const k = pin === 'left' ? u : pin === 'both' ? Math.sin(Math.PI * u) : 1;
+        a[i + 2] = base[i + 2] + Math.sin(u * 9 - t * 5 + v * 1.5) * amp * k + Math.sin(u * 4 - t * 2.3) * amp * 0.4 * k;
+        if (pin === 'left') a[i + 1] = base[i + 1] - u * u * h * 0.12;     // sags a little away from the pole
+      }
+      geo.attributes.position.needsUpdate = true;
+      geo.computeVertexNormals();
+    };
+    mesh.userData.wave(0, 0.0);
+    return mesh;
+  }
+
   function addFinishDecor(piece, group, ghostMat) {
-    const B = piece.B;
-    const line = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 0.6), ghostMat || MAT.checker);
-    line.position.copy(toW(B, 0, 0.01, 0));
+    const B = piece.B, q = quatOf(B);
+    const M = finishMats(world ? world.id : 'park'), st = M.st;
+    const put = (mesh, a, y, b, mat) => {
+      if (mat) mesh.material = ghostMat || mat;
+      mesh.position.copy(toW(B, a, y, b));
+      mesh.quaternion.copy(q);
+      mesh.castShadow = !ghostMat;
+      group.add(mesh);
+      return mesh;
+    };
+    // the line on the floor, square checks
+    const line = new THREE.Mesh(new THREE.PlaneGeometry(HW * 2, 0.75), ghostMat || M.line);
+    line.position.copy(toW(B, 0, 0.012, 0));
     line.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vecW(B, 1, 0, 0), vecW(B, 0, 0, 1), UP));
     group.add(line);
+
+    const PH = 3.6, PX = HW + 0.45;       // post height, how far out the posts stand
+    const anim = [];
     for (const s of [-1, 1]) {
-      const post = new THREE.Mesh(GEO.cyl, ghostMat || MAT.white);
-      post.scale.set(0.12, 2.8, 0.12);
-      post.position.copy(toW(B, s * (HW + 0.25), 1.4, 0));
-      post.castShadow = !ghostMat;
-      group.add(post);
+      // the posts
+      if (st.post === 'blocks') {
+        for (let k = 0; k < 4; k++) {
+          const cube = put(new THREE.Mesh(GEO.box), s * PX, 0.45 + k * 0.9, 0, M.bright[(k + (s > 0 ? 2 : 0)) % M.bright.length]);
+          cube.scale.setScalar(0.88);
+          cube.rotateY((k % 2 ? 0.25 : -0.2) * s);
+        }
+      } else {
+        const post = put(new THREE.Mesh(GEO.cyl), s * PX, PH / 2, 0,
+          st.post === 'candy' ? M.candy : st.post === 'wood' ? M.wood : M.dark);
+        post.scale.set(st.post === 'wood' ? 0.2 : 0.14, PH, st.post === 'wood' ? 0.2 : 0.14);
+        if (st.post === 'neon') {          // glowing rings up the post
+          for (let k = 0; k < 4; k++) {
+            const ring = put(new THREE.Mesh(GEO.cyl), s * PX, 0.5 + k * 0.85, 0, k % 2 ? M.pink : M.neon);
+            ring.scale.set(0.2, 0.09, 0.2);
+          }
+        }
+      }
+      // what's on top
+      const topY = PH + 0.25;
+      if (st.top === 'balloon') {
+        for (let k = 0; k < 3; k++) {
+          const ox = s * PX + (k - 1) * 0.32, oy = topY + 0.55 + (k === 1 ? 0.25 : 0);
+          const ball = put(new THREE.Mesh(GEO.sphere), ox, oy, 0, M.bright[k % M.bright.length]);
+          ball.scale.set(0.3, 0.36, 0.3);
+          const str = put(new THREE.Mesh(GEO.cyl), (ox + s * PX) / 2, (oy + topY - 0.2) / 2, 0, M.dark);
+          str.scale.set(0.012, oy - topY + 0.1, 0.012);
+          str.rotateZ((s * PX - ox) * 0.5);
+          const ph = k * 1.7 + s;
+          anim.push((t) => { ball.position.y = toW(B, 0, oy + Math.sin(t * 2 + ph) * 0.08, 0).y; });
+        }
+      } else if (st.top === 'lantern') {
+        const arm = put(new THREE.Mesh(GEO.box), s * (PX - 0.35), PH - 0.1, 0, M.wood);
+        arm.scale.set(0.75, 0.12, 0.12);
+        const lamp = put(new THREE.Mesh(GEO.box), s * (PX - 0.62), PH - 0.55, 0, M.lamp);
+        lamp.scale.set(0.26, 0.36, 0.26);
+        const cap = put(new THREE.Mesh(GEO.cone), s * (PX - 0.62), PH - 0.28, 0, M.dark);
+        cap.scale.set(0.22, 0.18, 0.22);
+        const ph = s;
+        anim.push((t) => { lamp.rotation.z = Math.sin(t * 1.6 + ph) * 0.06; lamp.material.emissiveIntensity = 1.2 + Math.sin(t * 9 + ph) * 0.15; });
+      } else if (st.top === 'spintop') {
+        const top = put(new THREE.Mesh(GEO.cone), s * PX, topY + 0.35, 0, M.bright[s > 0 ? 1 : 0]);
+        top.scale.set(0.42, 0.6, 0.42);
+        const knob = put(new THREE.Mesh(GEO.cyl), s * PX, topY + 0.75, 0, M.bright[2]);
+        knob.scale.set(0.06, 0.3, 0.06);
+        anim.push((t) => { top.rotation.set(Math.PI + Math.sin(t * 3) * 0.08, t * 6 * s, 0); });
+      } else if (st.top === 'ring') {
+        const orb = put(new THREE.Mesh(GEO.sphere), s * PX, topY + 0.45, 0, M.pink);
+        orb.scale.setScalar(0.22);
+        const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 8, 32), ghostMat || M.neon);
+        ring.position.copy(orb.position);
+        group.add(ring);
+        anim.push((t) => { ring.rotation.set(t * 1.8, t * 1.1 * s, 0); orb.position.y = toW(B, 0, topY + 0.45 + Math.sin(t * 2.5 + s) * 0.1, 0).y; });
+      }
+      // a checkered flag flying from each post, out to the side
+      const pole = put(new THREE.Mesh(GEO.cyl), s * (PX + 0.15), PH + 0.9, 0.05, M.dark);
+      pole.scale.set(0.04, 1.6, 0.04);
+      const flag = wavyCloth(1.3, 0.85, 12, 4, ghostMat || M.flag, 'left');
+      // the flag's held edge is its left (u=0). Both flags stream the same way, along the track, as if
+      // one breeze blows through the finish (pointing them outward made them blow in opposite directions)
+      flag.quaternion.copy(q);
+      flag.rotateY(-Math.PI / 2);
+      flag.position.copy(toW(B, s * (PX + 0.15), PH + 1.25, 0.05)).add(new THREE.Vector3(1, 0, 0).applyQuaternion(flag.quaternion).multiplyScalar(0.65));
+      flag.castShadow = !ghostMat;
+      group.add(flag);
+      anim.push((t) => flag.userData.wave(t, 0.14));
     }
-    const banner = new THREE.Mesh(GEO.box, ghostMat || MAT.checker);
-    placeBox(banner, toW(B, 0, 2.7, 0), vecW(B, 1, 0, 0), UP, vecW(B, 0, 0, 1), HW * 2 + 0.7, 0.5, 0.12);
+    // the banner hangs across the top between the posts
+    const banner = wavyCloth(PX * 2 - 0.3, 1.15, 28, 4, ghostMat || M.banner, 'both');
+    banner.position.copy(toW(B, 0, PH - 0.5, 0));
+    banner.quaternion.copy(q);
+    banner.rotateY(Math.PI);              // its front faces the marbles coming in
+    anim.push((t) => banner.userData.wave(t * 0.7, 0.07));
     banner.castShadow = !ghostMat;
     group.add(banner);
+    const ropeY = PH - 0.5 + 0.6;
+    const rope = put(new THREE.Mesh(GEO.cyl), 0, ropeY, 0, st.post === 'neon' ? M.neon : M.dark);
+    rope.scale.set(0.035, PX * 2, 0.035);
+    rope.rotateZ(Math.PI / 2);
+    if (!ghostMat) piece.finishAnim = (t) => { for (const f of anim) f(t); };
   }
 
   // ---------- Obstacles ----------
@@ -1957,10 +2142,6 @@
         const gr = g.createLinearGradient(0, 0, 0, h);
         gr.addColorStop(0, '#7a0008'); gr.addColorStop(0.45, '#ff2a3a'); gr.addColorStop(1, '#a3000f');
         g.fillStyle = gr; g.fillRect(0, 0, w, h);
-        g.fillStyle = 'rgba(255,255,255,0.9)';
-        for (const [x, y, r] of [[28, 18, 7], [92, 42, 7], [60, 30, 3], [118, 14, 3]]) {
-          g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-        }
       }
     });
     return (marbleTexCache[spec.id || spec.name] = tex);
@@ -1978,19 +2159,30 @@
         }
         g.stroke();
       }
-      g.fillStyle = '#ffffff';
-      g.globalAlpha = 0.85;
-      g.beginPath(); g.arc(30, 20, 6, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.arc(94, 44, 6, 0, Math.PI * 2); g.fill();
+      // no painted-on shine: it rolled round with the marble like a white spot. The light makes the real one.
     });
   }
 
+  // a soft dark spot right where each marble touches the floor, so it sits on the track
+  // instead of floating over the sun's blurry, sideways shadow
+  const CONTACT_TEX = canvasTexture(64, 64, (g) => {
+    const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, 'rgba(0,0,0,0.55)'); gr.addColorStop(0.45, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  });
+  const CONTACT_GEO = new THREE.PlaneGeometry(R * 2.6, R * 2.6).rotateX(-Math.PI / 2);
   const marbles = RACERS.map((rc, i) => {
     const mesh = new THREE.Mesh(GEO.marble, new THREE.MeshStandardMaterial({
-      map: marbleTex(rc), roughness: 0.2, metalness: 0.15 }));
+      map: marbleTex(rc), roughness: 0.12, metalness: 0.1 }));
     mesh.castShadow = true;
     mesh.visible = false;
     scene.add(mesh);
+    const contact = new THREE.Mesh(CONTACT_GEO, new THREE.MeshBasicMaterial({ map: CONTACT_TEX, transparent: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+    contact.visible = false;
+    contact.renderOrder = 1;
+    scene.add(contact);
+    mesh.userData.contact = contact;
     return {
       i, rc, mesh, ai: i > 0,
       pos: new THREE.Vector3(), vel: new THREE.Vector3(),
@@ -2012,8 +2204,8 @@
     const spec = marbleSpec(save.marble);
     const mat = player.mesh.material;
     mat.map = marbleTex(spec);
-    mat.metalness = spec.kind === 'gold' ? 0.85 : spec.kind === 'shiny' ? 0.6 : 0.15;
-    mat.roughness = spec.kind === 'gold' ? 0.25 : spec.kind === 'shiny' ? 0.08 : 0.2;
+    mat.metalness = spec.kind === 'gold' ? 0.85 : spec.kind === 'shiny' ? 0.6 : 0.1;
+    mat.roughness = spec.kind === 'gold' ? 0.25 : spec.kind === 'shiny' ? 0.08 : 0.12;
     mat.emissiveMap = spec.kind === 'lava' || spec.kind === 'galaxy' ? mat.map : null;
     mat.emissive.set(spec.kind === 'lava' ? 0x995522 : spec.kind === 'galaxy' ? 0x333355 : 0x000000);
     mat.needsUpdate = true;
@@ -2267,6 +2459,10 @@
   let starsGot = 0;
   let results = null;       // set once the player crosses the line
   let resultsAt = 0;
+  // finished before the others: a TV-style camera watches them come in, then the podium
+  // (once everyone is home, or after WATCH_MAX seconds, or SKIP)
+  const WATCH_MAX = 14;
+  let watchUntil = 0, watchM = null, watchT = 0, drone = null;
   let finishOrder = [];
 
   function spawnAt(m, piece, a, b) {
@@ -2286,8 +2482,25 @@
     raceTime = -3; lastCount = 4; obstacleTime = 0;
     starsGot = 0; results = null; finishOrder = [];
     lineUp();
+    startIntro();
     setHint();
   }
+
+  // Before the countdown: a helicopter flies over the whole run, then swoops down to sit right
+  // behind your marble on the start line, like the start of a big race. START skips it.
+  const INTRO_LEN = 11;   // seconds: a slow, calm fly-over (START skips it)
+  let intro = null;
+  function startIntro() {
+    // the helicopter's route: from the finish back along the run to the start
+    const pts = pieces.map((pc) => toW(pc.B, 0, 0, 0));
+    // the helicopter keeps to one side of the whole run (it doesn't swing round with every bend):
+    // off to the side of the line from start to finish, and a bit back toward the start
+    const run = pts[pts.length - 1].clone().sub(pts[0]); run.y = 0;
+    if (run.lengthSq() < 1) run.set(0, 0, 1); run.normalize();
+    const side = new THREE.Vector3(run.z, 0, -run.x);
+    intro = { t: 0, pts, off: side.multiplyScalar(13).addScaledVector(run, -7).setY(16), over: null };
+  }
+  function skipIntro() { if (intro) { intro = null; snapCam = true; sfxPlace(); } }
   function lineUp() {
     marbles.forEach((m, i) => {
       spawnAt(m, pieces[0], SPAWNS[i][0], SPAWNS[i][1]);
@@ -2320,8 +2533,8 @@
   }
 
   function hideRace() {
-    results = null;
-    marbles.forEach((m) => { m.mesh.visible = false; });
+    results = null; intro = null;
+    marbles.forEach((m) => { m.mesh.visible = false; m.mesh.userData.contact.visible = false; });
   }
   function backToBuild() {
     hideRace();
@@ -2383,7 +2596,20 @@
     }
     m.pathIdx = bi;
     // round the loop and through the air, just ride your momentum
-    if (path[bi].ride || path[bi].coast) return;
+    const here = path[bi];
+    if (here.coast && (here.piece.pl.type === 'spiral' || here.piece.pl.type === 'corkscrew')) {
+      // winding down round the post: keep rolling forward along the lane, never stall or back up
+      // (coasting with no help, slow marbles rolled back and forth and got lost in the corkscrew)
+      const fw = here.fwd;
+      const vh = tmpV.copy(m.vel).setY(0);
+      const along = vh.x * fw.x + vh.z * fw.z;
+      // only a nudge for a marble that's crawling or rolling back; a rolling one just coasts
+      if (along < 3.5) m.input.set(fw.x, 0, fw.z).normalize().multiplyScalar(m.rc.accel * (along < 0 ? 0.9 : 0.5));
+      if (raceTime > 0 && vh.length() < 0.6) m.stuck += dt; else m.stuck = Math.max(0, m.stuck - dt);
+      if (m.stuck > 4) respawn(m);
+      return;
+    }
+    if (here.ride || here.coast) return;
     const look = Math.min(path.length - 1, bi + 4);
     const tgt = path[look];
     m.laneTimer -= dt;
@@ -2591,6 +2817,15 @@
       }
       m.mesh.position.copy(m.pos);
       m.mesh.visible = !m.loaded && (m.ghost <= 0 || Math.floor(m.ghost * 10) % 2 === 0);
+      // contact shadow: on the floor under it, fading out as it leaves the ground
+      const ct = m.mesh.userData.contact;
+      m.contactK = Math.max(0, Math.min(1, (m.contactK || 0) + (m.grounded ? dt * 10 : -dt * 6)));
+      ct.visible = m.mesh.visible && m.contactK > 0.02;
+      if (ct.visible) {
+        ct.position.copy(m.pos).addScaledVector(m.groundN, -R * 0.97);
+        ct.quaternion.setFromUnitVectors(UP, m.groundN);
+        ct.material.opacity = m.contactK;
+      }
     }
 
     // stars
@@ -2602,6 +2837,10 @@
       }
     }
 
+    if (results && !results.shown && resultsAt === Infinity) {
+      if (finishOrder.length === marbles.length) resultsAt = raceTime + 3.5;   // the last one is home: the drone shot, then the podium
+      else if (raceTime > watchUntil) resultsAt = raceTime;                   // taking too long: podium anyway
+    }
     if (results && raceTime > resultsAt && !results.shown) { results.shown = true; showScreen('results'); }
 
     if (attract) {
@@ -2644,8 +2883,11 @@
     if (window.MickleScores) MickleScores.record('marble-rumble', score);
     results = { place, score, time: player.finishTime, stars: starsGot, nPieces, newBest, best: save.best[key],
       shown: false, unlock, firstClear };
-    resultsAt = raceTime + 2;
+    resultsAt = finishOrder.length === marbles.length ? raceTime + 2 : Infinity;
+    watchUntil = raceTime + 2 + WATCH_MAX; watchM = null; watchT = 0;
   }
+  const watching = () => !!(results && !results.shown && player.finished && resultsAt === Infinity);
+  function skipWatch() { if (watching()) resultsAt = raceTime; }
 
   // ---------- Particles ----------
   const PARTICLE_GEO = new THREE.BoxGeometry(0.12, 0.12, 0.12);
@@ -2692,7 +2934,78 @@
       wantPos.set(wantLook.x - Math.sin(buildYaw) * dist * 0.75, wantLook.y + dist * 0.75, wantLook.z - Math.cos(buildYaw) * dist * 0.75);
     } else {
       // chase: sit behind the player, turned the way the track runs
-      const P = attract ? attractCam : player;   // the demo race watches the leader
+      let P = attract ? attractCam : player;   // the demo race watches the leader
+      if (intro && !attract) {
+        const f = frameAt(player).fwd, yaw = Math.atan2(f.x, f.z);
+        camYaw = yaw;
+        const chasePos = new THREE.Vector3(player.pos.x - Math.sin(yaw) * 6, player.pos.y + 3.4, player.pos.z - Math.cos(yaw) * 6);
+        const chaseLook = new THREE.Vector3(player.pos.x + Math.sin(yaw) * 3, player.pos.y + 0.2, player.pos.z + Math.cos(yaw) * 3);
+        const u = Math.min(1, intro.t / INTRO_LEN);
+        // fly high along the run from the finish back to the start, looking down on it, then
+        // (the last part) swoop down to sit behind the marble
+        const pts = intro.pts, n = pts.length - 1;
+        const fu = Math.min(1, u / 0.62), su = fu * fu * (3 - 2 * fu);
+        const sp = (1 - su) * n, i0 = Math.min(n - 1, Math.max(0, Math.floor(sp)));
+        const over = pts[i0].clone().lerp(pts[i0 + 1] || pts[i0], sp - i0);
+        // the spot we watch glides smoothly along the run (no jolt at each piece), and the
+        // helicopter sits at the same offset from it the whole way
+        if (!intro.over) intro.over = over.clone();
+        intro.over.lerp(over, Math.min(1, dt * 1.5));
+        const heliPos = intro.over.clone().add(intro.off);
+        const heliLook = intro.over.clone();
+        const d = Math.max(0, (u - 0.62) / 0.38), e = d * d * (3 - 2 * d);
+        wantPos.copy(heliPos).lerp(chasePos, e);
+        wantLook.copy(heliLook).lerp(chaseLook, e);
+        if (snapCam || intro.t < 0.05) { camPos.copy(wantPos); camLook.copy(wantLook); snapCam = false; }
+        const k4 = Math.min(1, dt * (1.2 + 5 * e));
+        camPos.lerp(wantPos, k4); camLook.lerp(wantLook, k4);
+        camera.position.copy(camPos); camera.lookAt(camLook);
+        placeSun(camLook);
+        return;
+      }
+      // after you finish (and a moment to cheer), a sports camera follows whoever is next to come in
+      if (!attract && watching() && raceTime > watchUntil - WATCH_MAX) {
+        watchT -= dt;
+        if (!watchM || watchM.finished && watchT <= 0 || watchT < -6) {
+          const next = marbles.filter((m) => !m.finished).sort((a, b) => progressOf(b) - progressOf(a))[0];
+          if (next && next !== watchM) { watchM = next; snapCam = true; }
+          watchT = 1.5;
+        }
+        if (watchM) {
+          P = watchM;
+          const frw = frameAt(P), f = frw.fwd;
+          // side-on and a little above, panning along with it, like a TV shot of a race
+          const sx = f.z, sz = -f.x, sl = Math.hypot(sx, sz) || 1;
+          wantPos.set(P.pos.x + sx / sl * 7.5 - f.x * 1.5, P.pos.y + 3.8, P.pos.z + sz / sl * 7.5 - f.z * 1.5);
+          wantLook.set(P.pos.x + f.x * 1.5, P.pos.y + 0.3, P.pos.z + f.z * 1.5);
+          if (snapCam) { camPos.copy(wantPos); camLook.copy(wantLook); snapCam = false; }
+          const k2 = Math.min(1, dt * 4);
+          camPos.lerp(wantPos, k2); camLook.lerp(wantLook, k2);
+          camera.position.copy(camPos); camera.lookAt(camLook);
+          placeSun(camLook);
+          return;
+        }
+      }
+      // everyone's home (or the podium is up): drift slowly up into a drone shot circling the finish
+      if (!attract && results && player.finished && resultsAt !== Infinity) {
+        const c = new THREE.Vector3(), home = marbles.filter((m) => m.finished);
+        for (const m of home) c.add(m.pos);
+        c.divideScalar(Math.max(1, home.length));
+        if (!drone) drone = { c: c.clone(), ang: Math.atan2(camPos.x - c.x, camPos.z - c.z), t: 0 };
+        drone.c.lerp(c, Math.min(1, dt * 0.8));
+        drone.t += dt;
+        const e = Math.min(1, drone.t / 4), ease = e * e * (3 - 2 * e);   // the first 4 s: rising and pulling back
+        drone.ang += dt * (0.05 + 0.13 * ease);
+        const rad = 7 + 9 * ease, up = 3.5 + 6 * ease;
+        wantPos.set(drone.c.x + Math.sin(drone.ang) * rad, drone.c.y + up, drone.c.z + Math.cos(drone.ang) * rad);
+        wantLook.copy(drone.c);
+        const k3 = Math.min(1, dt * (0.6 + 1.4 * ease));
+        camPos.lerp(wantPos, k3); camLook.lerp(wantLook, k3);
+        camera.position.copy(camPos); camera.lookAt(camLook);
+        placeSun(camLook);
+        return;
+      }
+      drone = null;
       const fr = frameAt(P);
       const want = Math.atan2(fr.fwd.x, fr.fwd.z);
       let d = want - camYaw;
@@ -2724,8 +3037,7 @@
     camLook.lerp(wantLook, k);
     camera.position.copy(camPos);
     camera.lookAt(camLook);
-    sun.position.set(camLook.x + 20, camLook.y + 50, camLook.z + 14);
-    sun.target.position.copy(camLook);
+    placeSun(camLook);
   }
 
   // ---------- Builder actions ----------
@@ -3081,10 +3393,36 @@
     line('TIME ' + fmtTime(r.time) + (r.newBest ? '  NEW BEST!' : ''), r.newBest ? '' : 'dim');
     line('★ ' + r.stars + ' STARS').style.color = '#ffd23f';
     body.appendChild(make('div', 'result-big', 'SCORE ' + r.score));
+    // roll as a different marble next time, right from here
+    const rollAs = (mb) => {
+      if (save.marble === mb.id) return;
+      save.marble = mb.id; writeSave(); applyMarble(); sfxPlace();
+      renderResults();
+      const on = document.querySelector('#res-marbles button.on');
+      if (on) on.focus({ preventScroll: true });
+    };
     if (r.unlock) {
       const u = make('div', 'unlock');
       u.append(swatchCanvas(r.unlock, 64, false), make('span', '', 'NEW MARBLE: ' + r.unlock.name + '!'));
+      if (save.marble !== r.unlock.id) {
+        const use = make('button', 'btn use', 'ROLL AS IT!');
+        use.addEventListener('click', () => rollAs(r.unlock));
+        u.appendChild(use);
+      }
       body.appendChild(u);
+    }
+    const row = $('res-marbles');
+    row.innerHTML = '';
+    const mine = MARBLES.filter(unlocked);
+    if (mine.length > 1) {
+      row.appendChild(make('span', 'lbl', 'MY MARBLE:'));
+      for (const mb of mine) {
+        const b = make('button', mb.id === save.marble ? 'on' : '');
+        b.title = mb.name; b.setAttribute('aria-label', mb.name);
+        b.appendChild(swatchCanvas(mb, 64, false));
+        b.addEventListener('click', () => rollAs(mb));
+        row.appendChild(b);
+      }
     }
     const acts = $('res-actions');
     acts.innerHTML = '';
@@ -3201,6 +3539,8 @@
 
   // A / Space / tap-the-jump-button: place a piece, or jump (the menus press their own buttons)
   function primary() {
+    if (mode === 'race' && intro) { skipIntro(); return; }          // SPACE / A starts the race now
+    if (mode === 'race' && watching()) { skipWatch(); return; }   // SPACE / A skips watching the others
     if (mode === 'build') addPiece();
     else if (mode === 'race' && !results && raceTime > 0) jumpQueued = true;
   }
@@ -3685,7 +4025,15 @@
       if (m === player) { hctx.strokeStyle = '#fff'; hctx.lineWidth = 1.5; hctx.stroke(); }
     }
 
-    if (raceTime < 0) {
+    if (intro) {
+      const lv = raceKind === 'story' ? LEVELS[storyLevel - 1] : null;
+      const a = Math.min(1, intro.t * 2, (INTRO_LEN - intro.t) * 2);
+      hctx.globalAlpha = Math.max(0, a);
+      text(lv ? 'LEVEL ' + storyLevel : 'YOUR MARBLE RUN', W / 2, H / 2 - 40, 12, '#ffffff', 'center', '#000');
+      if (lv) text(lv.name, W / 2, H / 2 - 18, 26, '#ffd23f', 'center', '#ff4fd8');
+      hctx.globalAlpha = 1;
+      button('START ▶', W / 2 - 50, H - 46, 100, 30, 'hot', skipIntro, true);
+    } else if (raceTime < 0) {
       const n = Math.ceil(-raceTime);
       const k = 1 + (n + raceTime) * 0.6;
       text(String(n), W / 2, H / 2, Math.round(48 * k), '#ffe14f', 'center', '#ffe14f');
@@ -3694,7 +4042,12 @@
     }
 
     if (player.finished && !(results && results.shown)) {
-      text('FINISHED!', W / 2, H / 2 - 20, 32, '#ffd23f', 'center', '#ff4fd8');
+      if (watchM && watching()) {      // watching the others come in
+        glass(W / 2 - 92, H - 34, 184, 24);
+        text('WATCHING ' + watchM.rc.name + ' COME IN', W / 2, H - 22, 9, watchM.rc.color, 'center');
+        button('SKIP ▶', W - 74, H - 32, 66, 20, '#ffd23f', skipWatch);
+        text('YOU CAME ' + placeName(finishOrder.indexOf(player)).toUpperCase() + '!', W / 2, 62, 14, '#ffd23f', 'center', '#000');
+      } else text('FINISHED!', W / 2, H / 2 - 20, 32, '#ffd23f', 'center', '#ff4fd8');
     }
   }
 
@@ -3729,6 +4082,8 @@
     const bw = Math.min(sw, sh * 16 / 9);
     ui.style.width = bw + 'px';
     ui.style.height = bw * 9 / 16 + 'px';
+    hud.style.width = bw + 'px';             // the HUD keeps its 16:9 shape in the middle of a full-window view
+    hud.style.height = bw * 9 / 16 + 'px';
     ui.style.fontSize = Math.max(8, Math.min(20, bw / 66)) + 'px';
   }
   if (window.ResizeObserver) new ResizeObserver(resize).observe(view);
@@ -3756,7 +4111,11 @@
     boostTex.offset.y -= dt * 1.5;
     beltTex.offset.y -= dt * 1.1;
     TEX.portal.rotation = -obstacleTime * 2.5;
-    if (mode === 'race' || attract) updateRace(dt);
+    for (const pc of pieces) if (pc.finishAnim) pc.finishAnim(obstacleTime);
+    if (intro && mode === 'race' && !attract) {
+      intro.t += dt;
+      if (intro.t >= INTRO_LEN) intro = null;          // sitting behind the marble now: on to 3, 2, 1
+    } else if (mode === 'race' || attract) updateRace(dt);
     if (mode === 'marbles') drawShowroom(now);
     updateParticles(dt);
     updateCamera(dt);
