@@ -88,6 +88,12 @@
     touch-action: none;
   }
 
+  /* held sideways, the 3D view fills the whole window (no bands on 16:10 tablets); the HUD and
+     the menus stay a 16:9 box in the middle (game.js sizes them), so nothing on them stretches */
+  @media (orientation: landscape) {
+    #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border-radius: 0; box-shadow: none; }
+    #stage > canvas#hud, #stage > #ui { inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  }
   /* ---------- the menus: frosted glass over the live 3D scene ---------- */
   #ui { position: absolute; inset: 0; z-index: 5; pointer-events: none; font-size: 14px; }
   #ui > .scr { position: absolute; inset: 0; display: flex; flex-direction: column; gap: .9em; padding: 1em 1.4em 1.2em; pointer-events: none;
@@ -402,6 +408,6 @@
   <script src="../../shared/carousel.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js?v=19"></script>
+  <script src="game.js?v=20"></script>
 </body>
 </html>

@@ -162,5 +162,112 @@
   if (document.body) addButton();
   else document.addEventListener('DOMContentLoaded', addButton);
 
+
+  // ---- Fill the screen ----
+  // Most games draw a 16:9 picture, and tablets are wider or taller than that. So on a game page
+  // (one with a #wrap around its frame), held sideways, the frame drops its padding and border
+  // and goes right to the screen's edges, and whatever's left over above and below (or at the
+  // sides) glows with a soft, blurred copy of the game itself instead of sitting empty.
+  // A game that already fills the window by itself is left alone; data-fit="off" on this script
+  // tag turns it off for a page.
+  var FIT_CSS = [
+    'html.mc-fit, html.mc-fit body { margin: 0; }',
+    'html.mc-fit body { min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; }',
+    'html.mc-fit #wrap { position: relative; z-index: 1; padding: 0 !important; gap: 0 !important; margin: 0 auto !important;',
+    '  width: min(100vw, 100vh * 16 / 9) !important; width: min(100vw, 100dvh * 16 / 9) !important; }',
+    'html.mc-fit .mc-fit-frame { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important; }',
+    '.mc-fit-glow { position: fixed; left: -8%; top: -8%; width: 116%; height: 116%; z-index: 0; pointer-events: none;',
+    '  filter: blur(28px) brightness(.8) saturate(1.3); opacity: 0; transition: opacity .6s; }',
+    'html.mc-fit .mc-fit-glow.on { opacity: 1; }',
+  ].join('\n');
+  // note which canvases draw in 2D (only those can be copied into the glow), without ever asking a
+  // canvas for a context itself -- that would lock out a game that wants 3D on it later
+  if (global.HTMLCanvasElement) {
+    var getCtx = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type) {
+      var c = getCtx.apply(this, arguments);
+      if (c && !this.__mcCtx) this.__mcCtx = type;
+      return c;
+    };
+  }
+  function setupFit() {
+    if (script && script.getAttribute('data-fit') === 'off') return;
+    var wrap = document.getElementById('wrap');
+    if (!wrap || !/\/games\//.test(location.pathname)) return;
+    var style = document.createElement('style');
+    style.textContent = FIT_CSS;
+    document.head.appendChild(style);
+    var glow = document.createElement('canvas');
+    glow.className = 'mc-fit-glow';
+    glow.width = 64; glow.height = 40;
+    document.body.insertBefore(glow, document.body.firstChild);
+    var gctx = glow.getContext('2d');
+    var frame = null;
+    // the game's frame: the biggest thing showing inside #wrap (a canvas, or the box the game lives in)
+    function findFrame() {
+      var best = null, area = 0;
+      Array.prototype.forEach.call(wrap.querySelectorAll('canvas, #stage, #game, #app, #frame, main'), function (e) {
+        var r = e.getBoundingClientRect();
+        if (r.width * r.height > area * 1.05) { area = r.width * r.height; best = e; }
+      });
+      return best;
+    }
+    function layout() {
+      // only sideways, and not when the game already covers the window by itself
+      var f = findFrame();
+      var sideways = global.innerWidth > global.innerHeight * 1.05;
+      var r = f && f.getBoundingClientRect();
+      var covers = !!r && r.width >= global.innerWidth - 2 && r.height >= global.innerHeight - 2;
+      var fixed = !!f && getComputedStyle(f).position === 'fixed';
+      var on = !!f && sideways && !covers && !fixed;
+      root.classList.toggle('mc-fit', on);
+      if (frame && frame !== f) frame.classList.remove('mc-fit-frame');
+      frame = f;
+      if (f) {
+        f.classList.toggle('mc-fit-frame', on);
+        // a #frame wrapper's own canvas loses its border too
+        Array.prototype.forEach.call(f.querySelectorAll(':scope > canvas'), function (c) { c.classList.toggle('mc-fit-frame', on); });
+      }
+    }
+    // what to blur into the glow: the frame if it's a 2D canvas, else the biggest 2D canvas in it;
+    // 3D (WebGL) pictures can't be read back, so those use the frame's own background colour
+    function source() {
+      if (!frame) return null;
+      var list = frame.tagName === 'CANVAS' ? [frame] : Array.prototype.slice.call(frame.querySelectorAll('canvas'));
+      var fr = frame.getBoundingClientRect(), best = null, area = 0;
+      list.forEach(function (c) {
+        var r = c.getBoundingClientRect();
+        if (r.width * r.height < fr.width * fr.height * 0.5 || r.width * r.height <= area) return;
+        if (c.__mcCtx === '2d') { area = r.width * r.height; best = c; }
+      });
+      return best;
+    }
+    var lastPaint = 0;
+    function paint(t) {
+      global.requestAnimationFrame(paint);
+      if (!root.classList.contains('mc-fit') || t - lastPaint < 140) return;
+      lastPaint = t;
+      var src = source();
+      try {
+        if (src && src.width) gctx.drawImage(src, 0, 0, glow.width, glow.height);
+        else {
+          var bg = frame ? getComputedStyle(frame).backgroundColor : '';
+          gctx.fillStyle = bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' ? bg : '#111';
+          gctx.fillRect(0, 0, glow.width, glow.height);
+        }
+        glow.classList.add('on');
+      } catch (e) {}
+    }
+    layout();
+    setTimeout(layout, 300);
+    global.addEventListener('resize', function () { setTimeout(layout, 50); });
+    if (global.ResizeObserver) new ResizeObserver(function () { layout(); }).observe(wrap);
+    // screens that swap in and out change which frame is showing
+    setInterval(layout, 1500);
+    global.requestAnimationFrame(paint);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFit);
+  else setupFit();
+
   global.MickleFull = { isFull: isFull, canSwitch: canSwitch, enter: enter, exit: exit, set: set };
 })(window);

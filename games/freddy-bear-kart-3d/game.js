@@ -10,6 +10,7 @@
 (() => {
   const view = document.getElementById('view');
   const hud = document.getElementById('hud');
+  let boxW = 0, boxX = 0, boxY = 0, boxH = 0;     // the 16:9 box the HUD and menus sit in, inside the view
   const stage = document.getElementById('stage');
 
   const W = 480, H = 270;
@@ -5265,7 +5266,7 @@
   const ui = document.getElementById('ui');
   if (FAST) document.body.classList.add('fast');
   // the panels are sized in em, and 1em follows the stage's width (like the isometric game's 1.45vw)
-  function uiFont() { const w = stage.clientWidth; if (w) ui.style.fontSize = clamp(w / 69, 7, 20).toFixed(2) + 'px'; }
+  function uiFont() { const w = boxW || stage.clientWidth; if (w) ui.style.fontSize = clamp(w / 69, 7, 20).toFixed(2) + 'px'; }
   if (window.ResizeObserver) new ResizeObserver(uiFont).observe(stage); else window.addEventListener('resize', uiFont);
   uiFont();
 
@@ -5776,6 +5777,11 @@
     const r = view.getBoundingClientRect();
     if (!r.width) return;
     viewW = r.width; viewH = r.height;
+    boxW = Math.min(r.width, r.height * 16 / 9); boxH = boxW * 9 / 16;
+    boxX = (r.width - boxW) / 2; boxY = (r.height - boxH) / 2;
+    hud.style.width = ui.style.width = boxW + 'px';
+    hud.style.height = ui.style.height = boxH + 'px';
+    uiFont();
     const base = FAST ? Math.min(BASE_RATIO, FAST_WIDTH / r.width) : BASE_RATIO;
     renderer.setPixelRatio(base * dyn);
     renderer.setSize(r.width, r.height, false);
@@ -5791,7 +5797,9 @@
     if (mode === 'build') {
       const t = edTrack();
       if (!t.closed || !world || world.sig !== trackSig(t)) return;
-      const x = PV.x / W * cw, y = ch - (PV.y + PV.h) / H * ch, w = PV.w / W * cw, h = PV.h / H * ch;
+      // the builder's preview window, in the 16:9 box in the middle of the view
+      const bw = boxW || cw, bh = boxH || ch;
+      const x = boxX + PV.x / W * bw, y = ch - boxY - (PV.y + PV.h) / H * bh, w = PV.w / W * bw, h = PV.h / H * bh;
       renderer.setScissorTest(true);
       renderer.setScissor(x, y, w, h);
       renderer.setViewport(x, y, w, h);
