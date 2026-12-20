@@ -92,7 +92,7 @@
     cannon:   { name: 'CANNON', color: 0x64748b, star: true, len: 4, tall: 1,
                 tip: 'Roll in and... BOOM! Fly across to the landing deck.' },
     xylophone: { name: 'XYLOPHONE', color: 0xff5ab4, star: true, len: 2,
-                tip: 'Rainbow bars! Roll across and play a whole octave: do re mi fa so la ti do!' },
+                tip: 'Rainbow bars! Every bar you roll on plays the next note of a song.' },
   };
   // The builder's cards, sorted into labelled groups over two rows.
   const PIECE_GROUPS = [
@@ -215,6 +215,27 @@
     beep(f, 0.9, 'sine', vol);
     beep(f * 3.93, 0.12, 'sine', vol * 0.35);
     beep(f * 2, 0.35, 'triangle', vol * 0.25);
+  }
+  // Old tunes the xylophone plays, one note per bar you roll onto (0 = low C ... 7 = high C).
+  // A race picks one, and the song carries on from one xylophone to the next.
+  const XYLO_SONGS = [
+    { name: 'TWINKLE TWINKLE LITTLE STAR', notes: [0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0,
+      4, 4, 3, 3, 2, 2, 1, 4, 4, 3, 3, 2, 2, 1, 0, 0, 4, 4, 5, 5, 4, 3, 3, 2, 2, 1, 1, 0] },
+    { name: 'MARY HAD A LITTLE LAMB', notes: [2, 1, 0, 1, 2, 2, 2, 1, 1, 1, 2, 4, 4,
+      2, 1, 0, 1, 2, 2, 2, 2, 1, 1, 2, 1, 0] },
+    { name: 'ODE TO JOY', notes: [2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 2, 1, 1,
+      2, 2, 3, 4, 4, 3, 2, 1, 0, 0, 1, 2, 1, 0, 0] },
+    { name: 'ROW, ROW, ROW YOUR BOAT', notes: [0, 0, 0, 1, 2, 2, 1, 2, 3, 4,
+      7, 7, 7, 4, 4, 4, 2, 2, 2, 0, 0, 0, 4, 3, 2, 1, 0] },
+  ];
+  const xylo = { song: 0, pos: 0, races: 0 };
+  function xyloReset() { xylo.song = xylo.races++ % XYLO_SONGS.length; xylo.pos = 0; }
+  function xyloNext() {
+    const song = XYLO_SONGS[xylo.song];
+    if (xylo.pos === 0) say('♪ ' + song.name + ' ♪', 3);
+    const n = song.notes[xylo.pos % song.notes.length];
+    xylo.pos++;
+    return n;
   }
   function sweep(f1, f2, duration, type = 'square', vol = 0.1, delay = 0) {
     if (!audioCtx) return;
@@ -1909,8 +1930,8 @@
         if (was && (k === was.k || (k < was.k && t - was.t < 350))) { if (k === was.k) was.t = t; return; }
         seen.set(m, { k, t });
         bars[k].glow = 1; bars[k].bob = 1;
-        if (m === player) xyloNote(k);
-        else if (m.pos.distanceToSquared(player.pos) < 400) xyloNote(k, 0.06);
+        // your marble plays the race's song, a note a bar; the other racers just make the bars glow
+        if (m === player) xyloNote(mode === 'race' ? xyloNext() : k);
       };
       for (let j = 0; j < NB; j++) {
         const b = -S / 2 + TL * (j + 0.5);
@@ -2557,6 +2578,7 @@
     aiScale = raceKind === 'story' ? LEVELS[storyLevel - 1].ai * (1 - 0.06 * (storyEase[storyLevel] || 0)) : 1;
     applyMarble();
     raceTime = -3; lastCount = 4; obstacleTime = 0;
+    xyloReset();
     starsGot = 0; results = null; finishOrder = [];
     lineUp();
     startIntro();
