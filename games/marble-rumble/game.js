@@ -91,6 +91,8 @@
                 tip: 'Pick a path! Safe and bumpy, or a skinny shortcut with a boost.' },
     cannon:   { name: 'CANNON', color: 0x64748b, star: true, len: 4, tall: 1,
                 tip: 'Roll in and... BOOM! Fly across to the landing deck.' },
+    xylophone: { name: 'XYLOPHONE', color: 0xff5ab4, star: true, len: 2,
+                tip: 'Rainbow bars! Roll across and play a whole octave: do re mi fa so la ti do!' },
   };
   // The builder's cards, sorted into labelled groups over two rows.
   const PIECE_GROUPS = [
@@ -99,6 +101,7 @@
     { name: 'UPHILL',       color: '#ffcc33', row: 0, pieces: ['conveyor', 'trampoline'] },
     { name: 'ZOOM & FLY',   color: '#5ff3ff', row: 0, pieces: ['boost', 'jump', 'loop', 'cannon', 'portal'] },
     { name: 'TRICKY TRACK', color: '#c8a8ff', row: 1, pieces: ['fork', 'halfpipe', 'plank', 'ice', 'tiles', 'seesaw'] },
+    { name: 'MUSIC',        color: '#ff8ad8', row: 1, pieces: ['xylophone'] },
     { name: 'OBSTACLES',    color: '#ff8a8a', row: 1, pieces: ['spinner', 'gates', 'bumpers', 'hammer', 'flippers', 'fan'] },
   ];
   const PALETTE = PIECE_GROUPS.flatMap((g) => g.pieces);
@@ -204,6 +207,14 @@
     gain.gain.setValueAtTime(vol, t0);
     gain.gain.exponentialRampToValueAtTime(0.001, t0 + duration);
     osc.start(t0); osc.stop(t0 + duration);
+  }
+  // a xylophone bar: a bright sine with a quick wooden "tock" overtone, ringing out
+  const XYLO_NOTES = [261.63, 293.66, 329.63, 349.23, 392.0, 440.0, 493.88, 523.25];   // C D E F G A B C
+  function xyloNote(i, vol = 0.24) {
+    const f = XYLO_NOTES[i];
+    beep(f, 0.9, 'sine', vol);
+    beep(f * 3.93, 0.12, 'sine', vol * 0.35);
+    beep(f * 2, 0.35, 'triangle', vol * 0.25);
   }
   function sweep(f1, f2, duration, type = 'square', vol = 0.1, delay = 0) {
     if (!audioCtx) return;
@@ -1059,6 +1070,11 @@
       return { sweeps: [{ n: 6, at: taperIn }, { n: 1, at: mid, noWalls: true }, { n: 6, at: taperOut }],
         path: (t) => fr(0, 0, -h + 2 * S * t, 0, 1, PLANK_W), pillars: [mid(0.15), mid(0.5), mid(0.85)], star: mid(0.5) };
     }
+    if (pl.type === 'xylophone') {
+      // walls only -- the floor is eight rainbow bars
+      const at = (u) => fr(0, 0, -h + 2 * S * u, 0, 1, HW);
+      return { sweeps: [{ n: 1, at, noFloor: true }], path: at, pillars: [at(0.05), at(0.95)], star: at(0.5) };
+    }
     if (pl.type === 'tiles') {
       // walls only -- the floor is the tiles
       const at = (u) => fr(0, 0, -h + 2 * S * u, 0, 1, HW);
@@ -1869,6 +1885,67 @@
       });
     },
 
+    // eight rainbow bars, low note to high: each one rings when a marble rolls onto it.
+    // Like a real xylophone the bars get shorter as the notes go up (they still span the track).
+    xylophone(piece, group, ghostMat) {
+      const B = piece.B, q = quatOf(B);
+      const NB = 8, TL = 2 * S / NB;
+      const COLORS = [0xff3b3b, 0xff8a1f, 0xffd60a, 0x3ddc54, 0x1fc8c8, 0x3b82ff, 0x6a4bff, 0xc04bff];
+      // the wooden frame the bars rest on, and a dark base under it
+      for (const sa of [-1, 1]) {
+        const rail = new THREE.Mesh(GEO.box, ghostMat || MAT.dark);
+        rail.quaternion.copy(q);
+        rail.position.copy(toW(B, sa * (HW - 0.7), -0.42, -S / 2 + S));
+        rail.scale.set(0.35, 0.3, 2 * S);
+        group.add(rail);
+      }
+      // which bar is right under a marble's middle; a bar rings when a marble moves onto it
+      // (rolling back onto the one before only rings after a moment, so a marble sitting on a seam doesn't chatter)
+      const seen = new Map(), bars = [], o0 = toW(B, 0, 0, -S / 2), fwd = vecW(B, 0, 0, 1), d = new THREE.Vector3();
+      const ring = (m) => {
+        const k = Math.floor(d.subVectors(m.pos, o0).dot(fwd) / TL);
+        if (k < 0 || k >= NB) return;
+        const t = performance.now(), was = seen.get(m);
+        if (was && (k === was.k || (k < was.k && t - was.t < 350))) { if (k === was.k) was.t = t; return; }
+        seen.set(m, { k, t });
+        bars[k].glow = 1; bars[k].bob = 1;
+        if (m === player) xyloNote(k);
+        else if (m.pos.distanceToSquared(player.pos) < 400) xyloNote(k, 0.06);
+      };
+      for (let j = 0; j < NB; j++) {
+        const b = -S / 2 + TL * (j + 0.5);
+        const mat = ghostMat || new THREE.MeshStandardMaterial({ color: COLORS[j], roughness: 0.35, metalness: 0.05,
+          emissive: COLORS[j], emissiveIntensity: 0 });
+        const mesh = new THREE.Mesh(GEO.box, mat);
+        mesh.castShadow = mesh.receiveShadow = !ghostMat;
+        mesh.quaternion.copy(q);
+        mesh.scale.set(2 * HW - 0.06, 0.3, TL - 0.16);
+        group.add(mesh);
+        toW(B, 0, -0.15, b, mesh.position);
+        // little pegs that hold each bar on the frame
+        for (const sa of [-1, 1]) {
+          const peg = new THREE.Mesh(GEO.cyl, ghostMat || MAT.white);
+          peg.scale.set(0.09, 0.12, 0.09);
+          peg.position.copy(toW(B, sa * (HW - 0.7), 0.04, b));
+          group.add(peg);
+        }
+        piece.obstacles.push({
+          kind: 'box', floor: true, c: toW(B, 0, -0.15, b), ax: [vecW(B, 1, 0, 0), UP.clone(), vecW(B, 0, 0, 1)],
+          h: [HW - 0.03, 0.15, TL / 2 - 0.04], glow: 0, bob: 0,
+          vel(p, out) { return out.set(0, 0, 0); },
+          onTouch(m) { ring(m); },
+          update(time, dt) {
+            dt = dt || 0;
+            this.glow = Math.max(0, this.glow - dt * 2.2);
+            this.bob = Math.max(0, this.bob - dt * 6);
+            if (!ghostMat) mat.emissiveIntensity = this.glow * 0.85;
+            toW(B, 0, -0.15 - this.bob * 0.06, b, mesh.position);
+          },
+        });
+        bars.push(piece.obstacles[piece.obstacles.length - 1]);
+      }
+    },
+
     // a floor of tiles that wobble, then drop, a moment after something rolls on them
     tiles(piece, group, ghostMat) {
       const B = piece.B;
@@ -2278,7 +2355,7 @@
         }
       }
       if (hit && o.floor) {
-        if (tmpN.y > 0.55) { if (o.tile) o.touched = true; return; }
+        if (tmpN.y > 0.55) { if (o.tile) o.touched = true; if (o.onTouch) o.onTouch(m); return; }
       }
     } else if (o.kind === 'capsule') {
       const seg = tmpD.subVectors(o.b, o.a);
@@ -2415,7 +2492,7 @@
     const weights = { straight: 2, left: 2, right: 2, down: 3, up: 0.6, boost: 1, loop: 1, jump: 1,
       spiral: 0.8, tube: 0.8, trampoline: 0.7, portal: 0.5, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 0.9, fan: 0.9, seesaw: 0.8, tiles: 0.8, plank: 0.7,
-      fork: 0.7, cannon: 0.6,
+      fork: 0.7, cannon: 0.6, xylophone: 0.6,
       spinner: 1, gates: 1, bumpers: 1, hammer: 1 };
     const w = (t) => weights[t] * (t === L.feature ? 3 : 1);
     const portalsIn = (types) => types.filter((t) => t === 'portal').length;
@@ -3086,7 +3163,7 @@
     const weights = { straight: 3, left: 2, right: 2, down: 4, up: 0.6, boost: 1, loop: 0.8, jump: 0.9,
       spiral: 0.8, tube: 0.7, trampoline: 0.7, portal: 0.6, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 1, fan: 1, seesaw: 0.9, tiles: 0.9, plank: 0.7,
-      fork: 0.7, cannon: 0.6,
+      fork: 0.7, cannon: 0.6, xylophone: 0.7,
       spinner: 1.2, gates: 1.2, bumpers: 1.2, hammer: 1.2 };
     let best = [];
     for (let tries = 0; tries < 12; tries++) {
@@ -3862,6 +3939,16 @@
       g.save(); g.rotate(t); g.lineWidth = s * 0.14;
       g.beginPath(); g.moveTo(-s * 0.48, 0); g.lineTo(s * 0.48, 0); g.stroke(); g.restore();
       g.beginPath(); g.moveTo(0, s * 0.05); g.lineTo(-s * 0.18, s * 0.42); g.lineTo(s * 0.18, s * 0.42); g.closePath(); g.fill();
+    } else if (type === 'xylophone') {
+      const RB = ['#ff3b3b', '#ff8a1f', '#ffd60a', '#3ddc54', '#1fc8c8', '#3b82ff', '#6a4bff', '#c04bff'];
+      const lit = Math.floor(performance.now() / 180) % 8;
+      for (let k = 0; k < 8; k++) {
+        const w = s * (0.92 - k * 0.05), y = s * 0.44 - k * s * 0.12;
+        g.fillStyle = RB[k]; g.globalAlpha = k === lit ? 1 : 0.85;
+        g.fillRect(-w / 2, y - s * 0.05, w, s * 0.09);
+        if (k === lit) { g.fillStyle = '#fff'; g.globalAlpha = 0.6; g.fillRect(-w / 2, y - s * 0.05, w, s * 0.03); }
+      }
+      g.globalAlpha = 1;
     } else if (type === 'tiles') {
       const drop = ((performance.now() / 500) % 2) * s * 0.15;
       for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
