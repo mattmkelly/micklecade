@@ -445,6 +445,7 @@
   // in screen pixels: the move tool's knobs, the lazy-brush string, the brush ring
   let hover = null, lazyVis = null;
   function moveKnobs() {
+    puppetPivot(layer());
     const L = layer(), pv = L.pivot || [doc.w / 2, doc.h / 2], m = A.layerTF(doc, L, cur.f);
     const P = M.ap(m, pv[0], pv[1]), s = toScreen(P[0], P[1]), R = em * 3.6;
     return { P, s, rot: [s[0], s[1] - R], size: [s[0] + R, s[1]] };
@@ -943,10 +944,19 @@
   }
 
   // ---------------------------------------------------------------- the move tool (layer transform keys)
+  // a puppet turns and grows round its root pin (its body), so MOVE's handles sit on the character
+  function puppetPivot(L) {
+    if (L.kind !== 'puppet' || L.pivot || L.tf.r.length || L.tf.s.length) return;
+    const root = L.rig.pieces.find((q) => !q.parent);
+    if (root) L.pivot = [root.px, root.py];
+  }
   function moveAction(p, L) {
-    const k = moveKnobs();
+    puppetPivot(L);
+    let k = moveKnobs();
     const near = (s, r) => Math.hypot(s[0] - p.sx, s[1] - p.sy) < r;
-    const mode = near(k.rot, em * 1.4) ? 'rot' : near(k.size, em * 1.4) ? 'size' : 'move';
+    let mode = near(k.rot, em * 1.4) ? 'rot' : near(k.size, em * 1.4) ? 'size' : 'move';
+    // tapping a different character picks it, then moves it
+    if (mode === 'move' && !(L.kind === 'puppet' && A.pieceAt(doc, L, cur.f, p.x, p.y)) && otherPuppet(p, L)) return moveAction(p, layer());
     const before = structBegin(), f = cur.f;
     // moving on a frame past the end of the last drawing: hold that drawing up to here so you see it glide
     if (L.mode === 'frames' && L.kind !== 'puppet' && !A.celAt(L, f)) {
@@ -990,6 +1000,7 @@
     if (!grab) {
       const hit = A.pieceAt(doc, L, cur.f, p.x, p.y, mats);
       if (hit) { piece = hit; buildOpts(); dirty(); }
+      else if (otherPuppet(p, L)) return pinAction(p, layer());
       return null;
     }
     piece = grab; buildOpts();
@@ -1005,11 +1016,20 @@
       },
     };
   }
+  // a tap on a different character (another puppet layer) picks that character's layer
+  function otherPuppet(p, L) {
+    for (let i = doc.layers.length - 1; i >= 0; i--) {
+      const o = doc.layers[i];
+      if (o === L || o.kind !== 'puppet' || !o.visible || o.locked || !o.rig.pieces.length) continue;
+      if (A.pieceAt(doc, o, cur.f, p.x, p.y)) { selectLayer(i); toast(esc(o.name), 700); return true; }
+    }
+    return false;
+  }
   function poseAction(p, L) {
     const f = cur.f;
     let mats = A.poseMats(doc, L, f);
     const hit = A.pieceAt(doc, L, f, p.x, p.y, mats);
-    if (!hit) return null;
+    if (!hit) return otherPuppet(p, L) ? poseAction(p, layer()) : null;
     piece = hit; buildOpts();
     const before = structBegin();
     if (!hit.parent) {
@@ -1284,15 +1304,16 @@
     if (L.kind === 'puppet') {
       fixPiece();
       if (t === 'pdraw') for (const b of ['pencil', 'ink', 'brush', 'marker', 'eraser']) h += chip('pupb', A.BRUSHES[b].icon, S.pupBrush === b ? 'on' : '', b);
-      if (piece) h += chip('pnext', '◀', '', -1) + '<span class="chip on">' + esc(piece.name) + '</span>' + chip('pnext', '▶', '', 1);
+      if (piece && (t === 'pdraw' || t === 'pin')) h += chip('pnext', '◀', '', -1) + '<span class="chip on">' + esc(piece.name) + '</span>' + chip('pnext', '▶', '', 1);
       h += chip('addpiece', '+ PIECE', 'gold');
       if (pupPick) { h = Object.keys(FRIENDS).map((k) => chip('readypup', FRIENDS[k].icon + ' ' + FRIENDS[k].name, 'gold', k)).join('') + chip('pupcancel', '✕'); optsEl.innerHTML = h; return; }
       h += chip('pupmenu', '🤸 READY PUPPETS', 'gold');
       if (piece) {
         if (t === 'pin' && piece.parent) h += chip('unjoin', 'UNJOIN');
-        h += chip('pz', '▲', '', 1) + chip('pz', '▼', '', -1) + chip('delpiece', '🗑');
+        if (t === 'pdraw' || t === 'pin') h += chip('pz', '▲', '', 1) + chip('pz', '▼', '', -1);
       }
       if (t === 'pose') h += chip('ik', S.ik ? 'REACH: ON' : 'REACH: OFF', S.ik ? 'on' : '');
+      if (L.rig.pieces.length) h += chip('delpup', '🗑 REMOVE ' + esc(L.name));
     } else if (L.kind === 'vector' && (t === 'vsel' || t === 'vpts') && selShape()) {
       h += chip('vs', 'LINE COLOR', '', 'col') + chip('vs', 'FILL COLOR', '', 'fill') + chip('vs', 'NO FILL', '', 'nofill') + chip('vs', 'THICKER', '', 'thick') + chip('vs', 'THINNER', '', 'thin') +
         chip('vs', '⧉ COPY', '', 'dup') + chip('vs', 'TO FRONT', '', 'front') + chip('vs', 'TO BACK', '', 'back') + chip('vs', '🗑', '', 'del');
@@ -1842,6 +1863,17 @@
         layoutTL(); buildRails(); buildOpts(); changed(); buildLayers(); break;
       }
       case 'lren': rename(layer()); break;
+      case 'delpup': {
+        // the whole character goes: its layer (or, if it's the only layer, all its pieces)
+        const L = layer();
+        if (!el.classList.contains('lit')) { el.classList.add('lit'); el.textContent = 'TAP AGAIN TO REMOVE ' + L.name; break; }
+        structUndo(() => {
+          if (doc.layers.length > 1) { doc.layers.splice(cur.li, 1); cur.li = Math.max(0, cur.li - 1); }
+          else L.rig.pieces = [];
+        });
+        piece = null; fixPiece(); layoutTL(); buildRails(); buildOpts(); buildTLBar(); changed();
+        toast(esc(L.name) + ' REMOVED (UNDO BRINGS THEM BACK)', 1800); break;
+      }
       case 'ldel': {
         if (doc.layers.length < 2) { toast('A PROJECT NEEDS ONE LAYER'); break; }
         if (!el.classList.contains('lit')) { el.classList.add('lit'); el.innerHTML = 'SURE?'; break; }
@@ -1931,12 +1963,6 @@
         const L = layer(), a2 = L.rig.pieces, i = a2.indexOf(piece), j = i + (+v);
         if (i < 0 || j < 0 || j >= a2.length) break;
         structUndo(() => { a2[i] = a2[j]; a2[j] = piece; }); changed(); buildOpts(); break;
-      }
-      case 'delpiece': {
-        if (!el.classList.contains('lit')) { el.classList.add('lit'); el.textContent = 'SURE?'; break; }
-        const L = layer(), pc = piece;
-        structUndo(() => { L.rig.pieces = L.rig.pieces.filter((p) => p !== pc); for (const p of L.rig.pieces) if (p.parent === pc.id) p.parent = pc.parent; });
-        piece = null; fixPiece(); changed(); buildOpts(); break;
       }
       case 'ik': S.ik = !S.ik; saveSettings(); buildOpts(); toast(S.ik ? 'REACH: drag a hand and the whole arm follows' : 'REACH OFF: each piece swings on its own pin', 1800); break;
       case 'vs': vecSelAct(v); break;
@@ -2096,6 +2122,8 @@
     who = who || 'bean';
     const cx = d.w * (cxf == null ? 0.5 : cxf);
     if (who === 'bean') beanPuppet(d, L, cx); else friendPuppet(d, L, FRIENDS[who], cx);
+    const root = L.rig.pieces.find((q) => !q.parent);
+    if (root && !L.tf.r.length && !L.tf.s.length) L.pivot = [root.px, root.py];
     if (L.rig.pieces.length && L.name.indexOf('PUPPET') === 0) L.name = FRIENDS[who].name;
   }
   function friendPuppet(d, L, F, cx) {
