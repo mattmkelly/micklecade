@@ -237,6 +237,9 @@
   html.tall .hw-steps { grid-template-columns: 1fr; }
   html.tall #howto { padding: 1em; }
   .howto-link { font: inherit; }
+
+  /* fill the whole window, sideways or upright: no bands, no frame */
+  #stage, html.tall #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
 </style>
 </head>
 <body>
@@ -264,6 +267,6 @@
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="1,0" data-portrait="fill"></script>
-  <script src="game.js?v=8"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>

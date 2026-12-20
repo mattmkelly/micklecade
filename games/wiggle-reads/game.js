@@ -43,7 +43,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const em = () => parseFloat(stage.style.fontSize) || 10;
 
-  function fit() { stage.style.fontSize = (stage.clientWidth / 48) + 'px'; fitQuestion(); }
+  function fit() { stage.style.fontSize = (Math.min(stage.clientWidth, stage.clientHeight * 16 / 9) / 48) + 'px'; fitQuestion(); }   // (capped: held sideways the stage fills the window)
   // A question can be taller than the room under the HUD (a picture + a word + picture answers,
   // or a device whose emoji draw big). Shrink the question area until nothing spills off the frame.
   function fitQuestion() {

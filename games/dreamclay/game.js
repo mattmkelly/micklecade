@@ -74,7 +74,8 @@
     const tall = window.innerHeight > window.innerWidth * 1.05;
     document.documentElement.classList.toggle('tall', tall);
     const r = stage.getBoundingClientRect();
-    stage.style.fontSize = ((tall ? r.width : r.height) / 30) + 'px';
+    // the stage fills the window: 1em is a 30th of its short side, capped so the long side still has the 53.3em the layout needs
+    stage.style.fontSize = (tall ? Math.min(r.width / 30, r.height / 53.33) : Math.min(r.height / 30, r.width / 53.33)) + 'px';
   }
   window.addEventListener('resize', fit);
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
@@ -813,7 +814,7 @@
   let shelfCursor = 0;
   function renderShelf() {
     const sh = els.shelf; if (!sh) return;
-    let html = '';
+    let html = '<div class="srow">';
     if (ST.mode === 'monster') {
       html += '<div class="cats">' + MONSTER_TABS.map((c) => {
         const key = c === 'clay' ? 'shape/ball' : c === 'squish' ? 'squish/pull/2' : 'part/' + c + '/' + CAT_BY[c].parts[0].id;
@@ -822,17 +823,23 @@
       }).join('') + '</div>';
     }
     const sq = ST.mode === 'monster' && ST.cat === 'squish';
-    html += '<div class="items">' + shelfItems().map((it, i) => '<button class="item nav' + (sq && i + 1 === ST.squishSize ? ' on' : '') + '" data-key="' + it.key + '" data-i="' + i + '">' + thumbHTML(it.key) + esc(it.name) + '</button>').join('');
+    html += '<div class="items">' + shelfItems().map((it, i) => '<button class="item nav' + (sq && i + 1 === ST.squishSize ? ' on' : '') + '" data-key="' + it.key + '" data-i="' + i + '">' + thumbHTML(it.key) + esc(it.name) + '</button>').join('') + '</div></div>';
+    // ADD / SCOOP (or PULL / PUSH) and MIRROR sit under the list on their own, never scrolled away
+    const mirrorBtn = '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
     if (sq) {
-      html += '<div class="switch"><button class="nav' + (ST.squishMode === 'pull' ? ' on' : '') + '" data-sw="pull">PULL</button><button class="nav scoop' + (ST.squishMode === 'push' ? ' on' : '') + '" data-sw="push">PUSH</button></div>' +
-        '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
+      html += '<div class="stools"><div class="switch"><button class="nav' + (ST.squishMode === 'pull' ? ' on' : '') + '" data-sw="pull">PULL</button><button class="nav scoop' + (ST.squishMode === 'push' ? ' on' : '') + '" data-sw="push">PUSH</button></div>' + mirrorBtn + '</div>';
+    } else if (ST.mode === 'sculpt' || ST.cat === 'clay') {
+      html += '<div class="stools"><div class="switch"><button class="nav' + (!ST.scoop ? ' on' : '') + '" data-sw="add">ADD</button><button class="nav scoop' + (ST.scoop ? ' on' : '') + '" data-sw="scoop">SCOOP</button></div>' + mirrorBtn + '</div>';
     }
-    if (ST.mode === 'sculpt' || ST.cat === 'clay') {
-      html += '<div class="switch"><button class="nav' + (!ST.scoop ? ' on' : '') + '" data-sw="add">ADD</button><button class="nav scoop' + (ST.scoop ? ' on' : '') + '" data-sw="scoop">SCOOP</button></div>' +
-        '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
-    }
-    html += '</div>';
+    // keep the lists where the player scrolled them (the parts list only while it shows the same group)
+    const oc = sh.querySelector('.cats'), oi = sh.querySelector('.items');
+    const keep = { cl: oc ? oc.scrollLeft : 0, ct: oc ? oc.scrollTop : 0, il: oi ? oi.scrollLeft : 0, it: oi ? oi.scrollTop : 0 };
+    const sameList = renderShelf.list === ST.mode + '/' + ST.cat;
+    renderShelf.list = ST.mode + '/' + ST.cat;
     sh.innerHTML = html;
+    const nc = sh.querySelector('.cats'), ni = sh.querySelector('.items');
+    if (nc) { nc.scrollLeft = keep.cl; nc.scrollTop = keep.ct; }
+    if (ni && sameList) { ni.scrollLeft = keep.il; ni.scrollTop = keep.it; }
     shelfCursor = Math.min(shelfCursor, shelfItems().length - 1);
   }
   function shelfDown(e) {

@@ -82,7 +82,8 @@
     const tall = window.innerHeight > window.innerWidth * 1.05;
     document.documentElement.classList.toggle('tall', tall);
     const r = stage.getBoundingClientRect();
-    stage.style.fontSize = ((tall ? r.width : r.height) / 30) + 'px';
+    // the stage fills the window: 1em is a 30th of its short side, capped so the long side still has the 53.3em the layout needs
+    stage.style.fontSize = (tall ? Math.min(r.width / 30, r.height / 53.33) : Math.min(r.height / 30, r.width / 53.33)) + 'px';
     sizeArt();
   }
   window.addEventListener('resize', fit);

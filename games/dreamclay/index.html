@@ -81,7 +81,9 @@
     grid-template-columns: 6.8em 1fr 12.8em; grid-template-rows: 2.9em 1fr;
     grid-template-areas: "shelf top side" "shelf view side"; }
   .studio.monster { grid-template-columns: 11.6em 1fr 12.8em; }
-  .shelf { grid-area: shelf; display: flex; gap: .35em; min-height: 0; min-width: 0; padding-top: 2.9em; }
+  .shelf { grid-area: shelf; display: flex; flex-direction: column; gap: .4em; min-height: 0; min-width: 0; padding-top: 2.9em; }
+  .srow { flex: 1; display: flex; gap: .35em; min-height: 0; min-width: 0; }
+  .stools { flex: none; display: flex; flex-direction: column; gap: .3em; padding: .35em; border-radius: .9em; background: rgba(40, 20, 70, .45); }
   .cats { width: 4.6em; flex: none; display: flex; flex-direction: column; gap: .3em; overflow-y: auto; scrollbar-width: none; padding: .1em; }
   .cats::-webkit-scrollbar, .items::-webkit-scrollbar { display: none; }
   .cat { flex: none; display: flex; flex-direction: column; align-items: center; gap: .05em; padding: .25em .1em .3em; border-radius: .8em;
@@ -190,19 +192,24 @@
     grid-template-areas: "top" "view" "shelf" "side"; }
   html.tall .top { padding-left: 2.8em; }
   html.tall .top .mode { display: none; }
-  html.tall .shelf { flex-direction: column; padding-top: 0; }
+  html.tall .shelf { flex-direction: row; padding-top: 0; }
+  html.tall .srow { flex-direction: column; flex: 1; }
+  html.tall .stools { justify-content: center; padding: .3em; align-self: stretch; }
   html.tall .cats { width: auto; flex-direction: row; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; }
   html.tall .cat { font-size: .6em; }
   html.tall .cat img, html.tall .cat .ph { width: 3.2em; height: 3.2em; }
   html.tall .items { flex-direction: row; overflow-x: auto; overflow-y: hidden; touch-action: pan-x; padding: .15em .2em .45em; }
   html.tall .item { touch-action: pan-x; }
   html.tall .item img, html.tall .item .ph { width: 4.6em; height: 4.6em; }
-  html.tall .switch, html.tall .tog { align-self: center; width: 6em; }
+  html.tall .switch, html.tall .tog { align-self: stretch; width: auto; min-width: 6.4em; white-space: nowrap; }
   html.tall .side { display: grid; grid-template-columns: 1fr 1fr; align-content: start; gap: .5em .7em; }
   html.tall .side > .wide { grid-column: 1 / span 2; }
   html.tall .pal { grid-template-columns: repeat(9, 1fr); }
   html.tall .gal-scr { padding: 3.6em 1em 1em; }
   html.tall .gal { grid-template-columns: repeat(2, 1fr); }
+
+  /* fill the whole window, sideways or upright: no bands, no frame */
+  #stage, html.tall #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
 </style>
 </head>
 <body>
@@ -218,6 +225,6 @@
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="clay.js?v=6"></script>
   <script src="parts.js?v=2"></script>
-  <script src="game.js?v=16"></script>
+  <script src="game.js?v=19"></script>
 </body>
 </html>

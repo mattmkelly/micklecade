@@ -17,6 +17,7 @@
   const ui = document.getElementById('ui');
 
   // ---------- Sizes ----------
+  let movie = null;        // the MOVIE camera's flight, while it plays
   const N = 64;            // cells per side
   const T = 2;             // one cell, world units
   const HALF = T / 2;
@@ -829,6 +830,20 @@
       b.add(ICO, M(0, 0.78, 0, 0.16, 0.12, 0.16), K.water);
     }
   }
+  // a lighthouse stands where a pier ends, never across the way: when the pier grows past one,
+  // it moves out to the new end; a lighthouse brush on a dock in the middle lays plain planks
+  const dockLinks = (i) => [0, 1, 2, 3].filter((d) => dockLink(cx(i) + DX[d], cz(i) + DZ[d])).length;
+  function dockLighthouses(i) {
+    let moved = false;
+    for (let d = 0; d < 4; d++) {
+      const x = cx(i) + DX[d], z = cz(i) + DZ[d];
+      if (!inb(x, z)) continue;
+      const n = z * N + x;
+      if (kind[n] === DOCK && vr[n] % DOCK_N === 2 && dockLinks(n) > 1) { snap(n); vr[n] = 0; moved = true; }
+    }
+    if (vr[i] % DOCK_N === 2 && dockLinks(i) > 1) vr[i] = 0;
+    else if (moved && dockLinks(i) <= 1) vr[i] = 2;
+  }
   function dockLink(x, z) { return inb(x, z) && (land[z * N + x] || kind[z * N + x] === DOCK); }
   function buildDock(i, b, g) {
     const x = cx(i), z = cz(i), v = vr[i] % DOCK_N;
@@ -839,6 +854,13 @@
       b.dirBox(d, 0.72, HALF + (land[(z + DZ[d]) * N + x + DX[d]] ? 0.4 : 0), -0.72, 0.72, 0.3, 0.42, K.wood);
     }
     const L = [0, 1, 2, 3].map((d) => dockLink(x + DX[d], z + DZ[d]));
+    // docks joined in a square make one big platform: plank over the corner between them too
+    for (let d = 0; d < 4; d++) {
+      const e = (d + 1) % 4;
+      if (!L[d] || !L[e] || !dockLink(x + DX[d] + DX[e], z + DZ[d] + DZ[e])) continue;
+      const ax = DX[d] + DX[e], az = DZ[d] + DZ[e];
+      b.box(Math.min(ax * 0.72, ax * HALF), 0.3, Math.min(az * 0.72, az * HALF), Math.max(ax * 0.72, ax * HALF), 0.42, Math.max(az * 0.72, az * HALF), K.wood);
+    }
     for (let d = 0; d < 2 && v === 0; d++) {
       if (!(L[d] && L[d + 2] && !L[d + 1] && !L[(d + 3) % 4])) continue;
       for (let side = -1; side <= 1; side += 2) {            // hand rails down both open sides
@@ -850,10 +872,14 @@
       const px = n & 1 ? 0.6 : -0.6, pz = n & 2 ? 0.6 : -0.6;
       b.box(px - 0.08, -0.7, pz - 0.08, px + 0.08, 0.52, pz + 0.08, K.woodDark);
     }
-    if (v === 1) {            // crates and a barrel
-      b.box(-0.5, 0.42, -0.45, 0, 0.9, 0.05, K.stone2);
-      b.box(-0.4, 0.9, -0.35, -0.05, 1.22, 0, K.wood);
-      b.add(CYL, M(0.35, 0.66, 0.3, 0.2, 0.48, 0.2), K.woodDark);
+    if (v === 1) {            // crates and a barrel, pushed against an open edge so the way across stays clear
+      let d = [0, 1, 2, 3].find((n) => !L[n]);
+      const tight = d === undefined;            // in the middle of a platform: tuck them in a corner
+      if (tight) d = 0;
+      const e = (d + 1) % 4, q0 = tight ? 0.3 : -0.5;
+      b.dirBox(d, 0.25, 0.7, q0, q0 + 0.42, 0.42, 0.86, K.stone2);
+      b.dirBox(d, 0.32, 0.64, q0 + 0.06, q0 + 0.36, 0.86, 1.14, K.wood);
+      if (!tight) { const bq = 0.32; b.add(CYL, M(0.5 * DX[d] + bq * DX[e], 0.66, 0.5 * DZ[d] + bq * DZ[e], 0.18, 0.48, 0.18), K.woodDark); }
     } else if (v === 2) {     // lighthouse
       b.add(CYL, M(0, 0.8, 0, 0.5, 0.76, 0.5), K.white);
       b.add(CYL, M(0, 1.5, 0, 0.44, 0.64, 0.44), K.red);
@@ -1456,7 +1482,7 @@
   }
   const villagers = [];
   let people = 0, spawnT = 0;
-  const plainDock = (i) => kind[i] === DOCK && vr[i] % DOCK_N === 0;
+  const plainDock = (i) => kind[i] === DOCK && vr[i] % DOCK_N !== 2;     // crates sit to one side; only a lighthouse is in the way
   const walkable = (i) => plainDock(i) || isBridge(i) || (land[i] > 0 && (kind[i] === NONE || kind[i] === PATH || kind[i] === BEACH ||
     (kind[i] === NATURE && vr[i] % NATURE_N === 4)));
   const lvOf = (i) => (kind[i] === DOCK ? 1 : land[i]);       // a dock or bridge counts as ground level
@@ -2544,13 +2570,26 @@
     box.addEventListener('keydown', function (e) { e.stopPropagation(); if (e.key === 'Enter') finish(); if (e.key === 'Escape') { box.value = townNames[t.id]; finish(); } });
     box.addEventListener('blur', finish);
   }
+  // NAMES (top left, or T) hides and shows the town names; remembered for next time
+  let namesOn = true;
+  try { namesOn = localStorage.getItem('cozyCove.names') !== '0'; } catch (e) { /* fine */ }
+  const namesBtn = document.getElementById('namesBtn');
+  function showNamesBtn() { namesBtn.classList.toggle('off', !namesOn); document.getElementById('namesLbl').textContent = namesOn ? 'NAMES' : 'NO NAMES'; }
+  function toggleNames() {
+    namesOn = !namesOn;
+    try { localStorage.setItem('cozyCove.names', namesOn ? '1' : '0'); } catch (e) { /* fine */ }
+    showNamesBtn(); blipSfx();
+    toast(namesOn ? 'TOWN NAMES ON' : 'TOWN NAMES HIDDEN');
+  }
+  namesBtn.addEventListener('click', function () { unlockAudio(); toggleNames(); });
+  showNamesBtn();
   // town names float over their towns; they fade when you zoom right in on the houses
   function placeTownLabels() {
     const r = view.getBoundingClientRect(), close = cam.dist * fitK < 24;
     for (let n = 0; n < towns.length; n++) {
       const t = towns[n];
       _v.set(t.x, t.y, t.z).project(camera);
-      const off = _v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || walking;
+      const off = _v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || walking || movie || !namesOn;
       t.el.style.display = off ? 'none' : '';
       if (off) continue;
       t.el.style.left = ((_v.x + 1) / 2 * r.width) + 'px';
@@ -2812,6 +2851,7 @@
         delay = 0;
         if (nk === DOCK) splashSfx(); else delay = growLand(i);
         kind[i] = nk; hgt[i] = 0; vr[i] = brush[op]; col[i] = stroke.col;
+        if (nk === DOCK) dockLighthouses(i);
         pop(i, delay); bumpNeighbours(i, nk);
         placeNote(0);
         burst(x, nk === DOCK ? 0.5 : levelY(land[i]) + 0.3, z, nk === NATURE ? K.leaf2 : nk === PATH ? K.stone : K.wood, 6);
@@ -3003,7 +3043,10 @@
 
   const islandsEl = document.getElementById('islands'), islandList = document.getElementById('islandList');
   const islandBtn = document.getElementById('islandsBtn'), islandBtnName = document.getElementById('islandsName');
-  function showIslandBtn() { if (islandBtnName) islandBtnName.textContent = islandName() || 'MY ISLANDS'; }
+  function showIslandBtn() {
+    if (islandBtnName) islandBtnName.textContent = islandName() || 'MY ISLANDS';
+    const t = document.getElementById('tPlayName'); if (t) t.textContent = islandName() || 'MY ISLAND';
+  }
   const islandsOpen = () => !islandsEl.hidden;
   function openIslands() {
     captureThumb(); save();
@@ -3203,8 +3246,9 @@
   document.getElementById('rotR').addEventListener('click', function () { unlockAudio(); turn(1); });
   function placeCamera() {
     const ce = Math.cos(cam.el), d = cam.dist * fitK;
+    if (movie) { camera.position.copy(movie.pos); camera.lookAt(movie.look); return; }
     if (walking) {                     // first person: you see what the villager sees
-      const eye = walker.y + (walker.swim ? 0.42 : 0.95) + walker.bob, cp = Math.cos(walker.pitch);
+      const eye = walker.y + (walker.swim ? 0.34 : EYE) + walker.bob, cp = Math.cos(walker.pitch);
       camera.position.set(walker.x, eye, walker.z);
       camera.lookAt(walker.x - Math.sin(cam.yaw) * cp, eye + Math.sin(walker.pitch), walker.z - Math.cos(cam.yaw) * cp);
       return;
@@ -3214,6 +3258,7 @@
   }
 
   // ---------- WALK: be one of the villagers and stroll round your island ----------
+  const EYE = 0.6;        // a villager's head height, so doors and neighbours look the right size
   const walker = { x: 0, y: 0, z: 0, vy: 0, ang: 0, phase: 0, swim: false, hiT: 0, stepT: 0, pitch: -0.08, bob: 0 };
   const walkMesh = new THREE.Mesh((function () {
     const b = new Builder();
@@ -3337,7 +3382,7 @@
   document.getElementById('pickCancel').addEventListener('click', cancelWalkPick);
   pickBar.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   document.getElementById('wExit').addEventListener('click', stopWalk);
-  function jump() { if (walking && walker.onGround) { walker.vy = walker.swim ? 3.2 : 5.2; tone(520, 0.12, 'sine', 0.06, 0, 780); } }
+  function jump() { if (walking && walker.onGround) { walker.vy = walker.swim ? 4 : 7.4; tone(520, 0.12, 'sine', 0.06, 0, 780); } }
   const jumpBtn = document.getElementById('wJump');
   jumpBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); jump(); });
   // ---- Twin floating thumbsticks: left half of the screen moves, right half looks ----
@@ -3492,6 +3537,7 @@
   }
   view.addEventListener('pointerdown', function (e) {
     unlockAudio();
+    if (movie) { stopMovie(); return; }
     try { view.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     if (walking) {
       if (greet(e.clientX, e.clientY)) return;
@@ -3583,6 +3629,100 @@
     if (!walking) zoomBy(Math.exp(e.deltaY * 0.0012));
   }, { passive: false });
 
+
+  // ---------- MOVIE: a camera that glides low over the island, past every town and hill ----------
+  const movieUI = document.getElementById('movieUI');
+  // the highest thing within r cells of a point (so the flight clears towers and lighthouses)
+  function skyline(x, z, r) {
+    const gx = Math.floor(x / T + N / 2), gz = Math.floor(z / T + N / 2);
+    let top = 0;
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      if (inb(gx + dx, gz + dz)) top = Math.max(top, topOf((gz + dz) * N + gx + dx));
+    }
+    return top;
+  }
+  function moviePath() {
+    let sx = 0, sz = 0, n = 0, ext = 4;
+    for (let i = 0; i < N * N; i++) if (land[i]) { sx += wx(cx(i)); sz += wx(cz(i)); n++; }
+    const mx = n ? sx / n : 0, mz = n ? sz / n : 0;
+    for (let i = 0; i < N * N; i++) if (land[i]) ext = Math.max(ext, Math.hypot(wx(cx(i)) - mx, wx(cz(i)) - mz));
+    // stops: every town, the highest hill, and spots spread round the island part-way out
+    const stops = towns.map((t) => ({ x: t.x, z: t.z }));
+    let hi = -1;
+    for (let i = 0; i < N * N; i++) if (land[i] && (hi < 0 || land[i] > land[hi])) hi = i;
+    if (hi >= 0 && land[hi] > 1) stops.push({ x: wx(cx(hi)), z: wx(cz(hi)) });
+    const ring = Math.max(6, ext * 0.6);
+    for (let k = 0; k < 8; k++) {
+      const a = k / 8 * Math.PI * 2;
+      stops.push({ x: mx + Math.cos(a) * ring, z: mz + Math.sin(a) * ring });
+    }
+    // round the island in order, dropping stops that crowd each other
+    stops.forEach((p) => { p.a = Math.atan2(p.z - mz, p.x - mx); p.r = Math.hypot(p.x - mx, p.z - mz); });
+    stops.sort((a, b) => a.a - b.a);
+    const pts = [];
+    stops.forEach((p) => { if (!pts.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 5)) pts.push(p); });
+    // and swing in over the middle once, so it really goes through the island
+    if (pts.length > 4) pts.splice(Math.floor(pts.length / 2), 0, { x: mx, z: mz });
+    const curve = new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(p.x, 0, p.z)), true, 'centripetal');
+    // heights along the way: clear what's below, then smooth so it floats instead of bobbing
+    const S = 240, hs = new Float32Array(S), tmp = new THREE.Vector3();
+    for (let k = 0; k < S; k++) { curve.getPointAt(k / S, tmp); hs[k] = Math.max(2.6, skyline(tmp.x, tmp.z, 2) + 3.2); }
+    const hm = new Float32Array(S);
+    for (let k = 0; k < S; k++) { let m = 0; for (let j = -6; j <= 6; j++) m = Math.max(m, hs[(k + j + S) % S]); hm[k] = m; }
+    for (let k = 0; k < S; k++) { let a = 0; for (let j = -8; j <= 8; j++) a += hm[(k + j + S) % S]; hs[k] = a / 17; }
+    // small islands: keep the camera turned in toward the middle, so it never just stares at the sea
+    return { curve: curve, hs: hs, len: curve.getLength(), mid: new THREE.Vector3(mx, Math.max(1, skyline(mx, mz, 1)), mz), inward: Math.max(0.2, Math.min(0.65, 1 - ext / 36)) };
+  }
+  function movieHeight(u) {
+    const hs = movie.hs, S = hs.length, f = ((u % 1) + 1) % 1 * S, k = Math.floor(f), t = f - k;
+    return hs[k] + (hs[(k + 1) % S] - hs[k]) * t;
+  }
+  function startMovie() {
+    if (!started || walking || movie) return;
+    if (walkPick) cancelWalkPick();
+    endStroke();
+    const path = moviePath();
+    movie = Object.assign(path, { u: 0, pos: new THREE.Vector3(), look: new THREE.Vector3(), fade: 0,
+      saved: { tx: cam.tx, tz: cam.tz, ty: cam.ty, yaw: cam.yaw, yawT: cam.yawT, el: cam.el, dist: cam.dist, distT: cam.distT } });
+    cam.dist = cam.distT = 30;
+    camera.near = 0.3; camera.updateProjectionMatrix();
+    ui.classList.add('movie');
+    movieUI.hidden = false;
+    cursorMesh.visible = false;
+    updateMovie(0);
+    pluck(4); pluck(7, 0.15); pluck(11, 0.3);
+  }
+  function stopMovie() {
+    if (!movie) return;
+    Object.assign(cam, movie.saved);
+    movie = null;
+    camera.near = 1; camera.updateProjectionMatrix();
+    ui.classList.remove('movie');
+    movieUI.hidden = true;
+    softSfx();
+  }
+  const _mv = new THREE.Vector3();
+  function updateMovie(dt) {
+    movie.u = (movie.u + dt * 3.2 / movie.len) % 1;          // a slow, steady glide
+    movie.curve.getPointAt(movie.u, movie.pos);
+    movie.pos.y = movieHeight(movie.u);
+    const ahead = (movie.u + 7 / movie.len) % 1;             // look a few steps down the way
+    movie.curve.getPointAt(ahead, _mv);
+    _mv.setY(movieHeight(ahead) - 1.6).lerp(movie.mid, movie.inward);
+    if (dt) movie.look.lerp(_mv, Math.min(1, dt * 2)); else movie.look.copy(_mv);
+    cam.tx = movie.pos.x; cam.tz = movie.pos.z;               // the sea and shadows come along
+    cam.yaw = cam.yawT = Math.atan2(movie.pos.x - movie.look.x, movie.pos.z - movie.look.z);
+  }
+  document.getElementById('movieBtn').addEventListener('click', function () { unlockAudio(); startMovie(); });
+  movieUI.addEventListener('pointerdown', function (e) { e.stopPropagation(); e.preventDefault(); stopMovie(); });
+
+  // no text selection or select-all menu from long presses (the rename boxes still work)
+  document.addEventListener('selectstart', function (e) {
+    const t = e.target && e.target.nodeType === 1 ? e.target : e.target && e.target.parentElement;
+    if (!(t && t.closest && t.closest('input'))) e.preventDefault();
+  });
+  document.addEventListener('contextmenu', function (e) { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
+
   // ---------- Title ----------
   const titleEl = document.getElementById('title');
   let started = false;
@@ -3593,7 +3733,14 @@
     titleEl.classList.add('gone');
     pluck(0); pluck(2, 0.1); pluck(4, 0.2);
   }
-  titleEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); start(); });
+  titleEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); if (!e.target.closest('button')) start(); });
+  // the title's buttons: keep building this island, make a new one, or pick another
+  const tPlay = document.getElementById('tPlay');
+  tPlay.addEventListener('click', function () { start(); });
+  document.getElementById('tNew').addEventListener('click', function () {
+    start(); leaveIsland(); createIsland(); toast('A FRESH NEW ISLAND!'); fanfare();
+  });
+  document.getElementById('tPick').addEventListener('click', function () { start(); openIslands(); });
 
   // ---------- Keyboard and controller ----------
   function moveCursor(dx, dy) {
@@ -3617,7 +3764,10 @@
       if (k === 'escape' || k === 'i') { islandsEl.hidden = true; photoView.hidden = true; e.preventDefault(); }
       return;
     }
+    if (movie) { if (k === 'n') toggleNight(); else if (k === 'm') toggleMusic(); else if (k === 't') toggleNames(); else stopMovie(); e.preventDefault(); return; }
     if (k === 'i' && started && !walking) { openIslands(); e.preventDefault(); return; }
+    if (k === 'v' && started && !walking) { startMovie(); e.preventDefault(); return; }
+    if (k === 't' && started && !walking) { toggleNames(); e.preventDefault(); return; }
     if (walking) {
       const dir = WALKKEYS[k];
       if (dir) walkKeys[dir] = true;
@@ -3682,6 +3832,7 @@
     }
     const P = Pad360, Bt = Pad360.BTN;
     if (!started) { if (P.pressed(Bt.A) || P.pressed(Bt.START)) start(); return; }
+    if (movie) { if (P.pressed(Bt.A) || P.pressed(Bt.B) || P.pressed(Bt.START) || P.pressed(Bt.BACK)) stopMovie(); return; }
     if (walking) {
       if (P.pressed(Bt.A)) jump();
       if (P.pressed(Bt.B) || P.pressed(Bt.BACK)) stopWalk();
@@ -3744,6 +3895,7 @@
 
     // camera easing (walking moves the camera itself)
     if (walking) updateWalk(dt);
+    else if (movie) updateMovie(dt);
     else {
       cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 9);
       cam.ty += (0.5 - cam.ty) * Math.min(1, dt * 6);

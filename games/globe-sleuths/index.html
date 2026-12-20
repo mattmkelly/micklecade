@@ -306,6 +306,9 @@ r  .grade:active { transform: translateY(.15em); box-shadow: 0 .15em 0 #92400e; 
   @keyframes stamp { from { opacity: 0; transform: rotate(-10deg) scale(2.4); } }
   @keyframes floatup { from { transform: translate(-50%, 0); opacity: 1; } to { transform: translate(-50%, -2.5em); opacity: 0; } }
   .floaty { position: absolute; transform: translate(-50%, 0); font-weight: 900; color: #fff; text-shadow: 0 .1em .2em rgba(0,0,0,.6); font-size: 1.3em; pointer-events: none; animation: floatup 1.1s ease-out forwards; z-index: 20; }
+
+  /* held sideways, fill the whole window: no bands, no frame (upright keeps its 16:9 box) */
+  @media (orientation: landscape) { #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; } }
 </style>
 </head>
 <body>
@@ -325,6 +328,6 @@ r  .grade:active { transform: translateY(.15em); box-shadow: 0 .15em 0 #92400e; 
   <script src="../../shared/grades.js"></script>
   <script src="worldmap.js?v=5"></script>
   <script src="cases.js?v=6"></script>
-  <script src="game.js?v=6"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

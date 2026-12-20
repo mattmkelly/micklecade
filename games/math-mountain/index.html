@@ -256,6 +256,9 @@
   .hw-tips.one { display: block; text-align: center; font-size: 1.05em; }
   .hw p { font-size: 1.05em; }
   .hw-foot { display: flex; justify-content: center; }
+
+  /* held sideways, fill the whole window: no bands, no frame (upright keeps its 16:9 box) */
+  @media (orientation: landscape) { #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; } }
 </style>
 </head>
 <body>
@@ -298,6 +301,6 @@
   <script src="../../shared/grades.js"></script>
   <script src="topics.js"></script>
   <script src="topics-hs.js"></script>
-  <script src="game.js"></script>
+  <script src="game.js?v=2"></script>
 </body>
 </html>

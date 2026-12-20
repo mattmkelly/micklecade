@@ -23,7 +23,8 @@
   let fxScale = 1;
   function fit() {
     const r = stage.getBoundingClientRect();
-    stage.style.fontSize = (r.height / 30) + 'px';
+    // held sideways the stage fills the window: capped so a wider-than-16:9 screen still has the 53.3em across the layout needs
+    stage.style.fontSize = Math.min(r.height / 30, r.width / 53.33) + 'px';
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     fx.width = Math.round(r.width * dpr); fx.height = Math.round(r.height * dpr);
     fxScale = dpr;

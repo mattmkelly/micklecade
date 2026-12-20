@@ -180,7 +180,7 @@
   .keys kbd { font: inherit; color: #fff; }
 
   /* the three difficulties and their buttons */
-  .hw-levels { display: grid; grid-template-columns: 1fr; gap: .6em; }
+  .hw-levels { display: grid; grid-template-columns: 1fr 1fr; gap: .6em; }
   .hw-levels > div { padding: .5em .7em; border-radius: .9em; background: rgba(0, 0, 0, .28); border-top: .22em solid var(--c);
     font-size: .9em; font-weight: 700; color: rgba(255, 255, 255, .7); line-height: 1.5; }
   .hw-levels b { display: flex; align-items: center; gap: .5em; color: #fff; font-weight: 900; font-size: 1.3em; margin-bottom: .15em; }
@@ -210,6 +210,7 @@
   }
   @media (max-aspect-ratio: 4/3) {
     .hw-top { grid-template-columns: 1fr; justify-items: center; }
+    .hw-levels { grid-template-columns: 1fr; }
   }
   @media (max-aspect-ratio: 3/4) {
     .hw-grid { grid-template-columns: 1fr; }
@@ -275,6 +276,7 @@
         <div style="--c:#3ddc5a"><b>EASY <i><u style="--p:#3d8bff"></u><u style="--p:#3ddc5a"></u><u style="--p:#ff4a4a"></u></i></b>3 pads &middot; a wave saves your next miss<br>KEYS <kbd>F J K</kbd> or <kbd>&larr; &darr; &rarr;</kbd> &middot; PAD <kbd>X A B</kbd></div>
         <div style="--c:#ffd23d"><b>MEDIUM <i><u style="--p:#ffd23d"></u><u style="--p:#3d8bff"></u><u style="--p:#3ddc5a"></u><u style="--p:#ff4a4a"></u></i></b>4 pads<br>KEYS <kbd>D F J K</kbd> or <kbd>&larr; &darr; &uarr; &rarr;</kbd> &middot; PAD <kbd>&#9664; X A B</kbd></div>
         <div style="--c:#ff4a4a"><b>HARD <i><u style="--p:#ffd23d"></u><u style="--p:#b45cff"></u><u style="--p:#3d8bff"></u><u style="--p:#3ddc5a"></u><u style="--p:#ff4a4a"></u></i></b>5 pads<br>KEYS <kbd>D F SPACE J K</kbd> &middot; PAD <kbd>&#9664; &#9654; X A B</kbd></div>
+        <div style="--c:#b45cff"><b>PIANO &middot; BIG PIANO</b>1 or 2 octaves of real piano keys, with the note names on them<br>TAP THE KEYS, or KEYS <kbd>Z S X D C</kbd>&hellip; low, <kbd>Q 2 W 3 E</kbd>&hellip; high</div>
       </div>
       <p class="hw-tip">Pick a song, pick a kit, and rock out! Every song plays once through.</p>
       </section>
@@ -292,6 +294,6 @@
   <script src="../../shared/hires.js"></script>
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/menu.js" data-at="0,0"></script>
-  <script src="game.js"></script>
+  <script src="game.js?v=6"></script>
 </body>
 </html>

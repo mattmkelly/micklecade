@@ -758,15 +758,60 @@
   const PENT_LANES = { 3: [0, 4, 7], 4: [0, 2, 4, 7], 5: [0, 2, 4, 7, 9] };
   const PENT_LANES_MINOR = { 3: [0, 3, 7], 4: [0, 3, 5, 7], 5: [0, 3, 5, 7, 10] };
   function strayPitch(S, lane, n) {
+    if (isPiano(n)) return pianoBase(S, n) + lane;
     return 60 + ((S.rootPc + 6) % 12) - 6 + (S.minor ? PENT_LANES_MINOR : PENT_LANES)[n][lane];
   }
 
   // =========================================================================== Chart builder
   const DIFFS = [
-    { name: 'EASY', lanes: 3, travel: 2.2, win: [0.07, 0.13, 0.2] },
-    { name: 'MEDIUM', lanes: 4, travel: 1.8, win: [0.05, 0.1, 0.16] },
-    { name: 'HARD', lanes: 5, travel: 1.4, win: [0.05, 0.1, 0.16] },
+    { name: 'EASY', color: '#3ddc5a', lanes: 3, travel: 2.2, win: [0.07, 0.13, 0.2] },
+    { name: 'MEDIUM', color: '#ffd23d', lanes: 4, travel: 1.8, win: [0.05, 0.1, 0.16] },
+    { name: 'HARD', color: '#ff4a4a', lanes: 5, travel: 1.4, win: [0.05, 0.1, 0.16] },
+    // real piano keys, C to C: every note falls on the key of its real pitch (one octave, or two)
+    { name: 'PIANO', color: '#b45cff', lanes: 13, travel: 2.4, win: [0.07, 0.13, 0.2], piano: true, tag: '1 OCTAVE', short: 'P1' },
+    { name: 'BIG PIANO', color: '#ff4fd8', lanes: 25, travel: 2.3, win: [0.07, 0.13, 0.2], piano: true, tag: '2 OCTAVES', short: 'P2' },
   ];
+  const isPiano = (n) => n === 13 || n === 25;
+  const whitesOf = (n) => (n === 13 ? 8 : 15);
+  const BLACK_PC = [false, true, false, true, false, false, true, false, true, false, true, false];
+  const isBlackKey = (lane) => BLACK_PC[lane % 12];
+  // where each key sits across the road (0..1): 15 white keys side by side, black keys on the seams
+  const PIANO_KEYS = {};
+  [13, 25].forEach((n) => {
+    const out = [], nw = whitesOf(n);
+    let whites = 0;
+    for (let l = 0; l < n; l++) {
+      if (isBlackKey(l)) out.push({ u: whites / nw, h: 0.3 / nw, black: true });
+      else { out.push({ u: (whites + 0.5) / nw, h: 0.5 / nw, black: false }); whites++; }
+    }
+    PIANO_KEYS[n] = out;
+  });
+  const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+  // the C the keyboard starts on. Keys are always the real notes (a C key plays and shows C);
+  // the keyboard sits on the octave that holds the most of the tune, and notes past either end
+  // move by whole octaves onto the same note name, so the letters are never wrong
+  function pianoBase(S, n) {
+    S.pianoBase = S.pianoBase || {};
+    if (S.pianoBase[n] == null) {
+      const m = S.notes.filter((x) => x.midi != null).map((x) => x.midi);
+      let best = 60, bestN = -1;
+      if (m.length) {
+        const lo = 12 * Math.floor(Math.min.apply(null, m) / 12);
+        for (let b = lo; b <= lo + 24; b += 12) {
+          const k = m.filter((x) => x >= b && x <= b + n - 1).length;
+          if (k > bestN) { bestN = k; best = b; }
+        }
+      }
+      S.pianoBase[n] = best;
+    }
+    return S.pianoBase[n];
+  }
+  function pianoLane(S, midi, n) {
+    let l = midi - pianoBase(S, n);
+    while (l > n - 1) l -= 12;
+    while (l < 0) l += 12;
+    return l;
+  }
 
   function mkNote(t, src, lane, midi, chord) {
     // kind: 'tap' now; 'hold' and golden flags slot in here later
@@ -775,6 +820,19 @@
 
   function buildChart(S, d) {
     const n = DIFFS[d].lanes;
+    if (isPiano(n)) {      // the tune on the eighth-note grid, each note on its own key
+      const onG = (b) => Math.abs(b * S.sub - Math.round(b * S.sub)) < 1e-3;
+      const out = [];
+      let last = -9;
+      S.notes.filter((x) => x.midi != null && onG(x.beat)).forEach((x) => {
+        const t = beatTime(S, x.beat);
+        if (t - last < 0.16) return;
+        last = t;
+        const lane = pianoLane(S, x.midi, n);
+        out.push(mkNote(t, x, lane, pianoBase(S, n) + lane));     // the note you hear is the key you press
+      });
+      return out;
+    }
     const onGrid = (b, g) => Math.abs(b / g - Math.round(b / g)) < 1e-3;
     let src = S.notes.filter((x) => x.midi != null);
     // thinning: Easy keeps notes on the beat, Medium keeps the eighth (or 6/8) grid, Hard all
@@ -885,6 +943,7 @@
     C.D = DIFFS[d];
     C.lanes = C.D.lanes;
     C.kit = kitById(kitId);
+    if (C.D.piano && C.kit.type === 'drums') C.kit = kitById('PIANO');   // a drum kit can't play the tune
     C.notes = buildChart(S, d);
     C.first = 0;
     C.backing = buildBacking(S, C.kit);
@@ -1009,17 +1068,29 @@
     3: ['#3d8bff', '#3ddc5a', '#ff4a4a'],                          // X blue, A green, B red
     4: ['#ffd23d', '#3d8bff', '#3ddc5a', '#ff4a4a'],
     5: ['#ffd23d', '#b45cff', '#3d8bff', '#3ddc5a', '#ff4a4a'],
+    // piano: a rainbow up each octave (C red ... B purple), the same note the same colour in both
+    25: Array.from({ length: 25 }, (_, l) => hueHex((l % 12) / 12 * 300)),
   };
+  LANE_COLORS[13] = LANE_COLORS[25].slice(0, 13);
   const KEY_LANES = {
     3: { KeyF: 0, KeyJ: 1, KeyK: 2, ArrowLeft: 0, ArrowDown: 1, ArrowRight: 2 },
     4: { KeyD: 0, KeyF: 1, KeyJ: 2, KeyK: 3, ArrowLeft: 0, ArrowDown: 1, ArrowUp: 2, ArrowRight: 3 },
     5: { KeyD: 0, KeyF: 1, Space: 2, KeyJ: 3, KeyK: 4 },
+    // the usual music-app layout: Z-row and S-row for the low octave, Q-row and numbers for the high one
+    25: {
+      KeyZ: 0, KeyS: 1, KeyX: 2, KeyD: 3, KeyC: 4, KeyV: 5, KeyG: 6, KeyB: 7, KeyH: 8, KeyN: 9, KeyJ: 10, KeyM: 11,
+      KeyQ: 12, Digit2: 13, KeyW: 14, Digit3: 15, KeyE: 16, KeyR: 17, Digit5: 18, KeyT: 19, Digit6: 20, KeyY: 21, Digit7: 22, KeyU: 23, KeyI: 24,
+      Comma: 12,
+    },
   };
-  const KEY_LABELS = { 3: ['F', 'J', 'K'], 4: ['D', 'F', 'J', 'K'], 5: ['D', 'F', 'SPC', 'J', 'K'] };
+  KEY_LANES[13] = Object.assign({}, ...Object.keys(KEY_LANES[25]).filter((c) => KEY_LANES[25][c] <= 12).map((c) => ({ [c]: KEY_LANES[25][c] })));
+  const KEY_LABELS = { 3: ['F', 'J', 'K'], 4: ['D', 'F', 'J', 'K'], 5: ['D', 'F', 'SPC', 'J', 'K'],
+    25: 'Z S X D C V G B H N J M Q 2 W 3 E R 5 T 6 Y 7 U I'.split(' ') };
+  KEY_LABELS[13] = KEY_LABELS[25].slice(0, 13);
   const PAD_LABELS = { 3: ['X', 'A', 'B'], 4: ['◀', 'X', 'A', 'B'], 5: ['◀', '▶', 'X', 'A', 'B'] };
   function padButtons(n) {
     const B = window.Pad360 ? Pad360.BTN : {};
-    return { 3: [B.X, B.A, B.B], 4: [B.LEFT, B.X, B.A, B.B], 5: [B.LEFT, B.RIGHT, B.X, B.A, B.B] }[n];
+    return { 3: [B.X, B.A, B.B], 4: [B.LEFT, B.X, B.A, B.B], 5: [B.LEFT, B.RIGHT, B.X, B.A, B.B] }[n] || [];   // piano: keys and fingers only
   }
 
   function toCanvas(e) {
@@ -1030,6 +1101,13 @@
   // road's perspective; below the pads it carries straight on), or -1 off the highway
   function laneAtX(x, y) {
     const n = C.lanes, yy = clamp(y, TOP_Y, H);
+    if (isPiano(n)) {      // black keys win where they are (they stop short of the near end, like real ones)
+      const u = (x - edgeX(0, yy, n)) / hwWidth(yy, n);
+      if (u < 0 || u >= 1) return -1;
+      if (y < yOf(BLACK_NEAR)) for (let l = 0; l < n; l++) { const k = PIANO_KEYS[n][l]; if (k.black && Math.abs(u - k.u) < k.h * 1.25) return l; }
+      for (let l = 0; l < n; l++) { const k = PIANO_KEYS[n][l]; if (!k.black && Math.abs(u - k.u) <= k.h) return l; }
+      return -1;
+    }
     const l = Math.floor((x - edgeX(0, yy, n)) / (hwWidth(yy, n) / n));
     return l >= 0 && l < n ? l : -1;
   }
@@ -1247,7 +1325,7 @@
 
   // =========================================================================== FX
   const rings = [], parts = [], pops = [], banners = [];
-  const padFlash = [0, 0, 0, 0, 0];
+  const padFlash = new Array(25).fill(0);   // one per lane (the piano has 25 keys)
   let flash = 0, flashColor = '#ffffff', shakeT = 0;
   const MAX_PARTS = 150;
   const TIER_COLORS = ['#4ff0ff', '#ff4fd8', '#ffd23d'];
@@ -1380,14 +1458,19 @@
     const k = kOf(z);
     return { x: CX + x * k, y: HORIZON_Y + SPAN * k - (h || 0) * k, k };
   }
-  const HW = { 3: 222, 4: 252, 5: 276 };   // highway width at the pad row
+  const HW = { 3: 222, 4: 252, 5: 276, 13: 270, 25: 420 };   // highway width at the pad row (BIG PIANO nearly edge to edge, easy to touch)
   // the road's width at a screen y (exact for a flat road seen in perspective)
   function hwWidth(y, n) { return HW[n] * (y - HORIZON_Y) / SPAN; }
-  function laneX(lane, y, n) { return CX + ((lane + 0.5) / n - 0.5) * hwWidth(y, n); }
+  const laneU = (lane, n) => (isPiano(n) ? PIANO_KEYS[n][lane].u : (lane + 0.5) / n);
+  function laneX(lane, y, n) { return CX + (laneU(lane, n) - 0.5) * hwWidth(y, n); }
   function edgeX(i, y, n) { return CX + (i / n - 0.5) * hwWidth(y, n); }
-  function laneWX(lane, n) { return ((lane + 0.5) / n - 0.5) * HW[n]; }    // lane centre, world x
+  function laneWX(lane, n) { return (laneU(lane, n) - 0.5) * HW[n]; }    // lane centre, world x
   function padR(n) { return Math.min(27, HW[n] / n * 0.36); }              // world units
-  function noteRW(n) { return HW[n] / n * 0.34; }                           // world units
+  // note size (world units); piano notes fit their key, smaller on the black keys
+  function noteRW(n, lane) { return isPiano(n) ? HW[n] / whitesOf(n) * (lane != null && isBlackKey(lane) ? 0.26 : 0.38) : HW[n] / n * 0.34; }
+  // a key's two sides across the road at screen y (piano)
+  function keyEdges(lane, y, n) { const k = PIANO_KEYS[n][lane], w = hwWidth(y, n); return [CX + (k.u - k.h - 0.5) * w, CX + (k.u + k.h - 0.5) * w]; }
+  const KEY_FAR = 12, WHITE_NEAR = -62, BLACK_NEAR = -26, BLACK_H = 4;   // the keyboard's depth on the floor (world z)
   function noteZ(t, now) { return (t - now) / C.D.travel * ZMAX; }
   // world z per second of song time, for drawing the judgement windows on the road
   function zSpeed() { return ZMAX / C.D.travel; }
@@ -1586,8 +1669,8 @@
     ctx.lineTo(edgeX(0, yBot, n), yBot);
     ctx.closePath();
     ctx.fill();
-    // a faint lane tint
-    for (let l = 0; l < n; l++) {
+    // a faint lane tint (piano: drawn per key, below)
+    for (let l = 0; l < n && !isPiano(n); l++) {
       const lg = ctx.createLinearGradient(0, TOP_Y, 0, HIT_Y);
       lg.addColorStop(0, hexA(cols[l], 0));
       lg.addColorStop(1, hexA(cols[l], 0.08 + padFlash[l] * 0.2));
@@ -1617,6 +1700,7 @@
         ctx.stroke();
       }
     }
+    if (isPiano(n)) { drawPianoLanes(yBot, cols); return; }
     // lane lines -- they bulge outward as a wave's ring passes
     const fever = feverOn();
     for (let i = 0; i <= n; i++) {
@@ -1635,13 +1719,92 @@
     }
   }
 
+  // piano: a tinted column for every key (black keys narrow and darker, on the seams), white-key
+  // seams as lines, and the glowing outer edges
+  function drawPianoLanes(yBot, cols) {
+    const n = C.lanes, nw = whitesOf(n), quad = (l, ya, yb) => {
+      const a = keyEdges(l, ya, n), b = keyEdges(l, yb, n);
+      ctx.beginPath(); ctx.moveTo(a[0], ya); ctx.lineTo(a[1], ya); ctx.lineTo(b[1], yb); ctx.lineTo(b[0], yb); ctx.closePath();
+    };
+    [false, true].forEach((blk) => {
+      for (let l = 0; l < n; l++) {
+        if (isBlackKey(l) !== blk) continue;
+        const lg = ctx.createLinearGradient(0, TOP_Y, 0, HIT_Y);
+        lg.addColorStop(0, hexA(cols[l], 0));
+        lg.addColorStop(1, hexA(cols[l], (blk ? 0.05 : 0.07) + padFlash[l] * 0.3));
+        if (blk) { ctx.fillStyle = 'rgba(4,2,12,0.55)'; quad(l, TOP_Y, yBot); ctx.fill(); }
+        ctx.fillStyle = lg; quad(l, TOP_Y, yBot); ctx.fill();
+      }
+    });
+    const fever = feverOn();
+    for (let w = 0; w <= nw; w++) {
+      const edge = w === 0 || w === nw, octave = w === 7 && nw > 8;
+      ctx.strokeStyle = edge ? (fever ? hueHex(fxNow() * 140 + w * 40) : '#ff4fd8') : octave ? 'rgba(255,79,216,0.4)' : 'rgba(185,176,224,0.2)';
+      ctx.lineWidth = edge ? 1.6 : octave ? 1 : 0.6;
+      ctx.beginPath();
+      for (let s = 0; s <= 14; s++) {
+        const y = lerp(TOP_Y, yBot, s / 14);
+        let x = CX + (w / nw - 0.5) * hwWidth(y, n);
+        const wv = waveAt(x, y);
+        if (wv > 0.01) x += (x < CX ? -1 : x > CX ? 1 : 0) * wv * 7;
+        if (s === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
+  // the piano itself, lying on the stage floor where the pads would be: white keys, raised black
+  // keys, each with a strip of its colour at the far end; a pressed key goes down and lights up
+  function drawPianoKeys(cols) {
+    const n = C.lanes, P0 = players[0], K = PIANO_KEYS[n];
+    const face = (x0, x1, z0, z1, h) => {
+      const a = proj(x0, z0, h), b = proj(x1, z0, h), c = proj(x1, z1, h), d = proj(x0, z1, h);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath();
+    };
+    const wx = (l, side) => (K[l].u + side * K[l].h - 0.5) * HW[n];
+    // the case behind and under the keys
+    ctx.fillStyle = '#140a2c';
+    face(-HW[n] / 2 - 3, HW[n] / 2 + 3, KEY_FAR + 4, WHITE_NEAR - 3, 0); ctx.fill();
+    for (let l = 0; l < n; l++) {
+      if (isBlackKey(l)) continue;
+      const down = (P0 && P0.down[l]) || padFlash[l] > 0.3, f = padFlash[l];
+      const x0 = wx(l, -1) + 0.6, x1 = wx(l, 1) - 0.6;
+      ctx.fillStyle = down ? hexA(cols[l], 0.85) : '#ece7ff';
+      face(x0, x1, KEY_FAR, WHITE_NEAR, down ? 0 : 1.5); ctx.fill();
+      if (!down) { ctx.fillStyle = 'rgba(141,132,184,0.9)'; face(x0, x1, WHITE_NEAR + 4, WHITE_NEAR, 1.5); ctx.fill(); }
+      ctx.fillStyle = hexA(cols[l], 0.75 + f * 0.25);
+      face(x0, x1, KEY_FAR, KEY_FAR - 7, down ? 0.1 : 1.6); ctx.fill();
+      if (f > 0) { const c = proj(laneWX(l, n), 0, 2); drawGlow(cols[l], c.x, c.y, 16, f * 0.7); }
+    }
+    for (let l = 0; l < n; l++) {
+      if (!isBlackKey(l)) continue;
+      const down = (P0 && P0.down[l]) || padFlash[l] > 0.3, f = padFlash[l], h = down ? 2 : BLACK_H;
+      const x0 = wx(l, -1), x1 = wx(l, 1);
+      ctx.fillStyle = '#05020d';                 // the front face
+      const a = proj(x0, BLACK_NEAR, 0), b = proj(x1, BLACK_NEAR, 0), c = proj(x1, BLACK_NEAR, h), d = proj(x0, BLACK_NEAR, h);
+      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = down ? hexA(cols[l], 0.9) : '#2a1d4a';
+      face(x0, x1, KEY_FAR, BLACK_NEAR, h); ctx.fill();
+      ctx.fillStyle = hexA(cols[l], 0.8 + f * 0.2);
+      face(x0, x1, KEY_FAR, KEY_FAR - 6, h + 0.1); ctx.fill();
+      if (f > 0) { const cc = proj(laneWX(l, n), 0, h); drawGlow(cols[l], cc.x, cc.y, 12, f * 0.7); }
+    }
+  }
+
   // the PERFECT window drawn on the road as a glowing strip across each lane: a note whose
   // centre is inside the strip when you hit is a PERFECT
   function drawHitZone() {
     const n = C.lanes, cols = LANE_COLORS[n];
     const zw = zSpeed() * C.D.win[0];
     const y0 = yOf(zw), y1 = yOf(-zw);
-    for (let l = 0; l < n; l++) {
+    if (isPiano(n)) {
+      for (let l = 0; l < n; l++) {
+        const a = keyEdges(l, y0, n), b = keyEdges(l, y1, n);
+        ctx.fillStyle = hexA(cols[l], (isBlackKey(l) ? 0.14 : 0.1) + padFlash[l] * 0.3);
+        ctx.beginPath(); ctx.moveTo(a[0] + 0.4, y0); ctx.lineTo(a[1] - 0.4, y0); ctx.lineTo(b[1] - 0.4, y1); ctx.lineTo(b[0] + 0.4, y1); ctx.closePath(); ctx.fill();
+      }
+    }
+    for (let l = 0; l < n && !isPiano(n); l++) {
       ctx.fillStyle = hexA(cols[l], 0.1 + padFlash[l] * 0.25);
       ctx.beginPath();
       ctx.moveTo(edgeX(l, y0, n) + 1, y0);
@@ -1659,6 +1822,7 @@
   // drums standing on the stage floor at the pad row: a shell, a rim in the lane colour, a head
   function drawPads() {
     const n = C.lanes, cols = LANE_COLORS[n], R = padR(n);
+    if (isPiano(n)) { drawPianoKeys(cols); return; }
     const SHELL = 9;
     for (let l = 0; l < n; l++) {
       const wx = laneWX(l, n), f = padFlash[l];
@@ -1699,6 +1863,19 @@
     const n = C.lanes, cols = LANE_COLORS[n];
     const pad = window.Pad360 && Pad360.connected();
     const labels = pad ? PAD_LABELS[n] : KEY_LABELS[n];
+    if (isPiano(n)) {      // each key's real note name (C keys with their octave: C4 is middle C), and its computer key
+      const base = C.S ? pianoBase(C.S, n) : 60;
+      for (let l = 0; l < n; l++) {
+        const blk = isBlackKey(l), wxl = laneWX(l, n), midi = base + l, pc = midi % 12;
+        const name = NOTE_NAMES[pc] + (pc === 0 ? String(Math.floor(midi / 12) - 1) : '');
+        const np = proj(wxl, blk ? KEY_FAR - 12 : -8, blk ? BLACK_H : 1.5);
+        text(name, np.x, np.y, 'bold ' + (blk ? 3.6 : n === 13 ? 7.5 : 6) + 'px monospace', blk ? '#e8e2ff' : midi === 60 ? '#ff4fd8' : '#2a1d4a');
+        if (pad) continue;
+        const p = proj(wxl, blk ? BLACK_NEAR + 5 : WHITE_NEAR + 12, blk ? BLACK_H : 1.5);
+        text(labels[l], p.x, p.y, 'bold ' + (blk ? 4 : 5) + 'px monospace', blk ? '#8a7fc0' : '#8a7fc0');
+      }
+      return;
+    }
     for (let l = 0; l < n; l++) {
       const x = laneX(l, 254, n);
       const w = labels[l].length > 1 ? 20 : 13;
@@ -1778,7 +1955,14 @@
         ctx.globalAlpha = 1;
       }
       const top = proj(wx, z, PUCK_H);
-      drawPuck(wx, z, rw, col, alpha, waveAt(top.x, top.y));
+      const nrw = isPiano(n) ? noteRW(n, note.lane) : rw;
+      drawPuck(wx, z, nrw, col, alpha, waveAt(top.x, top.y));
+      if (isPiano(n) && isBlackKey(note.lane)) {   // a dark dot marks a black-key note
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = '#140a2c';
+        ctx.beginPath(); ctx.ellipse(top.x, top.y, nrw * top.k * 0.4, nrw * top.k * flatOf(z) * 0.4, 0, 0, TAU); ctx.fill();
+        ctx.globalAlpha = 1;
+      }
     }
   }
 
@@ -2042,7 +2226,7 @@
   }
   function previewKit(kit) {
     if (!ensureAudio()) return;
-    const n = DIFFS[save.diff].lanes, S = PREPARED[selIndex], t = actx.currentTime + 0.02;
+    const n = Math.min(5, DIFFS[save.diff].lanes), S = PREPARED[selIndex], t = actx.currentTime + 0.02;
     for (let l = 0; l < n; l++) kit.play(l, n, strayPitch(S, l, n), t + l * 0.13, 0.8);
   }
   function moveSong(d) {
@@ -2486,9 +2670,9 @@
       text(S.style + '  ·  ' + S.bpm + (S.bpmEnd !== S.bpm ? '\u2192' + S.bpmEnd : '') + ' BPM', 0, y + 68, '6px monospace', '#b9b0e0');
       const ck = kitById(songKitId(i));
       text('KIT: ' + ck.name, 0, y + 77, 'bold 6px monospace', ck.color);
-      ['E', 'M', 'H'].forEach((lab, k) => {
-        text(lab, x + 20, y + 87 + k * 7, 'bold 6px monospace', k === save.diff ? '#ffe14f' : '#8a7fc0', 'left');
-        starRow(4, y + 87 + k * 7, sv.stars[k], 5, 7, 8);
+      ['E', 'M', 'H', 'P1', 'P2'].forEach((lab, k) => {
+        text(lab, x + 17, y + 83.5 + k * 4.7, 'bold 4.5px monospace', k === save.diff ? '#ffe14f' : '#8a7fc0', 'left');
+        starRow(4, y + 83.5 + k * 4.7, sv.stars[k] || 0, 5, 5.5, 7.5);
       });
       text('BEST ' + sv.best[save.diff].toLocaleString('en-US'), 0, y + ch - 5, 'bold 6px monospace', '#4ff0ff');
       ctx.restore();
@@ -2516,7 +2700,7 @@
       hot.push({ x: CX, y: y - 10, w: w / 2 + 10, h: 20, fn: () => { selRow = row; onNext(); } });
     };
     const D = DIFFS[save.diff];
-    pill(1, 'LEVEL: ' + D.name + '  ·  ' + D.lanes + ' PADS', ['#3ddc5a', '#ffd23d', '#ff4a4a'][save.diff], () => setDiff(-1), () => setDiff(1));
+    pill(1, 'LEVEL: ' + D.name + '  ·  ' + (D.piano ? D.tag + ' OF KEYS' : D.lanes + ' PADS'), D.color, () => setDiff(-1), () => setDiff(1));
     const kit = KITS[curKitIndex()];
     const suggested = kitById(PREPARED[selIndex].kit) === kit;
     pill(2, 'KIT: ' + kit.name + (suggested ? '  ★' : ''), kit.color, () => setKit(-1), () => setKit(1));
@@ -2636,6 +2820,7 @@
     const sv = songSave(C.S.id);
     const newBest = P.score > sv.best[C.d];
     if (newBest) sv.best[C.d] = P.score;
+    const hadStars = sv.stars[C.d];
     sv.stars[C.d] = Math.max(sv.stars[C.d], stars);
     writeSave();
     if (window.MickleScores) {
@@ -2645,6 +2830,8 @@
     results = {
       si: C.si, d: C.d, kit: C.kit.id, title: C.S.title, score: P.score, bestStreak: P.bestStreak,
       perfect: P.counts[0], stars, newBest, t0: fxNow(), shown: 0,
+      // only the best stars per song and level count toward unlocks: say how many were new
+      gained: Math.max(0, stars - hadStars), had: hadStars, total: totalStars(), nextIn: nextUnlockIn(),
     };
     quitSong();
     state = 'results';
@@ -2860,7 +3047,7 @@
     const chipY = y + 50;
     const diff = DIFFS[results.d], kit = kitById(results.kit);
     const chips = [[results.title, '#ffffff', 'rgba(255,255,255,0.12)'],
-      [diff.name, ['#3ddc5a', '#ffd23d', '#ff4a4a'][results.d], 'rgba(0,0,0,0.35)'],
+      [diff.name, diff.color, 'rgba(0,0,0,0.35)'],
       [kit.name, kit.color, 'rgba(0,0,0,0.35)']];
     ctx.font = 'bold 6px monospace';
     const cws = chips.map((c) => ctx.measureText(c[0]).width + 10);
@@ -2957,14 +3144,14 @@
 
     // stat tiles (never a count of misses)
     const tile = (tx, label, value, col, icon) => {
-      const ty = y + 156;
+      const ty = y + 153;
       ctx.fillStyle = 'rgba(0,0,0,0.3)';
-      rr(tx, ty, 108, 28, 7); ctx.fill();
+      rr(tx, ty, 108, 25, 7); ctx.fill();
       ctx.strokeStyle = hexA(col, 0.5); ctx.lineWidth = 0.8;
-      rr(tx, ty, 108, 28, 7); ctx.stroke();
-      icon(tx + 15, ty + 14);
-      text(label, tx + 30, ty + 9, 'bold 5px monospace', '#b9b0e0', 'left');
-      text(value, tx + 30, ty + 19, 'bold 11px monospace', col, 'left');
+      rr(tx, ty, 108, 25, 7); ctx.stroke();
+      icon(tx + 15, ty + 12.5);
+      text(label, tx + 30, ty + 8, 'bold 5px monospace', '#b9b0e0', 'left');
+      text(value, tx + 30, ty + 17.5, 'bold 11px monospace', col, 'left');
     };
     tile(CX - 114, 'BEST STREAK', String(results.bestStreak), '#ff9a3d', (ix, iy) => {   // a flickering flame
       const fl = Math.sin(fxNow() * 12) * 0.6;
@@ -2983,6 +3170,14 @@
       [[8, '#ff4a4a'], [5.5, '#ffffff'], [3, '#ff4a4a']].forEach(([r, c]) => { ctx.fillStyle = c; circle(ix, iy, r); ctx.fill(); });
       sparkle(ix + 6, iy - 6, 3, 0.6 + 0.4 * Math.sin(fxNow() * 7));
     });
+
+    // what these stars did for the star total (only a song's best stars per level count)
+    if (t > starsDone) {
+      const msg = results.gained
+        ? '+' + results.gained + ' NEW ★  ·  YOU HAVE ' + results.total + ' ★' + (results.nextIn ? '  ·  NEXT UNLOCK: ' + results.nextIn + ' MORE' : '')
+        : 'YOU ALREADY HAD ' + results.had + ' ★ HERE  ·  ' + (results.had >= 5 ? 'TRY ANOTHER SONG OR LEVEL FOR NEW ★' : 'BEAT ' + results.had + ' ★ FOR NEW ONES');
+      text(msg, CX, y + 185.5, 'bold 6.5px monospace', results.gained ? '#ffe14f' : '#b9b0e0');
+    }
 
     // buttons
     const by = y + 193;
@@ -3011,8 +3206,11 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) { /* storage can throw */ }
   }
   function songSave(id) {
-    if (!save.songs[id]) save.songs[id] = { best: [0, 0, 0], stars: [0, 0, 0], kit: null };
-    return save.songs[id];
+    if (!save.songs[id]) save.songs[id] = { best: [0, 0, 0, 0], stars: [0, 0, 0, 0], kit: null };
+    const sv = save.songs[id];
+    while (sv.best.length < DIFFS.length) sv.best.push(0);       // older saves had no PIANO level
+    while (sv.stars.length < DIFFS.length) sv.stars.push(0);
+    return sv;
   }
 
   // =========================================================================== Debug

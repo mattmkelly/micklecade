@@ -444,6 +444,9 @@
   .hw.c { background: linear-gradient(160deg, #fbbf24, #d97706); } .hw.d { background: linear-gradient(160deg, #f472b6, #db2777); }
   .hw-tips { text-align: center; font-weight: 700; color: #334155; font-size: 1em; }
   .hw-foot { display: flex; justify-content: center; }
+
+  /* held sideways, fill the whole window: no bands, no frame (upright keeps its 16:9 box) */
+  @media (orientation: landscape) { #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; } }
 </style>
 </head>
 <body>
@@ -479,6 +482,6 @@
   <script src="../../shared/three.min.js"></script>
   <script src="money.js?v=3"></script>
   <script src="town3d.js?v=5"></script>
-  <script src="game.js?v=21"></script>
+  <script src="game.js?v=22"></script>
 </body>
 </html>

@@ -1320,7 +1320,7 @@
     octx.setFrame(W, H); Space3D.setSize(W, H); JW.setFrame(W, H);
     S.cursor.x = Math.min(S.cursor.x, W); S.cursor.y = Math.min(S.cursor.y, H);
   }
-  function fitUI() { fitShape(); ui.style.fontSize = Math.max(8, stage.clientWidth / (tallNow ? 36 : 62)) + 'px'; }
+  function fitUI() { fitShape(); ui.style.fontSize = Math.max(8, (tallNow ? Math.min(stage.clientWidth, stage.clientHeight * 9 / 16) / 36 : Math.min(stage.clientWidth, stage.clientHeight * 16 / 9) / 62)) + 'px'; }   // (capped: the stage fills the window)
   if (window.ResizeObserver) new ResizeObserver(fitUI).observe(stage);
   window.addEventListener('resize', fitUI);
   fitUI();

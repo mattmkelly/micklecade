@@ -41,6 +41,8 @@
       linear-gradient(175deg, #2a1d5a 0%, #4b2c78 45%, #8a4a8c 80%, #c76a86 100%);
   }
   html.tall #stage { aspect-ratio: 9 / 16; }
+  /* fill the whole window, sideways or upright: no bands, no frame */
+  #stage, html.tall #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
   #screen { position: absolute; inset: 0; }
 
   button { font: inherit; color: inherit; cursor: pointer; border: none; background: none; padding: 0; }
@@ -122,10 +124,16 @@
 
   /* ---- lesson ---- */
   .lesson { position: absolute; inset: 0; display: grid; padding: .6em .7em .7em; gap: .5em .7em;
-    grid-template-columns: 19em 1fr; grid-template-rows: auto 1fr;
+    grid-template-columns: 19em minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas: "head head" "teach work"; }
-  .lesson.free { grid-template-columns: 1fr; grid-template-areas: "head" "work"; }
+  .lesson.free { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "work"; }
   .lesson > .head { grid-area: head; padding-left: 3.2em; }
+  .lesson .minis { display: none; }
+  .lesson.nolesson { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "work"; }
+  .lesson.nolesson .teach, .lesson.nolesson .head .sub { display: none; }
+  .lesson.nolesson .head h2 { min-width: 7em; }
+  .lesson.nolesson .minis { display: inline-block; }
+  html.tall .lesson.nolesson { grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "head" "work"; }
   .teach { grid-area: teach; display: flex; flex-direction: column; gap: .5em; padding: .6em; min-height: 0; }
   .board { position: relative; width: 100%; aspect-ratio: 4 / 3; background: #fffdf7; border-radius: .5em; overflow: hidden; flex: none;
     box-shadow: inset 0 0 0 .15em rgba(0,0,0,.08); }
@@ -163,6 +171,62 @@
   .szb b { display: block; border-radius: 50%; background: #2e1a47; }
   .szb.on { background: linear-gradient(#fcd34d, #f59e0b); }
 
+  /* the paper with its rail (UNDO + the TOOLS loupe) beside it; upright the rail sits under the paper */
+  .wrow { flex: 1; min-height: 0; display: flex; gap: .5em; }
+  .wrow .paperbox { flex: 1; min-width: 0; }
+  .rail { flex: none; width: 4.8em; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: .8em; padding-bottom: .2em; }
+  .q { width: 3.6em; height: 3.6em; border-radius: .9em; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1em;
+    background: rgba(255,255,255,.9); color: #3b1d5c; font-weight: 900; font-size: .8em; box-shadow: 0 .2em 0 rgba(0,0,0,.35); }
+  .q i { font-style: normal; font-size: 1.6em; line-height: 1; }
+  .q:active { transform: translateY(.12em); box-shadow: 0 .08em 0 rgba(0,0,0,.35); }
+  .lwrap { display: flex; flex-direction: column; align-items: center; gap: .45em; }
+  .lcap { font-size: .66em; font-weight: 900; letter-spacing: .12em; color: #fde7c7; text-shadow: 0 .08em .2em rgba(0,0,0,.5); }
+  /* the loupe: a glass lens full of your colour, with the tool you're using on it */
+  .loupe { position: relative; width: 4.2em; height: 4.2em; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.9), rgba(255,255,255,.25) 40%, rgba(255,255,255,.1) 70%);
+    box-shadow: 0 0 0 .26em #f5c453, 0 0 0 .4em #6b3d1b, 0 .45em .8em rgba(0,0,0,.5); transition: transform .2s; }
+  .loupe .blob { position: absolute; inset: .35em; border-radius: 50%; box-shadow: inset 0 -.4em .6em rgba(0,0,0,.3), inset 0 .3em .4em rgba(255,255,255,.45), 0 0 0 1px rgba(0,0,0,.15); }
+  .loupe::after { content: ''; position: absolute; left: 18%; top: 12%; width: 34%; height: 24%; border-radius: 50%; background: rgba(255,255,255,.55); transform: rotate(-30deg); pointer-events: none; }
+  .loupe .lic { position: absolute; right: -.45em; bottom: -.35em; width: 1.9em; height: 1.9em; border-radius: 50%; background: #fff8ec; box-shadow: 0 .1em .3em rgba(0,0,0,.45);
+    display: flex; align-items: center; justify-content: center; font-size: 1.05em; line-height: 1; }
+  .loupe .lx { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-size: 2em; font-weight: 900; color: #fff; text-shadow: 0 .05em .2em rgba(0,0,0,.7); z-index: 1; }
+  .loupe:active { transform: scale(.94); }
+  .lopen .loupe .lx { display: flex; }
+  .loupe.glow { animation: lglow 1s ease-in-out infinite alternate; }
+  @keyframes lglow { to { transform: scale(1.08); box-shadow: 0 0 0 .26em #f5c453, 0 0 0 .4em #6b3d1b, 0 .45em .8em rgba(0,0,0,.5), 0 0 1.4em .5em rgba(253, 224, 71, .85); } }
+  /* the panel the loupe opens (placed over the lesson text by placePanel) */
+  .tpanel { position: absolute; z-index: 15; display: none; flex-direction: column; gap: .7em; padding: .7em .8em; background: rgba(255,250,240,.97); color: #3b1d5c;
+    border-radius: 1em; box-shadow: 0 .5em 1.6em rgba(0,0,0,.5); overflow-y: auto; scrollbar-width: thin; }
+  .tpanel.open { display: flex; animation: popin .22s cubic-bezier(.2, .9, .3, 1.12); }
+  @keyframes popin { from { opacity: 0; transform: scale(.92); } }
+  .tpanel .pc1, .tpanel .pc2 { display: flex; flex-direction: column; gap: .5em; min-width: 0; }
+  .tpanel .phead { display: flex; align-items: center; justify-content: space-between; }
+  .tpanel .phead b, .tpanel .plbl { font-weight: 900; letter-spacing: .08em; opacity: .65; font-size: .9em; }
+  .tpanel .plbl.small { font-size: .6em; text-align: center; }
+  .tpanel .phead .chip { font-size: .85em; padding: .4em .75em; background: #3b1d5c; color: #fff; }
+  .tpanel .tbtn { background: #efe3f7; min-width: 0; width: 100%; height: 3.2em; font-size: .74em; }
+  .tpanel .tbtn.on { background: linear-gradient(#fcd34d, #f59e0b); }
+  .ptools { display: grid; grid-template-columns: repeat(3, 1fr); gap: .35em; }
+  .ptoggles { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35em; }
+  .pabout { font-weight: 700; font-size: .76em; line-height: 1.25; opacity: .8; min-height: 2.5em; }
+  .psizes { display: flex; align-items: center; gap: .5em; }
+  .psizes span { font-weight: 900; font-size: .7em; letter-spacing: .08em; opacity: .65; margin-right: auto; }
+  .psizes .szb { background: #efe3f7; }
+  .psizes .szb.on { background: linear-gradient(#fcd34d, #f59e0b); }
+  .pcols { display: grid; gap: .3em; justify-items: center; }
+  .pcols.grays { grid-template-columns: repeat(6, 1fr); }
+  .pcols.hues { grid-template-columns: repeat(9, 1fr); gap: .25em; }
+  .pcols.pix { grid-template-columns: repeat(5, 1fr); }
+  .pcols .sw { width: 100%; height: auto; aspect-ratio: 1; max-width: 2.4em; }
+  .pcols.hues .sw, .pcols.pix .sw { border-radius: .35em; }
+  .pcols .sw.on { box-shadow: 0 0 0 .14em #fffaf0, 0 0 0 .3em #2e1a47; }
+  /* hold the loupe: your last colours fan out round it */
+  .fan { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
+  .fan .wh { position: absolute; width: 2.9em; height: 2.9em; margin: -1.45em 0 0 -1.45em; border-radius: 50%; pointer-events: auto;
+    box-shadow: 0 0 0 .2em #fff8ec, 0 .3em .6em rgba(0,0,0,.5); animation: fanin .18s ease-out both; }
+  .fan .wh.hi { transform: scale(1.25); box-shadow: 0 0 0 .22em #fde047, 0 .3em .7em rgba(0,0,0,.55); }
+  @keyframes fanin { from { opacity: 0; transform: scale(.3); } }
+
   /* flipbook strip */
   .strip .tbtn, .strip .tsep { flex: none; }
   .strip { display: flex; align-items: center; gap: .35em; overflow-x: auto; padding: .15em .1em .3em; scrollbar-width: thin; }
@@ -198,8 +262,6 @@
   .pxprev div { display: flex; flex-direction: column; align-items: center; gap: .1em; }
   .pxprev canvas { image-rendering: pixelated; background: #dcd6ea; box-shadow: 0 0 0 2px #dcd6ea; }
   .pxprev span { font-size: .6em; font-weight: 900; opacity: .85; }
-  .pxpal { flex: none; display: grid; grid-template-columns: repeat(2, 1.6em); grid-auto-flow: row; gap: .25em; padding: .4em; border-radius: .7em; background: rgba(255,255,255,.14); }
-  .pxpal .sw { width: 1.6em; height: 1.6em; border-radius: .35em; }
   .pxex { display: grid; grid-template-columns: repeat(4, 7.5em); gap: .5em; overflow-y: auto; }
   .pxex button { display: flex; flex-direction: column; align-items: center; background: #fff; border-radius: .6em; padding: .3em; box-shadow: 0 .15em 0 rgba(0,0,0,.25); }
   .pxex canvas { width: 100%; border-radius: .3em; image-rendering: pixelated; }
@@ -220,22 +282,29 @@
   html.tall #wrap { width: min(100%, calc((100vh - 28px) * 9 / 16 + 16px)); width: min(100%, calc((100dvh - 28px) * 9 / 16 + 16px)); }
   html.tall .lesson .head .sub { display: none; }
   html.tall .lesson .head h2 { font-size: 1.5em; }
+  html.tall .lesson > .head { flex-wrap: wrap; row-gap: .4em; }
+  html.tall .lesson > .head h2 { min-width: 9em; }
   html.tall .title-scr { flex-direction: column; gap: 1.2em; }
   html.tall .title-art { width: 18em; height: 18em; }
   html.tall .rooms-scr, html.tall .list-scr, html.tall .gal-scr { padding: 3.6em 1em 1em; }
   html.tall .rooms { grid-template-columns: 1fr 1fr; overflow-y: auto; align-content: start; }
   html.tall .lessons, html.tall .gal { grid-template-columns: repeat(2, 1fr); }
-  html.tall .lesson { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; grid-template-areas: "head" "teach" "work"; }
+  html.tall .lesson { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); grid-template-areas: "head" "teach" "work"; }
   html.tall .teach { display: grid; grid-template-columns: 14em 1fr; grid-template-rows: 1fr auto; gap: .5em .6em; }
   html.tall .teach .board { grid-row: 1 / span 2; }
   html.tall .teach .stepnav { grid-column: 2; flex-wrap: wrap; }
   html.tall .teach .say { font-size: 1.05em; }
   html.tall .teach .dots { display: none; }
   html.tall .pxex { grid-template-columns: repeat(3, 7em); }
-  html.tall .paperbox.pxbox { display: grid; grid-template-columns: auto auto; grid-template-areas: "paper paper" "pal prev"; justify-content: center; align-content: center; }
-  html.tall .paperbox.pxbox .paper { grid-area: paper; justify-self: center; }
-  html.tall .pxpal { grid-area: pal; grid-template-columns: repeat(10, 1.35em); gap: .22em; }
-  html.tall .pxpal .sw { width: 1.35em; height: 1.35em; }
+  html.tall .wrow { flex-direction: column; }
+  html.tall .rail { width: auto; flex-direction: row; justify-content: center; align-items: center; gap: 1.6em; padding: 0; }
+  html.tall .lwrap { flex-direction: row; }
+  html.tall .tpanel.open { flex-direction: row; gap: .8em; }
+  html.tall .tpanel .pc1 { flex: 1; }
+  html.tall .tpanel .pc2 { flex: 1.15; }
+  html.tall .tpanel .pabout { display: none; }
+  html.tall .ptoggles { grid-template-columns: repeat(2, 1fr); }
+  html.tall .paperbox.pxbox { display: grid; grid-template-columns: auto; justify-content: center; align-content: center; justify-items: center; gap: .4em; }
   html.tall .pxprev b { display: none; }
   html.tall .lesson.pxstudio { grid-template-columns: minmax(0, 1fr); }
   html.tall .pxstudio .head h2 { display: none; }
@@ -250,7 +319,7 @@
     <div id="stage">
       <div id="screen"></div>
     </div>
-    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, FILL is a paint bucket that colors in a shape, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas! PIXEL ART has its own lessons and a Pixel Studio for pixel pictures and pixel animations.</div>
+    <div id="hint">Learn to draw, step by step! Pick a room: SHAPE ZOO for little artists, 3D WORKSHOP to make drawings pop, THINKING STUDIO to draw like the pros, and MOTION LAB to make flipbook animations. Watch the teacher board on the left draw each step, then draw it yourself on the paper. TRACE shows a light copy to draw over, FILL is a paint bucket that colors in a shape, GRID helps you get the sizes right. Finish a lesson to earn stars, save it to your sketchbook, or PAINT IT in DreamCanvas! PIXEL ART has its own lessons and a Pixel Studio for pixel pictures and pixel animations. Your tools and colors are in the round TOOLS loupe next to the paper: tap it to open, hold it for your last colors. SHADE builds up soft shading and BLEND smudges it smooth.</div>
   </div>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
@@ -258,6 +327,6 @@
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="lessons.js?v=1"></script>
   <script src="pixel.js?v=1"></script>
-  <script src="game.js?v=4"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

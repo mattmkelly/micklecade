@@ -376,6 +376,9 @@
   .hw-foot { display: flex; justify-content: center; }
   .hw-foot .chunky { font-size: 1.2em; }
   @media (max-aspect-ratio: 4/3) { .hw-grid, .hw-tips { grid-template-columns: 1fr; } }
+
+  /* held sideways, fill the whole window: no bands, no frame (upright keeps its own layout) */
+  @media (orientation: landscape) { #stage { position: fixed; inset: 0; width: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; } }
 </style>
 </head>
 <body>
@@ -417,6 +420,6 @@
   <script src="../../shared/grades.js"></script>
   <script src="content.js?v=8"></script>
   <script src="content-hs.js?v=1"></script>
-  <script src="game.js?v=8"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>

@@ -72,6 +72,9 @@
     cursor: pointer;
   }
 
+  /* long presses and double taps build things: never select text or pop up the copy / select-all menu */
+  html, body, #stage, #stage * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  #stage input { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
   #stage {
     position: relative;
     width: 100%;
@@ -162,7 +165,7 @@
   #stat {
     position: absolute;
     left: 50%;
-    top: 0.6em;
+    top: 4.2em;      /* (its own 0.8x ems) just below the corner buttons, so a long island name never covers it */
     transform: translateX(-50%);
     padding: 0.25em 0.9em;
     border-radius: 999px;
@@ -224,6 +227,7 @@
     transition: opacity 0.5s;
   }
   #title.gone { opacity: 0; pointer-events: none; }
+  #ui #title.gone button { pointer-events: none; }
   #title h1 {
     margin: 0;
     font-size: 4.2em;
@@ -240,6 +244,22 @@
   }
   #title .go { margin-top: 0.8em; animation: bob 1.2s ease-in-out infinite; color: #ffe27a; }
   @keyframes bob { 50% { transform: translateY(-0.3em); } }
+  #title .tbtns { display: flex; gap: 0.6em; margin-top: 0.9em; align-items: stretch; text-shadow: none; }
+  #ui #title .tb { padding: 0.45em 1em; min-width: 7em; }
+  #ui #title .tb .lbl { font-size: 0.6em; }
+  #ui #title .tb.main { background: #ffe27a; border-color: #fff; font-size: 1.1em; }
+  #ui #title .tb.main .lbl { font-size: 0.5em; }
+  #ui #title .tb .big { font-size: 1.3em; line-height: 1; }
+  #ui.tall #title .tbtns { flex-direction: column; font-size: 0.9em; }
+  #ui #namesBtn .slash { opacity: 0; }
+  #ui #namesBtn.off .slash { opacity: 1; }
+  /* MOVIE: everything else steps aside; letterbox bars, and a stop button */
+  #ui.movie #tools, #ui.movie #spinL, #ui.movie #spinR, #ui.movie #cornerL, #ui.movie #cornerR, #ui.movie #stat { display: none; }
+  #movieUI { position: absolute; inset: 0; pointer-events: auto; }
+  #movieUI .bars { position: absolute; left: 0; right: 0; top: 0; height: 7%; background: rgba(10, 12, 20, 0.85); }
+  #movieUI .bars.low { top: auto; bottom: 0; }
+  #ui #movieStop { position: absolute; right: 0.6em; bottom: 0.6em; width: 2.6em; height: 2.6em; }
+  #movieUI .mtip { position: absolute; left: 50%; bottom: 0.4em; transform: translateX(-50%); color: #fff8e8; font-size: 0.6em; letter-spacing: 0.1em; opacity: 0.7; white-space: nowrap; }
 
   /* Held upright, the stage fills the whole tall screen instead of a 16:9 strip, and the
      buttons rearrange (game.js puts .tall on #ui when the stage is taller than it is wide). */
@@ -371,6 +391,9 @@
     letter-spacing: 1px;
     text-align: center;
   }
+
+  /* fill the whole window, sideways or upright: no bands, no frame */
+  #stage, html.tall #stage { position: fixed; inset: 0; width: auto; height: auto; aspect-ratio: auto; border: 0; border-radius: 0; box-shadow: none; }
 </style>
 </head>
 <body>
@@ -394,6 +417,14 @@
           <button id="islandsBtn" type="button" aria-label="My islands">
             <svg viewBox="0 0 24 24"><path d="M1 18q3-3 6 0t6 0 6 0 4 0v5H1z" fill="#39bfd6"/><path d="M3 17q9-7 18 0z" fill="#86cc62"/><path d="M12 15V7" stroke="#8a5a36" stroke-width="1.400"/><path d="M12 7q-5-1-6 2q3-2 6-2zM12 7q5-1 6 2q-3-2-6-2zM12 7q-1-4-4-4q3 1 4 4zM12 7q1-4 4-4q-3 1-4 4z" fill="#4fb04a"/></svg>
             <span class="nm"><span class="lbl">MY ISLANDS</span><span id="islandsName">MY ISLANDS</span></span>
+          </button>
+          <button id="namesBtn" type="button" aria-label="Show or hide town names">
+            <svg viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="9" rx="3" fill="#fff8e8" stroke="#b8562e" stroke-width="1.6"/><path d="M7 11.5h10" stroke="#b8562e" stroke-width="1.8" stroke-linecap="round"/><path class="slash" d="M4 20 20 4" stroke="#d04a3a" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <span class="lbl" id="namesLbl">NAMES</span>
+          </button>
+          <button id="movieBtn" type="button" aria-label="Movie camera">
+            <svg viewBox="0 0 24 24"><rect x="2.5" y="8" width="13" height="10" rx="2" fill="#5a6fd0"/><path d="M15.5 11.5 21.5 8.5v9l-6-3z" fill="#5a6fd0"/><circle cx="6" cy="5.5" r="2.5" fill="#ffb52e"/><circle cx="12" cy="5.5" r="2.5" fill="#ffb52e"/></svg>
+            <span class="lbl">MOVIE</span>
           </button>
         </div>
         <div id="cornerR" class="corner">
@@ -483,6 +514,12 @@
           <button id="wJump" type="button" aria-label="Jump"><span class="lbl">JUMP</span></button>
         </div>
 
+        <div id="movieUI" hidden>
+          <span class="bars"></span><span class="bars low"></span>
+          <button id="movieStop" type="button"><span class="big">&#9632;</span><span class="lbl">STOP</span></button>
+          <span class="mtip">TAP TO STOP THE MOVIE</span>
+        </div>
+
         <div id="islands" hidden>
           <div class="ipanel">
             <h2>MY ISLANDS</h2>
@@ -506,7 +543,12 @@
         <div id="title">
           <h1>COZY COVE</h1>
           <p>BUILD YOUR OWN LITTLE ISLAND TOWN</p>
-          <p class="go">TAP TO START</p>
+          <div class="tbtns">
+            <button id="tPlay" type="button" class="tb main"><span class="lbl">KEEP BUILDING</span><span id="tPlayName">MY ISLAND</span></button>
+            <button id="tNew" type="button" class="tb"><span class="big">+</span><span class="lbl">NEW ISLAND</span></button>
+            <button id="tPick" type="button" class="tb"><span class="big">&#9776;</span><span class="lbl">MY ISLANDS</span></button>
+          </div>
+          <p class="go">OR TAP ANYWHERE TO START</p>
         </div>
       </div>
     </div>
@@ -525,7 +567,8 @@
       <span>WALK (TOP RIGHT), THEN TAP A SPOT, PUTS YOU THERE ON YOUR ISLAND, SEEING THROUGH A VILLAGER'S EYES: LEFT THUMB MOVES, RIGHT THUMB LOOKS ROUND (OR ARROWS TO WALK AND TURN, A / D TO STEP SIDEWAYS), JUMP OR SPACE, BUILD TO GO BACK.</span>
       <span>HOLIDAYS COME BY THEMSELVES -- OR PICK ONE WITH HOLIDAY IN THE MENU. KEEP AN EYE ON THE SEA, DAY AND NIGHT...</span>
       <span>TWO FINGERS: PINCH, TWIST AND SLIDE THE VIEW.</span>
-      <span>KEYS: ARROWS + SPACE, 1-9 AND 0 TOOLS, Q/E TURN, C COLOR, N NIGHT, M MUSIC, I ISLANDS, G WALK, Z UNDO.</span>
+      <span>NAMES (TOP LEFT) HIDES OR SHOWS THE TOWN NAMES. MOVIE FLIES A CAMERA ROUND YOUR ISLAND -- TAP TO STOP.</span>
+      <span>KEYS: ARROWS + SPACE, 1-9 AND 0 TOOLS, Q/E TURN, C COLOR, N NIGHT, M MUSIC, I ISLANDS, G WALK, T NAMES, V MOVIE, Z UNDO.</span>
       <span>CONTROLLER: A BUILD, B DIG, LB/RB TOOL, X COLOR, Y NIGHT.</span>
     </div>
   </div>
@@ -534,6 +577,6 @@
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/menu.js" data-at="0,0" data-portrait="fill"></script>
-  <script src="game.js"></script>
+  <script src="game.js?v=6"></script>
 </body>
 </html>

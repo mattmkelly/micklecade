@@ -27,13 +27,17 @@
   ROOM_BY.pixel = window.DrawPixel.room;
   window.DrawPixel.lessons.forEach((l, i) => { LESSON_BY[l.id] = l; l.room = ROOM_BY.pixel; l.idx = i; l.pixel = true; if (l.frames) l.flip = true; });
 
+  let lessonHidden = false;     // the lesson pane folded away (this visit only)
   // ---------------------------------------------------------------- sizing
   function fit() {
     const tall = window.innerHeight > window.innerWidth * 1.05;
     document.documentElement.classList.toggle('tall', tall);
     const r = stage.getBoundingClientRect();
-    stage.style.fontSize = ((tall ? r.width : r.height) / 30) + 'px';
+    // the stage fills the whole window: 1em is a 30th of its short side, but never so big that the
+    // long side has less than the 16:9 layout needs (53.3em)
+    stage.style.fontSize = (tall ? Math.min(r.width / 30, r.height / 53.33) : Math.min(r.height / 30, r.width / 53.33)) + 'px';
     if (pad) pad.fit();
+    if (pad && lopen) placePanel(screen.querySelector('.tpanel'));
   }
   window.addEventListener('resize', fit);
   if (window.ResizeObserver) new ResizeObserver(fit).observe(stage);
@@ -344,8 +348,13 @@
 
   // ================================================================ the drawing paper
   const PW = 960, PH = 720, BS = PW / 400;     // paper pixels, and paper pixels per board unit
-  const COLORS = ['#2a2238', '#7c8494', '#ef4444', '#f97316', '#facc15', '#22c55e', '#3b82f6', '#a855f7', '#f472b6', '#92400e'];
-  const SIZES = { pencil: [3, 6, 11], marker: [9, 17, 30], eraser: [16, 32, 64] };
+  // colours: a gray ramp (for shading), then every colour light / medium / dark (lit side, middle, shadow side)
+  const GRAYS = 6;
+  const HUES = [['RED', '#fca5a5', '#ef4444', '#991b1b'], ['ORANGE', '#fdba74', '#f97316', '#c2410c'], ['YELLOW', '#fef08a', '#facc15', '#ca8a04'],
+    ['GREEN', '#86efac', '#22c55e', '#15803d'], ['BLUE', '#93c5fd', '#3b82f6', '#1e40af'], ['PURPLE', '#d8b4fe', '#a855f7', '#6b21a8'],
+    ['PINK', '#fbcfe8', '#f472b6', '#be185d'], ['BROWN', '#d6a77a', '#92400e', '#5b2a0b'], ['SKIN', '#f9d7b5', '#e0a878', '#8d5a3b']];
+  const COLORS = ['#2a2238', '#4b4f5c', '#7c8494', '#a7adb8', '#d3d6dc', '#ffffff'].concat(...HUES.map((h) => h.slice(1)));
+  const SIZES = { pencil: [3, 6, 11], marker: [9, 17, 30], shade: [26, 48, 84], blend: [26, 48, 84], eraser: [16, 32, 64] };
   const tools = { tool: 'pencil', color: 0, size: 1, grid: !!save.grid, ptool: 'pen', pcolor: 0, mirror: false, pgrid: save.pgrid !== false };
 
   // PAINT BUCKET: fills the area under (sx, sy) that matches the colour there, stopping at lines. Empty paper is filled
@@ -400,11 +409,73 @@
       c.putImageData(im, 0, 0, bx0, by0, bw, bh);
     }
   }
+  // SHADE and BLEND, the soft tools. SHADE lays down a soft, see-through layer (each pass makes it darker, so shading
+  // builds up from light to dark); BLEND is a finger smudge that blurs whatever is under it, to make shading smooth.
+  // Both work on a small box round the stroke. The soft edge comes from a canvas shadow: the stroke is drawn far off to
+  // the left and only its blurred shadow lands on the box, which works in every browser.
+  const SOFT = typeof CanvasRenderingContext2D !== 'undefined' && 'filter' in CanvasRenderingContext2D.prototype;
+  const OFF = 4000;
+  const SCR = {};
+  function scr(name, w, h) {
+    let c = SCR[name];
+    if (!c) c = SCR[name] = makeCanvas(w, h);
+    if (c.width < w || c.height < h) { c.width = Math.max(c.width, w); c.height = Math.max(c.height, h); }
+    return c;
+  }
+  function strokeBox(p, m) {
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (let i = 0; i < p.length; i += 2) { x0 = Math.min(x0, p[i]); x1 = Math.max(x1, p[i]); y0 = Math.min(y0, p[i + 1]); y1 = Math.max(y1, p[i + 1]); }
+    x0 = Math.max(0, Math.floor(x0 - m)); y0 = Math.max(0, Math.floor(y0 - m)); x1 = Math.min(PW, Math.ceil(x1 + m)); y1 = Math.min(PH, Math.ceil(y1 + m));
+    return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+  }
+  function pathOf(x, p, ox, oy) {
+    x.beginPath(); x.moveTo(p[0] + ox, p[1] + oy);
+    if (p.length <= 2) { x.lineTo(p[0] + ox + 0.1, p[1] + oy); return; }
+    for (let i = 2; i < p.length - 2; i += 2) x.quadraticCurveTo(p[i] + ox, p[i + 1] + oy, (p[i] + p[i + 2]) / 2 + ox, (p[i + 1] + p[i + 3]) / 2 + oy);
+    x.lineTo(p[p.length - 2] + ox, p[p.length - 1] + oy);
+  }
+  // a soft-edged stroke (its blurred shadow) into a scratch canvas the size of box b
+  function softMask(name, s, b, col, width, blur) {
+    const t = scr(name, b.w, b.h), x = t.getContext('2d');
+    x.clearRect(0, 0, b.w, b.h); x.save();
+    x.lineCap = 'round'; x.lineJoin = 'round'; x.lineWidth = width; x.strokeStyle = '#000';
+    x.shadowColor = col; x.shadowBlur = blur; x.shadowOffsetX = OFF;
+    pathOf(x, s.p, -b.x - OFF, -b.y); x.stroke(); x.restore();
+    return t;
+  }
+  function drawShade(c, s, tint) {
+    const blur = s.w * 0.35, b = strokeBox(s.p, s.w / 2 + blur * 2 + 2); if (!b) return;
+    const t = softMask('a', s, b, tint || s.c, s.w * 0.6, blur);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'source-over'; c.globalAlpha = s.a || 0.18;
+    c.drawImage(t, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h); c.restore();
+  }
+  function blurCopy(tx, src, b, rad) {
+    if (SOFT) { tx.filter = 'blur(' + rad + 'px)'; tx.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h); tx.filter = 'none'; return; }
+    // no canvas filter: shrink and grow back, which blurs too
+    const k = Math.max(2, rad * 0.8), sw = Math.max(1, Math.round(b.w / k)), sh = Math.max(1, Math.round(b.h / k));
+    const sm = scr('sm', sw, sh), sx = sm.getContext('2d');
+    sx.clearRect(0, 0, sw, sh); sx.imageSmoothingEnabled = true; sx.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, sw, sh);
+    tx.imageSmoothingEnabled = true; tx.drawImage(sm, 0, 0, sw, sh, 0, 0, b.w, b.h);
+  }
+  function drawBlend(c, s) {
+    const rad = Math.max(3, s.w * 0.14), b = strokeBox(s.p, s.w / 2 + rad * 3 + 2); if (!b) return;
+    const m = softMask('m', s, b, '#000', s.w * 0.7, s.w * 0.25);          // where the finger went, soft-edged
+    const t = scr('t', b.w, b.h), tx = t.getContext('2d');                // the picture under it, blurred, inside the mask
+    tx.clearRect(0, 0, b.w, b.h); blurCopy(tx, c.canvas, b, rad);
+    tx.globalCompositeOperation = 'destination-in'; tx.drawImage(m, 0, 0, b.w, b.h, 0, 0, b.w, b.h); tx.globalCompositeOperation = 'source-over';
+    const o = scr('o', b.w, b.h), ox = o.getContext('2d');                // the picture outside the mask, as it was
+    ox.clearRect(0, 0, b.w, b.h); ox.drawImage(c.canvas, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
+    ox.globalCompositeOperation = 'destination-out'; ox.drawImage(m, 0, 0, b.w, b.h, 0, 0, b.w, b.h);
+    ox.globalCompositeOperation = 'lighter'; ox.drawImage(t, 0, 0, b.w, b.h, 0, 0, b.w, b.h); ox.globalCompositeOperation = 'source-over';
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(b.x, b.y, b.w, b.h); c.drawImage(o, 0, 0, b.w, b.h, b.x, b.y, b.w, b.h); c.restore();
+  }
   function renderStrokes(c, strokes, tint) {
     c.lineCap = 'round'; c.lineJoin = 'round';
     for (const s of strokes) {
       if (s.t === 'clear') { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); continue; }
       if (s.t === 'fill') { c.globalCompositeOperation = 'source-over'; floodFill(c, s.p[0], s.p[1], tint || s.c); continue; }
+      if (s.t === 'shade') { drawShade(c, s, tint); continue; }
+      if (s.t === 'blend') { drawBlend(c, s); continue; }
       c.globalCompositeOperation = s.t === 'eraser' ? 'destination-out' : 'source-over';
       const col = s.t === 'eraser' ? '#000' : (tint || s.c), p = s.p;
       if (p.length <= 2) { c.beginPath(); c.arc(p[0], p[1], s.w / 2, 0, Math.PI * 2); c.fillStyle = col; c.fill(); continue; }
@@ -471,7 +542,13 @@
     function onionCanvas() { if (!onion) onion = makeCanvas(PW, PH); return onion; }
 
     // drawing
-    let live = null, pid = null;
+    let live = null, pid = null, snap = null, softRaf = 0;
+    const isSoft = (t) => t === 'shade' || t === 'blend';
+    function softRender() {
+      softRaf = 0; if (!live || !isSoft(live.t)) return;
+      ic.save(); ic.setTransform(1, 0, 0, 1, 0, 0); ic.globalCompositeOperation = 'copy'; ic.drawImage(snap, 0, 0); ic.restore();
+      if (live.t === 'shade') drawShade(ic, live); else drawBlend(ic, live);
+    }
     function toPaper(e) { const r = ink.getBoundingClientRect(); return [(e.clientX - r.left) * PW / r.width, (e.clientY - r.top) * PH / r.height]; }
     function seg(s) {
       const p = s.p, n = p.length;
@@ -490,15 +567,21 @@
       const [x, y] = toPaper(e);
       if (tools.tool === 'fill') {
         const f = { t: 'fill', c: COLORS[tools.color], p: [Math.round(x), Math.round(y)] };
-        if (tools.color > 1) P.used.color = true;
+        if (tools.color >= GRAYS) P.used.color = true;
         P.strokes().push(f); floodFill(ic, f.p[0], f.p[1], f.c); blip(520, 0.08);
         try { ink.releasePointerCapture(pid); } catch (er) { /* */ }
         pid = null; P.onChange(); return;
       }
       const t = tools.tool, w = SIZES[t][tools.size] * (e.pointerType === 'pen' && e.pressure > 0 ? 0.5 + e.pressure : 1);
       live = { t, c: t === 'eraser' ? null : COLORS[tools.color], w: Math.round(w * 10) / 10, p: [Math.round(x), Math.round(y)] };
-      if (t !== 'eraser' && tools.color > 1) P.used.color = true;
+      if (t !== 'eraser' && t !== 'blend' && tools.color >= GRAYS) P.used.color = true;
       P.strokes().push(live);
+      if (isSoft(t)) {
+        if (t === 'blend') live.c = null; else live.a = Math.round(0.18 * (e.pointerType === 'pen' && e.pressure > 0 ? 0.5 + e.pressure : 1) * 100) / 100;
+        if (!snap) snap = makeCanvas(PW, PH);
+        const sx = snap.getContext('2d'); sx.clearRect(0, 0, PW, PH); sx.drawImage(ink, 0, 0);
+        softRender(); return;
+      }
       ic.globalCompositeOperation = t === 'eraser' ? 'destination-out' : 'source-over';
       ic.beginPath(); ic.arc(x, y, live.w / 2, 0, Math.PI * 2); ic.fillStyle = live.c || '#000'; ic.fill(); ic.globalCompositeOperation = 'source-over';
     });
@@ -508,18 +591,21 @@
       for (const ev of (evs.length ? evs : [e])) {
         const [x, y] = toPaper(ev), p = live.p;
         if (Math.hypot(x - p[p.length - 2], y - p[p.length - 1]) < 2) continue;
-        p.push(Math.round(x), Math.round(y)); seg(live);
+        p.push(Math.round(x), Math.round(y));
+        if (!isSoft(live.t)) seg(live);
       }
+      if (isSoft(live.t) && !softRaf) softRaf = requestAnimationFrame(softRender);
     });
     function up(e) {
       if (!live || e.pointerId !== pid) return;
       const p = live.p;
+      if (isSoft(live.t)) { cancelAnimationFrame(softRaf); softRender(); live = null; pid = null; P.onChange(); return; }
       if (p.length > 2) { ic.lineCap = 'round'; ic.globalCompositeOperation = live.t === 'eraser' ? 'destination-out' : 'source-over'; ic.strokeStyle = live.c || '#000'; ic.lineWidth = live.w; ic.beginPath(); const n = p.length; ic.moveTo((p[n - 4] + p[n - 2]) / 2, (p[n - 3] + p[n - 1]) / 2); ic.lineTo(p[n - 2], p[n - 1]); ic.stroke(); ic.globalCompositeOperation = 'source-over'; }
       live = null; pid = null;
       P.onChange();
     }
     ink.addEventListener('pointerup', up); ink.addEventListener('pointercancel', up);
-    requestAnimationFrame(() => { P.fit(); P.redraw(); });
+    requestAnimationFrame(() => { P.fit(); P.redraw(); renderLoupe(); });
     return P;
   }
 
@@ -606,8 +692,7 @@
     const paper = document.createElement('div'); paper.className = 'paper sq';
     const cv = makeCanvas(PXR, PXR); cv.className = 'ink'; paper.appendChild(cv); box.appendChild(paper);
     const prev = document.createElement('div'); prev.className = 'pxprev';
-    const pal = document.createElement('div'); pal.className = 'pxpal'; pal.innerHTML = palInner();
-    box.insertBefore(pal, paper); box.appendChild(prev); box.classList.add('pxbox');
+    box.appendChild(prev); box.classList.add('pxbox');
     const c = cv.getContext('2d');
     const undoStack = [];
     const P = {
@@ -623,9 +708,9 @@
       },
       fit() {
         const r = box.getBoundingClientRect();
-        // sideways: colours | paper | REAL SIZE in a row; upright (a grid): the paper, with colours and REAL SIZE under it
+        // sideways: paper | REAL SIZE in a row; upright (a grid): REAL SIZE under the paper
         const col = getComputedStyle(box).display === 'grid';
-        const s = Math.floor(col ? Math.min(r.width, r.height - Math.max(prev.offsetHeight, pal.offsetHeight) - 8) : Math.min(r.width - prev.offsetWidth - pal.offsetWidth - 16, r.height));
+        const s = Math.floor(col ? Math.min(r.width, r.height - prev.offsetHeight - 8) : Math.min(r.width - prev.offsetWidth - 8, r.height));
         paper.style.width = s + 'px'; paper.style.height = s + 'px';
       },
       renderFrame(x, k, o) {
@@ -749,27 +834,9 @@
     function up(e) { if (!down || e.pointerId !== pid) return; down = false; pid = null; P.onChange(); }
     cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
     P.buildPrev();
-    requestAnimationFrame(() => { P.fit(); P.redraw(); });
+    requestAnimationFrame(() => { P.fit(); P.redraw(); renderLoupe(); });
     return P;
   }
-  // the 20 pixel colours sit in their own box beside the paper (see makePixPad)
-  function palInner() {
-    return PX.PIX.map((q, k) => '<button class="sw nav' + (tools.pcolor === k ? ' on' : '') + '" data-act="pcolor" data-v="' + k + '" title="' + q[2] + '" style="background:' + q[1] + '"></button>').join('');
-  }
-  function pixToolsHTML(o) {
-    return '<div class="tools px">' +
-      [['pen', '✏️', 'PEN'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER'], ['pick', '💧', 'PICK']].map((t) =>
-        '<button class="tbtn nav' + (tools.ptool === t[0] ? ' on' : '') + '" data-act="ptool" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
-      '<button class="tbtn nav' + (tools.mirror ? ' on' : '') + '" data-act="mirror"><i>🦋</i>MIRROR</button>' +
-      '<span class="tsep"></span>' +
-      '<button class="tbtn nav" data-act="undo"><i>↶</i>UNDO</button>' +
-      '<button class="tbtn nav" data-act="clear"><i>🗑️</i>CLEAR</button>' +
-      (o.trace ? '<button class="tbtn nav' + (pad && pad.trace ? ' on' : '') + '" data-act="trace"><i>👻</i>TRACE</button>' : '') +
-      '<button class="tbtn nav' + (tools.pgrid ? ' on' : '') + '" data-act="grid"><i>#</i>GRID</button>' +
-      (o.flip ? '<button class="tbtn nav' + (pad && pad.onion ? ' on' : '') + '" data-act="onion"><i>🧅</i>ONION</button>' : '') +
-      '</div>';
-  }
-
   // --- the PIXEL ART section: its own lessons, the pixel studio and example art
   function goPixel() {
     const r = ROOM_BY.pixel, ex = PX.examples;
@@ -799,7 +866,7 @@
     show('pixstudio', '<div class="lesson free pxstudio" style="--rc:#10b981">' +
       '<div class="head"><h2>PIXEL STUDIO</h2><button class="chip nav pxsize" data-act="pixnew">▦ ' + n + '×' + n + '</button><button class="chip nav" data-act="pixex">EXAMPLES</button>' +
         '<button class="chip nav" data-act="tobook">★ SAVE</button><button class="chip nav" data-act="paintit">🎨 PAINT IT</button><button class="chip nav" data-act="pixel">BACK</button></div>' +
-      '<div class="work"><div class="paperbox"></div>' + stripHTML() + pixToolsHTML({ flip: true }) + '</div></div>');
+      '<div class="work"><div class="wrow"><div class="paperbox"></div>' + railHTML() + '</div>' + stripHTML() + '</div>' + panelHTML({ flip: true, pixel: true }) + '</div>');
     pad = makePixPad(screen.querySelector('.paperbox'), { n, frames: frames || [new Array(n * n).fill('.')], fps, onChange: () => { updateThumb(); freeSaveSoon(); }, onTapWhilePlaying: stopPlay });
     lessonState = null;
     renderStrip();
@@ -835,25 +902,151 @@
     go();
   }
 
-  function toolsHTML(o) {
-    if (o && o.pixel) return pixToolsHTML(o);
-    o = o || {};
-    const szDot = (k) => [0.45, 0.75, 1.15][k];
-    return '<div class="tools">' +
-      [['pencil', '✏️', 'PENCIL'], ['marker', '🖍️', 'MARKER'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER']].map((t) =>
-        '<button class="tbtn nav' + (tools.tool === t[0] ? ' on' : '') + '" data-act="tool" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
-      '<span class="tsep"></span>' +
-      [0, 1, 2].map((k) => '<button class="szb nav' + (tools.size === k ? ' on' : '') + '" data-act="size" data-v="' + k + '"><b style="width:' + szDot(k) + 'em;height:' + szDot(k) + 'em"></b></button>').join('') +
-      '<span class="tsep"></span>' +
-      COLORS.map((c, k) => '<button class="sw nav' + (tools.color === k ? ' on' : '') + '" data-act="color" data-v="' + k + '" style="background:' + c + '"></button>').join('') +
-      '<span class="tsep"></span>' +
-      '<button class="tbtn nav" data-act="undo"><i>↶</i>UNDO</button>' +
+  // ================================================================ the TOOLS loupe
+  // Tools, colours and sizes live in a panel that opens from the round LOUPE beside the paper (like DreamCanvas), so
+  // the paper gets all the room. In a lesson the panel opens over the lesson text, never over the paper; tapping the
+  // paper tucks it away. HOLD the loupe for a fan of your last colours.
+  const INK_TOOLS = [['pencil', '✏️', 'PENCIL'], ['marker', '🖍️', 'MARKER'], ['shade', '🌫️', 'SHADE'], ['blend', '👆', 'BLEND'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER']];
+  const PIX_TOOLS = [['pen', '✏️', 'PEN'], ['fill', '🪣', 'FILL'], ['eraser', '🧽', 'ERASER'], ['pick', '💧', 'PICK']];
+  const TOOL_ABOUT = {
+    pencil: 'Crisp lines for drawing.', marker: 'Thick, bold lines.',
+    shade: 'Soft shading. Go over a spot again and it gets darker, so you can go smoothly from light to dark.',
+    blend: 'Smudge it with your finger! Rub over shading to make it smooth and soft.',
+    fill: 'Tap inside a closed shape to color it in.', eraser: 'Rubs out lines and shading.',
+    pen: 'Tap or drag to color the squares.', pick: 'Tap a square on your picture to pick up its color.'
+  };
+  let lopen = false, fanEl = null, holdT = 0, held = false, holdHi = null, holdSkip = false;
+  tools.recentV = []; tools.recentP = [];
+  function railHTML() {
+    return '<div class="rail"><button class="q nav" data-act="undo"><i>↶</i>UNDO</button>' +
+      '<div class="lwrap"><button class="loupe nav" data-act="loupe" aria-label="Tools and colors"><span class="blob"></span><span class="lic"></span><span class="lx">✕</span></button><span class="lcap">TOOLS</span></div></div>';
+  }
+  function panelHTML(o) { return '<div class="tpanel">' + panelInner(o || {}) + '</div>'; }
+  function swatch(a, k, hex, on, title) {
+    return '<button class="sw nav' + (on ? ' on' : '') + '" data-act="' + a + '" data-v="' + k + '"' + (title ? ' title="' + title + '"' : '') + ' style="background:' + hex + '"></button>';
+  }
+  function panelInner(o) {
+    const pix = !!o.pixel, T = pix ? PIX_TOOLS : INK_TOOLS, curT = pix ? tools.ptool : tools.tool;
+    let h = '<div class="pc1"><div class="phead"><b>TOOLS</b><button class="chip nav" data-act="loupe">DONE ✕</button></div>' +
+      '<div class="ptools">' + T.map((t) => '<button class="tbtn nav' + (curT === t[0] ? ' on' : '') + '" data-act="' + (pix ? 'ptool' : 'tool') + '" data-v="' + t[0] + '"><i>' + t[1] + '</i>' + t[2] + '</button>').join('') +
+        (pix ? '<button class="tbtn nav' + (tools.mirror ? ' on' : '') + '" data-act="mirror"><i>🦋</i>MIRROR</button>' : '') + '</div>' +
+      '<div class="pabout">' + esc(TOOL_ABOUT[curT] || '') + '</div>';
+    if (!pix) {
+      const szDot = (k) => [0.45, 0.75, 1.15][k];
+      h += '<div class="psizes"><span>SIZE</span>' + [0, 1, 2].map((k) => '<button class="szb nav' + (tools.size === k ? ' on' : '') + '" data-act="size" data-v="' + k + '"><b style="width:' + szDot(k) + 'em;height:' + szDot(k) + 'em"></b></button>').join('') + '</div>';
+    }
+    h += '<div class="ptoggles">' +
       '<button class="tbtn nav" data-act="clear"><i>🗑️</i>CLEAR</button>' +
       (o.trace ? '<button class="tbtn nav' + (pad && pad.trace ? ' on' : '') + '" data-act="trace"><i>👻</i>TRACE</button>' : '') +
-      '<button class="tbtn nav' + (tools.grid ? ' on' : '') + '" data-act="grid"><i>#</i>GRID</button>' +
-      (o.flip ? '<button class="tbtn nav' + (pad && pad.onion ? ' on' : '') + '" data-act="onion"><i>🧅</i>ONION</button>' : '') +
-      '</div>';
+      '<button class="tbtn nav' + ((pix ? tools.pgrid : tools.grid) ? ' on' : '') + '" data-act="grid"><i>#</i>GRID</button>' +
+      (o.flip ? '<button class="tbtn nav' + (pad && pad.onion ? ' on' : '') + '" data-act="onion"><i>🧅</i>ONION</button>' : '') + '</div></div>';
+    h += '<div class="pc2"><b class="plbl">COLORS</b>';
+    if (!pix) {
+      // a gray ramp for shading, then every colour light / medium / dark (the lit side, the middle, the shadow side)
+      h += '<div class="pcols grays">' + COLORS.slice(0, GRAYS).map((c, k) => swatch('color', k, c, tools.color === k)).join('') + '</div>' +
+        '<div class="pcols hues">' + [0, 1, 2].map((row) => HUES.map((x, j) => { const k = GRAYS + j * 3 + row; return swatch('color', k, COLORS[k], tools.color === k, x[0]); }).join('')).join('') + '</div>' +
+        '<div class="plbl small">LIGHT · MEDIUM · DARK</div>';
+    } else {
+      h += '<div class="pcols pix">' + PX.PIX.map((q, k) => swatch('pcolor', k, q[1], tools.pcolor === k, q[2])).join('') + '</div>';
+    }
+    return h + '</div>';
   }
+  function curHex() {
+    if (pad && pad.kind === 'pix') return tools.ptool === 'eraser' ? '#ffffff' : PX.PIX[tools.pcolor][1];
+    return tools.tool === 'eraser' || tools.tool === 'blend' ? '#ffffff' : COLORS[tools.color];
+  }
+  function renderLoupe() {
+    const l = screen.querySelector('.loupe'); if (!l) return;
+    const pix = pad && pad.kind === 'pix', t = (pix ? PIX_TOOLS : INK_TOOLS).find((x) => x[0] === (pix ? tools.ptool : tools.tool));
+    l.querySelector('.blob').style.background = curHex();
+    l.querySelector('.lic').textContent = t ? t[1] : '';
+    l.classList.toggle('glow', !save.loupeSeen);
+  }
+  function refreshTools(o) {
+    const el = screen.querySelector('.tpanel'); if (el) el.innerHTML = panelInner(o || toolOpts());
+    if (el && lopen && document.body.classList.contains('navmode') && (!focusEl || !document.contains(focusEl))) setFocus(el.querySelector('.nav'));
+    renderLoupe();
+  }
+  function placePanel(panel) {
+    const host = screen.querySelector('.lesson'); if (!host || !panel) return;
+    const hr = host.getBoundingClientRect(), em = parseFloat(stage.style.fontSize) || 12;
+    const teach = host.querySelector('.teach'), tall = document.documentElement.classList.contains('tall');
+    let r;
+    if (teach) { const t = teach.getBoundingClientRect(); r = { l: t.left - hr.left, t: t.top - hr.top, w: t.width, h: t.height }; }
+    else if (tall) {
+      const pb = host.querySelector('.paper').getBoundingClientRect(), hh = Math.max(15 * em, hr.bottom - pb.bottom - 0.9 * em);
+      r = { l: 0.7 * em, t: hr.height - 0.7 * em - hh, w: hr.width - 1.4 * em, h: hh };
+    } else {
+      const hd = host.querySelector('.head').getBoundingClientRect(), top = hd.bottom - hr.top + 0.4 * em;
+      r = { l: 0.7 * em, t: top, w: 19 * em, h: hr.height - top - 0.7 * em };
+    }
+    Object.assign(panel.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px' });
+  }
+  function setLoupe(on) {
+    const panel = screen.querySelector('.tpanel'); if (!panel) { lopen = false; return; }
+    lopen = !!on; closeFan();
+    if (lopen) placePanel(panel);
+    panel.classList.toggle('open', lopen);
+    const host = screen.querySelector('.lesson'); if (host) host.classList.toggle('lopen', lopen);
+    if (lopen) { if (document.body.classList.contains('navmode')) setFocus(panel.querySelector('.nav')); }
+    else if (focusEl && focusEl.closest('.tpanel')) setFocus(document.body.classList.contains('navmode') ? screen.querySelector('.loupe') : null);
+  }
+  function noteRecent() {
+    const pix = pad && pad.kind === 'pix', r = pix ? tools.recentP : tools.recentV, k = pix ? tools.pcolor : tools.color;
+    const i = r.indexOf(k); if (i >= 0) r.splice(i, 1);
+    r.unshift(k); if (r.length > 7) r.length = 7;
+  }
+  // hold the loupe: your last colours fan out round it; slide onto one and let go (or tap one)
+  function openFan() {
+    closeFan();
+    const l = screen.querySelector('.loupe'); if (!l || !pad) return;
+    const pix = pad.kind === 'pix', list = (pix ? tools.recentP : tools.recentV).filter((k) => k !== (pix ? tools.pcolor : tools.color)).slice(0, 6);
+    if (!list.length) { toast('Pick a few colors first. Then HOLD the loupe to get them back fast!', 2800); return; }
+    const sr = stage.getBoundingClientRect(), lr = l.getBoundingClientRect(), em = parseFloat(stage.style.fontSize) || 12;
+    const cx = lr.left + lr.width / 2 - sr.left, cy = lr.top + lr.height / 2 - sr.top, R = 5.4 * em;
+    const tall = document.documentElement.classList.contains('tall');
+    const a0 = tall ? 200 : 165, a1 = tall ? 340 : 275;
+    fanEl = document.createElement('div'); fanEl.className = 'fan';
+    fanEl.innerHTML = list.map((k, j) => {
+      const an = (a0 + (a1 - a0) * (list.length > 1 ? j / (list.length - 1) : 0.5)) * Math.PI / 180;
+      return '<button class="wh" data-k="' + k + '" style="left:' + (cx + Math.cos(an) * R) + 'px;top:' + (cy + Math.sin(an) * R) + 'px;background:' + (pix ? PX.PIX[k][1] : COLORS[k]) + ';animation-delay:' + j * 25 + 'ms"></button>';
+    }).join('');
+    stage.appendChild(fanEl);
+    blip(880, 0.06);
+  }
+  function closeFan() { if (fanEl) { fanEl.remove(); fanEl = null; } holdHi = null; }
+  function pickRecent(k) { act(pad && pad.kind === 'pix' ? 'pcolor' : 'color', { dataset: { v: String(k) } }); closeFan(); }
+  function light(b) { if (holdHi === b) return; if (holdHi) holdHi.classList.remove('hi'); holdHi = b; if (b) b.classList.add('hi'); }
+  screen.addEventListener('pointerdown', (e) => {
+    const l = e.target.closest && e.target.closest('.loupe'); if (!l || lopen) return;
+    held = false; clearTimeout(holdT);
+    try { l.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+    holdT = setTimeout(() => { held = true; openFan(); }, 320);
+  });
+  screen.addEventListener('pointermove', (e) => {
+    if (!held || !fanEl) return;
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    light(el && el.classList && el.classList.contains('wh') ? el : null);
+  });
+  function holdEnd(e) {
+    clearTimeout(holdT);
+    if (!held) return;
+    held = false; holdSkip = true; setTimeout(() => { holdSkip = false; }, 400);
+    if (holdHi && e.type === 'pointerup') pickRecent(+holdHi.dataset.k);
+  }
+  screen.addEventListener('pointerup', holdEnd); screen.addEventListener('pointercancel', holdEnd);
+  stage.addEventListener('pointerdown', (e) => {
+    const t = e.target; if (!t.closest) return;
+    if (fanEl) {
+      const b = t.closest('.wh'); if (b) pickRecent(+b.dataset.k);
+      if (!t.closest('.loupe')) { closeFan(); e.stopPropagation(); return; }
+    }
+    // with the panel open, a tap on the paper just tucks it away (it doesn't draw)
+    if (lopen && !t.closest('.tpanel') && !t.closest('.loupe') && !t.closest('.sheet')) {
+      if (t.closest('.paper')) { setLoupe(false); e.stopPropagation(); e.preventDefault(); }
+      else if (!t.closest('[data-act]')) setLoupe(false);
+    }
+  }, true);
   function stripHTML() {
     return '<div class="strip"></div>';
   }
@@ -872,10 +1065,6 @@
   function updateThumb() {
     const el = screen.querySelector('.strip .frame.on canvas'); if (!el || !pad) return;
     pad.thumb(el, pad.cur);
-  }
-  function refreshTools(o) {
-    const el = screen.querySelector('.tools'); if (el) el.outerHTML = toolsHTML(o);
-    const pal = screen.querySelector('.pxpal'); if (pal) pal.innerHTML = palInner();
   }
 
   // flipbook playback
@@ -901,7 +1090,7 @@
   const cur = { name: '' };
   let sheet = null, raf = 0, boardAnim = null, titleAnim = null;
   function show(name, html) {
-    cur.name = name; hush();
+    cur.name = name; hush(); lopen = false; closeFan();
     stopPlay(); pad = null; boardAnim = null; titleAnim = null;
     screen.innerHTML = html; closeSheet(); focusEl = null;
   }
@@ -989,14 +1178,17 @@
     const r = les.room;
     if (fresh || !wip[id]) wip[id] = { frames: [les.pixel ? new Array(pixPrep(les).n * pixPrep(les).n).fill('.') : []], i: 0, used: { trace: false, color: false, play: false } };
     const w = wip[id];
-    show('lesson', '<div class="lesson" style="--rc:' + r.color + '">' +
+    show('lesson', '<div class="lesson' + (lessonHidden ? ' nolesson' : '') + '" style="--rc:' + r.color + '">' +
       '<div class="head"><h2>' + esc(les.name) + '</h2><span class="sub">' + esc(r.name) + ' · LESSON ' + (les.idx + 1) + '</span>' +
+        // the lesson pane folds away for a bigger paper; its step buttons come up here while it's hidden
+        '<button class="chip nav minis" data-act="prev">◀</button><button class="chip nav minis" data-act="next">NEXT ▶</button>' +
+        '<button class="chip nav fold" data-act="fold">' + (lessonHidden ? '📖 SHOW LESSON' : '📖 HIDE LESSON') + '</button>' +
         '<button class="chip nav' + (save.speak ? ' on' : '') + '" data-act="voice">' + (save.speak ? '🔊 VOICE' : '🔇 VOICE') + '</button>' +
         '<button class="chip nav" data-act="room" data-id="' + r.id + '">LESSONS</button></div>' +
       '<div class="teach glass"><div class="board"><canvas width="800" height="600"></canvas><span class="word">' + esc(les.word) + '</span><button class="replay nav" data-act="replay">↻ SHOW ME AGAIN</button></div>' +
         '<div class="say"></div><div class="dots"></div>' +
         '<div class="stepnav"><button class="go ghost nav" data-act="prev">◀</button><button class="go next nav" data-act="next">NEXT ▶</button></div></div>' +
-      '<div class="work"><div class="paperbox"></div>' + (les.flip ? stripHTML() : '') + toolsHTML({ trace: true, flip: les.flip, pixel: les.pixel }) + '</div></div>');
+      '<div class="work"><div class="wrow"><div class="paperbox"></div>' + railHTML() + '</div>' + (les.flip ? stripHTML() : '') + '</div>' + panelHTML({ trace: true, flip: les.flip, pixel: les.pixel }) + '</div>');
     const padOpts = { frames: w.frames, fps: les.fps || 8, onChange: () => { if (les.flip) updateThumb(); }, onTapWhilePlaying: stopPlay };
     if (les.pixel) {
       padOpts.n = pixPrep(les).n;
@@ -1015,11 +1207,15 @@
     setStep(w.i, true);
     if (les.flip) renderStrip();
   }
+  // does this step ask for shading? (tone, cast shadow, shaded ball or cylinder ops)
+  const SHADE_OPS = { T: 1, SH: 1, SPH: 1, CYL: 1 };
+  function stepShades(st) { const walk = (d) => Array.isArray(d) && (SHADE_OPS[d[0]] === 1 || d.some(walk)); return !!(st.d && walk(st.d)); }
   function setStep(i, quiet) {
     const s = lessonState, les = s.les;
     s.i = Math.max(0, Math.min(les.steps.length - 1, i)); s.w.i = s.i; s.t = 0;
     const st = les.steps[s.i], last = s.i === les.steps.length - 1;
-    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say) + (les.pixel && !les.flip && s.i === 0 ? '<span class="tip">Tip: count squares on the board. TRACE shows where they go.</span>' : '') + (st.color && !les.flip ? '<span class="tip">🪣 Tip: pick a color, tap FILL, then tap inside a shape to fill it in. Gaps in the lines let the paint leak out, so close them up first!</span>' : '');
+    screen.querySelector('.say').innerHTML = '<span class="stepn">STEP ' + (s.i + 1) + ' OF ' + les.steps.length + '</span>' + esc(st.say) + (les.pixel && !les.flip && s.i === 0 ? '<span class="tip">Tip: count squares on the board. TRACE shows where they go.</span>' : '') + (st.color && !les.flip ? '<span class="tip">🎨 Tip: open the TOOLS loupe. Every color comes LIGHT, MEDIUM and DARK: FILL a closed shape, then SHADE the shadow side with the darker one.</span>'
+      : !les.flip && !les.pixel && stepShades(st) ? '<span class="tip">🌫️ Tip: open the TOOLS loupe and pick SHADE. Go over a spot again to make it darker, then BLEND it smooth, from light to dark.</span>' : '');
     screen.querySelector('.dots').innerHTML = les.steps.map((x, k) => '<i class="' + (k === s.i ? 'on' : k < s.i ? 'done' : '') + '"></i>').join('');
     const nb = screen.querySelector('[data-act="next"]');
     nb.textContent = last ? 'I DID IT! ★' : 'NEXT ▶'; nb.classList.toggle('gold', last);
@@ -1095,7 +1291,7 @@
     show('free', '<div class="lesson free">' +
       '<div class="head"><h2>FREE DRAW</h2><button class="chip nav" data-act="newfree">NEW PAGE</button><button class="chip nav" data-act="tobook">★ SAVE</button>' +
         '<button class="chip nav" data-act="paintit">🎨 PAINT IT</button><button class="chip nav" data-act="title">BACK</button></div>' +
-      '<div class="work"><div class="paperbox"></div>' + toolsHTML({}) + '</div></div>');
+      '<div class="work"><div class="wrow"><div class="paperbox"></div>' + railHTML() + '</div>' + '</div>' + panelHTML({}) + '</div>');
     pad = makePad(screen.querySelector('.paperbox'), { strokes: Array.isArray(saved) ? saved : [], onChange: () => freeSaveSoon() });
     lessonState = null;
   }
@@ -1113,7 +1309,7 @@
     const saved = load(FLIP_KEY);
     show('flipfree', '<div class="lesson free">' +
       '<div class="head"><h2>FLIPBOOK</h2><button class="chip nav" data-act="newflip">NEW FLIPBOOK</button><button class="chip nav" data-act="title">BACK</button></div>' +
-      '<div class="work"><div class="paperbox"></div>' + stripHTML() + toolsHTML({ flip: true }) + '</div></div>');
+      '<div class="work"><div class="wrow"><div class="paperbox"></div>' + railHTML() + '</div>' + stripHTML() + '</div>' + panelHTML({ flip: true }) + '</div>');
     pad = makePad(screen.querySelector('.paperbox'), {
       frames: saved && Array.isArray(saved.frames) && saved.frames.length ? saved.frames : [[]], fps: saved && saved.fps || 8,
       onChange: () => { updateThumb(); freeSaveSoon(); }, onTapWhilePlaying: stopPlay
@@ -1216,12 +1412,25 @@
         if (lessonState.i >= lessonState.les.steps.length - 1) finishLesson(); else setStep(lessonState.i + 1);
         break;
       case 'prev': setStep(lessonState.i - 1); break;
+      case 'fold': {
+        lessonHidden = !lessonHidden;
+        const ls = screen.querySelector('.lesson');
+        if (ls) ls.classList.toggle('nolesson', lessonHidden);
+        const fb = screen.querySelector('.fold'); if (fb) fb.textContent = lessonHidden ? '📖 SHOW LESSON' : '📖 HIDE LESSON';
+        fit();
+        break;
+      }
       case 'replay': lessonState.t = 0; say(lessonState.les.steps[lessonState.i].say); break;
       case 'voice': save.speak = !save.speak; store(); b.textContent = save.speak ? '🔊 VOICE' : '🔇 VOICE'; b.classList.toggle('on', save.speak); if (save.speak && lessonState) say(lessonState.les.steps[lessonState.i].say); else hush(); break;
       // paper tools
       case 'tool': tools.tool = v; refreshTools(toolOpts()); break;
       case 'size': tools.size = +v; refreshTools(toolOpts()); break;
-      case 'color': tools.color = +v; if (tools.tool === 'eraser') tools.tool = 'pencil'; refreshTools(toolOpts()); break;
+      case 'color': tools.color = +v; if (tools.tool === 'eraser' || tools.tool === 'blend') tools.tool = 'pencil'; noteRecent(); refreshTools(toolOpts()); break;
+      case 'loupe':
+        if (holdSkip) break;
+        setLoupe(!lopen);
+        if (lopen && !save.loupeSeen) { save.loupeSeen = true; store(); renderLoupe(); }
+        break;
       case 'undo': if (pad && !pad.undo()) toast('Nothing to undo'); if (pad && screen.querySelector('.strip')) { renderStrip(); afterFlipEdit(); } break;
       case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (screen.querySelector('.strip')) { updateThumb(); afterFlipEdit(); } }); break;
       case 'trace': if (pad) { pad.trace = !pad.trace; if (pad.trace) pad.used.trace = true; pad.drawUnder(); refreshTools(toolOpts()); if (pad.trace) toast('TRACE is on: draw over the light lines. Try it without for a bonus star!'); } break;
@@ -1229,7 +1438,7 @@
         if (pad && pad.kind === 'pix') { tools.pgrid = !tools.pgrid; save.pgrid = tools.pgrid; } else { tools.grid = !tools.grid; save.grid = tools.grid; }
         store(); if (pad) pad.drawUnder(); refreshTools(toolOpts()); break;
       case 'ptool': tools.ptool = v; refreshTools(toolOpts()); break;
-      case 'pcolor': tools.pcolor = +v; if (tools.ptool === 'eraser' || tools.ptool === 'pick') tools.ptool = 'pen'; refreshTools(toolOpts()); break;
+      case 'pcolor': tools.pcolor = +v; if (tools.ptool === 'eraser' || tools.ptool === 'pick') tools.ptool = 'pen'; noteRecent(); refreshTools(toolOpts()); break;
       case 'mirror': tools.mirror = !tools.mirror; if (pad) pad.redraw(); refreshTools(toolOpts()); if (tools.mirror) toast('MIRROR is on: what you draw on one side shows up on the other side too!'); break;
       // the pixel art section
       case 'pixel': goPixel(); break;
@@ -1282,6 +1491,8 @@
   function pressFocus() { if (focusEl && document.contains(focusEl)) focusEl.click(); }
   function back() {
     if (sheet) { closeSheet(); return; }
+    if (fanEl) { closeFan(); return; }
+    if (lopen) { setLoupe(false); return; }
     if (pad && pad.playing) { stopPlay(); return; }
     switch (cur.name) {
       case 'rooms': case 'free': case 'flipfree': case 'book': case 'pixel': goTitle(); break;
@@ -1302,6 +1513,7 @@
       if (k === 'PageUp' || k === ',') { act('prev'); return; }
       if (k === 'u' || k === 'U') { act('undo'); return; }
     }
+    if ((k === 'c' || k === 'C') && pad && !sheet) { act('loupe'); return; }
     if (k === 'ArrowRight' || k === 'ArrowDown' || k === 'Tab') { e.preventDefault(); navMove(e.shiftKey ? -1 : 1); return; }
     if (k === 'ArrowLeft' || k === 'ArrowUp') { e.preventDefault(); navMove(-1); return; }
     if (k === 'Enter' || k === ' ') { if (focusEl) { e.preventDefault(); pressFocus(); } }
@@ -1319,6 +1531,8 @@
       if (B.RB != null && Pad360.pressed(B.RB)) act('next');
       if (B.LB != null && Pad360.pressed(B.LB)) act('prev');
       if (B.X != null && Pad360.pressed(B.X)) act('undo');
+    }
+    if (pad && !sheet && B.Y != null && Pad360.pressed(B.Y)) { document.body.classList.add('navmode'); act('loupe');
     }
   }
 
