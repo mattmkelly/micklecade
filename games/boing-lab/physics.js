@@ -52,6 +52,9 @@
     // the machine lab: a moving floor, gears that drive each other, and a rope-and-wheel lift
     belt:   { name: 'BELT',        len: 90,  mat: 'belt',   step: 15, speed: 110 },
     gear:   { name: 'GEAR',        r: 16,    step: 0 },
+    gearS:  { name: 'SMALL GEAR',  r: 9,     step: 0 },
+    gearB:  { name: 'BIG GEAR',    r: 27,    step: 0 },
+    block:  { name: 'PULLEY WHEEL', step: 0 },   // dropped on a lift: one more rope holds the load
     motor:  { name: 'MOTOR',       r: 16,    step: 0, spin: 2.4 },
     pulley: { name: 'PULLEY',      step: 0, half: 22, drop: 60, range: 34 },
   };
@@ -79,7 +82,7 @@
     const w = {
       t: 0, g: G * (opts.gravity != null ? opts.gravity : (level.g == null ? 1 : level.g)), gdir: 1,
       balls: [], segs: [], circles: [], fans: [], magnets: [], seesaws: [], stars: [], goals: [],
-      gears: [], pulleys: [], buttons: [], powered: false,
+      gears: [], pulleys: [], buttons: [], powered: false, winches: [], chains: [], pegs: [], liftLevel: !!level.lift, stall: false,
       events: [], done: null, starGot: [], won: false, frozen: false, trails: !!opts.trails,
       bounds: level.bounds !== false,
     };
@@ -91,8 +94,17 @@
     // belts: [x1, y1, x2, y2, speed, wait]   gears: [x, y, r, motorSpin, arms, wait]
     // pulleys: [x, y, half, drop, range, start]   buttons: [x, y] (a ball on one switches on every 'wait' machine)
     (level.belts || []).forEach((b) => w.segs.push({ x1: b[0], y1: b[1], x2: b[2], y2: b[3], mat: 'belt', t: 3, speed: b[4] == null ? 110 : b[4], wait: !!b[5], shift: 0 }));
-    (level.gears || []).forEach((g) => addGear(w, g[0], g[1], g[2] || 16, g[3] || 0, g[4] || 0, !!g[5]));
-    (level.pulleys || []).forEach((p) => { addPulley(w, p[0], p[1], p[2], p[3], p[4]); w.pulleys[w.pulleys.length - 1].s = p[5] || 0; });
+    // gears: [..., strength] (a motor's turning strength, its TORQUE: 1 = lifts a 20 kg crate on its own)
+    (level.gears || []).forEach((g) => { addGear(w, g[0], g[1], g[2] || 16, g[3] || 0, g[4] || 0, !!g[5]); w.gears[w.gears.length - 1].strength = g[6] || 1; });
+    // pulleys: [..., ropes] -- with more ropes holding the load it feels lighter, but rises less far
+    (level.pulleys || []).forEach((p) => { addPulley(w, p[0], p[1], p[2], p[3], p[4]); const q = w.pulleys[w.pulleys.length - 1]; q.s = p[5] || 0; q.n = p[6] || 1; q.n0 = q.n; });
+    // pegs: [x, y, arms] empty axles a gear snaps onto   chains: [x1, y1, x2, y2, crossed] join the gears on two axles
+    // winches: [x, y, drumR, need, side, floorY, target] a drum on the gear at (x, y) winds a rope and lifts a crate
+    //   (need = how strong it must turn, in motor strengths; side = which side of the drum the rope hangs, 1 = right)
+    (level.pegs || []).forEach((q) => w.pegs.push({ x: q[0], y: q[1], arms: q[2] || 0 }));
+    (level.chains || []).forEach((c) => w.chains.push({ ax: c[0], ay: c[1], bx: c[2], by: c[3], crossed: !!c[4], shift: 0 }));
+    (level.winches || []).forEach((q) => w.winches.push({ x: q[0], y: q[1], dr: q[2] || 9, need: q[3] || 1, side: q[4] || 1, floor: q[5] || 232, target: q[6] || 80,
+      lift: 0, tq: 0, stallT: 0, wrongT: 0, stillT: 0, max: (q[5] || 232) - q[1] - 34 }));
     (level.buttons || []).forEach((b) => w.buttons.push({ x: b[0], y: b[1], down: 0 }));
     (level.stars || []).forEach((s) => { w.stars.push({ x: s[0], y: s[1], got: false }); });
     const goals = level.goal ? (Array.isArray(level.goal) ? level.goal : [level.goal]) : [];
@@ -160,10 +172,14 @@
     if (P.len && p.kind !== 'seesaw') {
       const l = lineOf(p.x, p.y, p.a, P.len);
       w.segs.push({ x1: l[0], y1: l[1], x2: l[2], y2: l[3], mat: P.mat, t: 3, piece: p.kind, speed: P.speed, shift: 0 });
-    } else if (p.kind === 'gear' || p.kind === 'motor') {
+    } else if (p.kind === 'gear' || p.kind === 'gearS' || p.kind === 'gearB' || p.kind === 'motor') {
+      // a gear dropped near an empty axle (a peg) goes onto it
+      let peg = null;
+      for (const q of w.pegs) if (Math.hypot(p.x - q.x, p.y - q.y) < 16 && !w.gears.some((g) => g.piece && Math.hypot(g.x - q.x, g.y - q.y) < 1.5)) { peg = q; break; }
+      if (peg) { p.x = peg.x; p.y = peg.y; }
       // gears click into place: dropped near another gear, it slides over until the teeth touch
       let best = null, bd = 12;
-      for (const g of w.gears) {
+      if (!peg) for (const g of w.gears) {
         const d = Math.hypot(p.x - g.x, p.y - g.y), gap = Math.abs(d - g.r - P.r);
         if (d > 1 && gap < bd) { bd = gap; best = { g, d }; }
       }
@@ -171,7 +187,12 @@
         const { g, d } = best, k = (g.r + P.r) / d;
         p.x = Math.round((g.x + (p.x - g.x) * k) * 10) / 10; p.y = Math.round((g.y + (p.y - g.y) * k) * 10) / 10;
       }
-      addGear(w, p.x, p.y, P.r, p.kind === 'motor' ? P.spin : 0, 0, false, p.kind);
+      addGear(w, p.x, p.y, P.r, p.kind === 'motor' ? P.spin : 0, peg ? peg.arms : 0, false, p.kind);
+    } else if (p.kind === 'block') {
+      // a pulley wheel dropped on a lift adds one more rope to hold the load (up to 4)
+      let best = null, bd = 80;
+      for (const q of w.pulleys) { const d = Math.hypot(p.x - (q.x + q.half), p.y - q.y - q.drop * 0.5); if (d < bd) { bd = d; best = q; } }
+      if (best) best.n = Math.min(4, (best.n || 1) + 1);
     } else if (p.kind === 'pulley') {
       addPulley(w, p.x, p.y, 0, 0, 0, 'pulley');
     } else if (p.kind === 'bumper') {
@@ -278,8 +299,10 @@
   // A pulley: two trays on one rope over a wheel. One goes down exactly as far as the other goes up,
   // so a heavy ball in one tray lifts a light ball in the other.
   function trayOf(p, side) {
-    // side -1 = left tray, which goes down as s grows; the right one goes up just as much
-    return { cx: p.x + side * p.half, y: side < 0 ? p.y + p.drop + p.s : p.y + p.drop - p.s, vy: side < 0 ? p.v : -p.v };
+    // side -1 = left tray, which goes down as s grows; the right one goes up just as much -- or, held by n ropes
+    // (a block and tackle), up only 1/n as far, so it feels n times lighter
+    const k = side < 0 ? 1 : 1 / (p.n || 1);
+    return { cx: p.x + side * p.half, y: side < 0 ? p.y + p.drop + p.s : p.y + p.drop - p.s * k, vy: side < 0 ? p.v : -p.v * k, k };
   }
   function collidePulley(w, b, p, dt) {
     for (const side of [-1, 1]) {
@@ -298,11 +321,11 @@
         b.x += nx * (R - d); b.y += ny * (R - d);
         const vn = b.vx * nx + (b.vy - t.vy) * ny;
         if (vn < 0) {
-          const M = p.mass * 2;
+          const n = p.n || 1, M = p.mass * (1 + 1 / (n * n));      // how heavy the rope + both trays feel
           let e = b.bounce * 0.4; if (-vn < 28) e = 0;
-          const j = -(1 + e) * vn / (b.inv + ny * ny / M);
+          const j = -(1 + e) * vn / (b.inv + ny * ny * t.k * t.k / M);
           b.vx += j * nx * b.inv; b.vy += j * ny * b.inv;
-          p.v += (side < 0 ? -1 : 1) * j * ny / M;   // the push on the tray goes into the rope
+          p.v += (side < 0 ? -1 : 1) * j * ny * t.k / M;   // the push on the tray goes into the rope
           if (-vn > 60) w.events.push({ type: 'bounce', x: qx, y: qy, speed: -vn, mat: 'wood', kind: b.kind });
         }
         touch(b, 'wood', nx, ny, dt);
@@ -385,19 +408,7 @@
     w.fans.forEach((f) => { if (f.wait && w.powered) f.on = true; f.spin += (f.on ? 20 : 0) * dt; });
     // gears: motors drive, and every gear touching a turning gear turns the other way
     // (a smaller gear spins faster: rim speeds match, so w2 = -w1 * r1 / r2)
-    if (w.gears.length) {
-      w.gears.forEach((g) => { g.w = g.motor && (!g.wait || w.powered) ? g.motor : 0; g.set = !!g.w; });
-      const queue = w.gears.filter((g) => g.set);
-      while (queue.length) {
-        const a = queue.shift();
-        for (const g of w.gears) {
-          if (g.set) continue;
-          const d = Math.hypot(g.x - a.x, g.y - a.y);
-          if (Math.abs(d - a.r - g.r) < GEAR_TEETH + 1.5) { g.w = -a.w * a.r / g.r; g.set = true; queue.push(g); }
-        }
-      }
-      w.gears.forEach((g) => { g.ang += g.w * dt; });
-    }
+    if (w.gears.length) gearsStep(w, dt);
     // pulley trays: the rope keeps them balanced; they only move when the weights differ
     w.pulleys.forEach((p) => {
       p.v *= 1 - 0.6 * dt;
@@ -523,6 +534,63 @@
     }
   }
 
+  // Gears pass on SPEED and TORQUE (turning strength). Power stays the same, so what one gains the other loses:
+  //   meshing gears turn opposite ways, w2 = -w1 * r1 / r2 and torque2 = torque1 * r2 / r1 (big gear: slow but strong)
+  //   gears on one axle turn together (same speed, same torque): stack them and the gearing multiplies
+  //   a chain (or belt) joins two axles far apart: same direction, and the same r1 / r2 trade as meshing gears
+  function gearAt(w, x, y) { let best = null; for (const g of w.gears) if (Math.hypot(g.x - x, g.y - y) < 2 && (!best || g.r > best.r)) best = g; return best; }
+  function gearsStep(w, dt) {
+    w.gears.forEach((g) => { g.w = g.motor && (!g.wait || w.powered) ? g.motor : 0; g.tq = g.w ? (g.strength || 1) : 0; g.set = !!g.w; g.stall = false; });
+    const queue = w.gears.filter((g) => g.set);
+    const pass = (a, g, wv, tq) => { if (g.set) return; g.w = wv; g.tq = tq; g.set = true; queue.push(g); };
+    while (queue.length) {
+      const a = queue.shift();
+      for (const g of w.gears) {
+        if (g.set) continue;
+        const d = Math.hypot(g.x - a.x, g.y - a.y);
+        if (d < 1.5) pass(a, g, a.w, a.tq);
+        else if (Math.abs(d - a.r - g.r) < GEAR_TEETH + 1.5) pass(a, g, -a.w * a.r / g.r, a.tq * g.r / a.r);
+      }
+      for (const c of w.chains) {
+        const A = gearAt(w, c.ax, c.ay), B = gearAt(w, c.bx, c.by);
+        if (!A || !B) continue;
+        const from = Math.hypot(a.x - c.ax, a.y - c.ay) < 2 ? A : Math.hypot(a.x - c.bx, a.y - c.by) < 2 ? B : null;
+        if (!from) continue;
+        const to = from === A ? B : A;
+        pass(from, to, (c.crossed ? -1 : 1) * from.w * from.r / to.r, from.tq * to.r / from.r);
+      }
+    }
+    // winches: is the drum's gear strong enough for the crate? Too weak and the motor STALLS (it stops, straining).
+    // Strong enough, and it slows down a bit under the load, more when the load is close to what it can do.
+    let stall = false, f = 1;
+    for (const q of w.winches) {
+      const g = gearAt(w, q.x, q.y);
+      q.gear = g; q.tq = g && g.set ? g.tq : 0;
+      if (!g || !g.set || q.lift <= 0 && -q.side * g.w < 0) continue;      // not turning, or unwinding a rope that's already slack
+      if (q.tq < q.need - 1e-6) stall = true;
+      else f = Math.min(f, 1 - 0.5 * q.need / q.tq);
+    }
+    w.stall = stall;
+    w.gears.forEach((g) => { if (stall && g.set) { g.stall = true; g.w = 0; } else g.w *= f; g.ang += g.w * dt; });
+    for (const c of w.chains) { const A = gearAt(w, c.ax, c.ay); if (A) c.shift += A.w * A.r * dt; }
+    for (const q of w.winches) {
+      const g = q.gear, v = g ? -q.side * g.w * q.dr : 0;
+      q.lift = Math.max(0, Math.min(q.max, q.lift + v * dt));
+      q.stallT = stall && g && g.set ? q.stallT + dt : 0;
+      q.wrongT = g && g.set && v < 0 && q.lift <= 0 ? q.wrongT + dt : 0;
+      q.stillT = !g || !g.set ? q.stillT + dt : 0;
+      // the crate picks up stars on its way up
+      const cx = q.x + q.side * q.dr, bot = q.floor - q.lift;
+      w.stars.forEach((st, i) => { if (!st.got && Math.abs(st.x - cx) < 14 && st.y > bot - 28 && st.y < bot + 2) { st.got = true; w.events.push({ type: 'star', x: st.x, y: st.y, i }); } });
+    }
+    if (w.liftLevel && !w.done && w.winches.length) {
+      if (w.winches.every((q) => q.lift >= q.target)) { w.done = 'win'; w.won = true; w.events.push({ type: 'home', x: w.winches[0].x, y: w.winches[0].y }); }
+      else if (w.winches.some((q) => q.stallT > 1.6)) { w.done = 'fail'; w.why = 'heavy'; }
+      else if (w.winches.some((q) => q.wrongT > 1.6)) { w.done = 'fail'; w.why = 'wrong'; }
+      else if (w.winches.some((q) => q.stillT > 2.5)) { w.done = 'fail'; w.why = 'still'; }
+    }
+  }
+
   function inGoal(w, b) {
     for (const g of w.goals) {
       if (g.type === 'ring') {
@@ -542,5 +610,5 @@
     return { win: w.done === 'win', why: w.why, stars: w.stars.filter((s) => s.got).length, time: w.t };
   }
 
-  global.BoingPhys = { DT, G, FIELD, BALLS, MATS, PIECES, rad, lineOf, makeBall, makeWorld, addPiece, step, inGoal, runHeadless, trayOf };
+  global.BoingPhys = { DT, G, FIELD, BALLS, MATS, PIECES, rad, lineOf, makeBall, makeWorld, addPiece, step, inGoal, runHeadless, trayOf, gearAt };
 })(typeof window !== 'undefined' ? window : globalThis);

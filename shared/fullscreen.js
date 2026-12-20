@@ -176,8 +176,11 @@
     'html.mc-fit #wrap { position: relative; z-index: 1; padding: 0 !important; gap: 0 !important; margin: 0 auto !important;',
     '  width: min(100vw, 100vh * 16 / 9) !important; width: min(100vw, 100dvh * 16 / 9) !important; }',
     'html.mc-fit .mc-fit-frame { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; outline: 0 !important; }',
+    // the glow is blurred inside its own tiny canvas (cheap); only browsers without canvas filters blur it with CSS,
+    // which re-blurs the whole screen on every update and made games stutter on the Fire tablets
     '.mc-fit-glow { position: fixed; left: -8%; top: -8%; width: 116%; height: 116%; z-index: 0; pointer-events: none;',
-    '  filter: blur(28px) brightness(.8) saturate(1.3); opacity: 0; transition: opacity .6s; }',
+    '  opacity: 0; transition: opacity .6s; }',
+    '.mc-fit-glow.cssblur { filter: blur(28px) brightness(.8) saturate(1.3); }',
     'html.mc-fit .mc-fit-glow.on { opacity: 1; }',
   ].join('\n');
   // note which canvases draw in 2D (only those can be copied into the glow), without ever asking a
@@ -199,9 +202,14 @@
     document.head.appendChild(style);
     var glow = document.createElement('canvas');
     glow.className = 'mc-fit-glow';
-    glow.width = 64; glow.height = 40;
+    glow.width = 96; glow.height = 60;
     document.body.insertBefore(glow, document.body.firstChild);
     var gctx = glow.getContext('2d');
+    var GLOW_FX = 'blur(4px) brightness(.8) saturate(1.3)';
+    gctx.filter = GLOW_FX;
+    var ownBlur = gctx.filter === GLOW_FX;
+    if (!ownBlur) glow.classList.add('cssblur');
+    var slow = ('ontouchstart' in global) || navigator.maxTouchPoints > 0;
     var frame = null;
     // the game's frame: the biggest thing showing inside #wrap (a canvas, or the box the game lives in)
     function findFrame() {
@@ -245,11 +253,12 @@
     var lastPaint = 0;
     function paint(t) {
       global.requestAnimationFrame(paint);
-      if (!root.classList.contains('mc-fit') || t - lastPaint < 140) return;
+      if (!root.classList.contains('mc-fit') || document.hidden || t - lastPaint < (slow ? 500 : 200)) return;
       lastPaint = t;
       var src = source();
       try {
-        if (src && src.width) gctx.drawImage(src, 0, 0, glow.width, glow.height);
+        // drawn a bit past the edges so the blur doesn't fade out at the sides
+        if (src && src.width) gctx.drawImage(src, -glow.width * 0.1, -glow.height * 0.1, glow.width * 1.2, glow.height * 1.2);
         else {
           var bg = frame ? getComputedStyle(frame).backgroundColor : '';
           gctx.fillStyle = bg && bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent' ? bg : '#111';

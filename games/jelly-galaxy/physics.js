@@ -63,6 +63,13 @@
         let ia = inv, ic = inv;            // ia: how a feels c, ic: how c feels a
         if (a.group === 'star' && ORB[c.group]) ia *= PP;
         if (c.group === 'star' && ORB[a.group]) ic *= PP;
+        // OUR SOLAR SYSTEM (game.js b.sol): like the real one, the planets don't push each other or the Sun about at
+        // all, so each keeps its true orbit for good; only the Moon and Earth pull on each other
+        if (a.sol && c.sol) {
+          if (ORB[a.group] && ORB[c.group] && a.host !== c.id && c.host !== a.id) { ia = 0; ic = 0; }
+          if (a.group === 'star') ia = 0;
+          if (c.group === 'star') ic = 0;
+        }
         a.ax += dx * ia * c.m; a.ay += dy * ia * c.m;
         c.ax -= dx * ic * a.m; c.ay -= dy * ic * a.m;
       }
@@ -85,6 +92,7 @@
       for (let j = i + 1; j < bodies.length; j++) {
         const c = bodies[j];
         if (c.dead) continue;
+        if (a.sol && c.sol) continue;      // OUR SOLAR SYSTEM's planets and moons never smash into each other
         const dx = c.x - a.x, dy = c.y - a.y;
         const rr = a.r + c.r;
         if (dx * dx + dy * dy < rr * rr) {

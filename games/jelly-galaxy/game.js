@@ -67,6 +67,8 @@
     starmerge: { t: 'TWO STARS BECAME ONE!', p: 'When stars crash, the smaller one sinks into the bigger, puffier one, and they turn into one bigger, heavier star. Astronomers have found real stars made this way!' },
     holestar: { t: 'A BLACK HOLE ATE A STAR!', p: 'Even the biggest star cannot escape a black hole. It gets pulled apart and swallowed, and the black hole grows a little.' },
     gas: { t: 'NO GROUND ON A GAS GIANT!', p: 'A gas giant is a huge ball of gas and clouds with no solid ground, so nothing can make a crater. In 1994 a comet hit Jupiter and left dark spots bigger than Earth that slowly swirled away.' },
+    sol: { t: 'OUR SOLAR SYSTEM!', p: 'This is our Sun, SOL, and its 8 planets, each where it really is today. To fit, they are squeezed close and made big. Each one shows its real age: about 4.5 BILLION years! The biggest moons are here too (Saturn has more than 270 moons and Jupiter more than 90). Triton goes round Neptune BACKWARDS! Tap REAL SCALE to see how far apart they really are.' },
+    solreal: { t: 'SPACE IS HUGE!', p: 'This is the REAL size and the REAL distance. The planets are so tiny next to the gaps between them that you cannot even see them, so rings show where they are. Zoom out to find Jupiter, then all the way to Neptune!' },
     jelly: { t: 'A JELLY WORLD!', p: 'Gravity pulls everything toward the middle of the planet, so down is always toward the ground, wherever you stand.' },
   };
   function learn(id, force) {
@@ -117,7 +119,8 @@
     if (best && !best.title) nameFor(best);
     return best ? 'THE ' + best.title + ' SYSTEM' : '';
   }
-  function ageText(b) { const y = b.years || 0; return y === 0 ? 'BRAND NEW' : y === 1 ? '1 YEAR OLD' : y + ' YEARS OLD'; }
+  // the real ones (OUR SOLAR SYSTEM) show their true age: about 4.5 billion years, from rocks and meteorites
+  function ageText(b) { if (b.solAge) return b.solAge + ' BILLION YEARS OLD'; const y = b.years || 0; return y === 0 ? 'BRAND NEW' : y === 1 ? '1 YEAR OLD' : y + ' YEARS OLD'; }
   function addBody(kind, x, y, vx, vy) {
     const b = P.makeBody(kind, x, y, vx, vy);
     nameFor(b);
@@ -150,7 +153,80 @@
     const v = P.circleVel(host, x, y, dir);
     return addBody(kind, x, y, v.vx, v.vy);
   }
+
+  // ---------- OUR SOLAR SYSTEM: the real planets, each where it really is today ----------
+  // a = distance from the Sun (AU, Earth's distance), e = how oval, L0 + Lr = where it was in 2000 and how far it goes
+  // each century (degrees), w = where its closest point is, R = size (Earths), Mm = mass (Earths).
+  // fd / fr = its spot and size on the squeezed-up FUN SCALE.
+  const SOL = [
+    { t: 'MERCURY', age: 4.5, kind: 'rocky', paint: { land: 8, sea: 'none' }, col: '#a8a4bc', a: 0.387, e: 0.2056, L0: 252.2503, Lr: 149472.6741, w: 77.4578, R: 0.383, Mm: 0.0553, fd: 36, fr: 4 },
+    { t: 'VENUS', age: 4.5, kind: 'rocky', paint: { land: 3, sea: 'none' }, col: '#f0c070', a: 0.7233, e: 0.0068, L0: 181.9791, Lr: 58517.8154, w: 131.6025, R: 0.949, Mm: 0.815, fd: 54, fr: 6.5 },
+    { t: 'EARTH', age: 4.54, kind: 'ocean', col: '#4aa8ff', a: 1, e: 0.0167, L0: 100.4646, Lr: 35999.3724, w: 102.9377, R: 1, Mm: 1, fd: 80, fr: 7 },
+    { t: 'MARS', age: 4.6, kind: 'rocky', paint: { land: 4, sea: 'none' }, col: '#d8402e', a: 1.5237, e: 0.0934, L0: -4.5534, Lr: 19140.3027, w: -23.9433, R: 0.532, Mm: 0.107, fd: 112, fr: 5 },
+    { t: 'JUPITER', age: 4.6, kind: 'giant', paint: { ring: false }, col: '#f0b46a', a: 5.2029, e: 0.0484, L0: 34.3964, Lr: 3034.7461, w: 14.7284, R: 11.21, Mm: 317.8, fd: 165, fr: 18 },
+    { t: 'SATURN', age: 4.5, kind: 'giant', paint: { land: 6, ring: true }, col: '#ffd34d', a: 9.5367, e: 0.0539, L0: 49.9542, Lr: 1222.4936, w: 92.5989, R: 9.45, Mm: 95.2, fd: 215, fr: 15 },
+    { t: 'URANUS', age: 4.5, kind: 'giant', paint: { land: 7, style: 'plain', ring: false }, col: '#7af0c8', a: 19.189, e: 0.0473, L0: 313.2381, Lr: 428.482, w: 170.9543, R: 4.01, Mm: 14.5, fd: 260, fr: 10 },
+    { t: 'NEPTUNE', age: 4.5, kind: 'giant', paint: { land: 5, style: 'plain', ring: false }, col: '#4aa8ff', a: 30.07, e: 0.0086, L0: -55.12, Lr: 218.4595, w: 44.9648, R: 3.88, Mm: 17.1, fd: 300, fr: 10 },
+  ];
+  // the big named moons (FUN SCALE only: at real scale they are far too small and close to see). d = distance from
+  // the planet, r = size, dir -1 = goes round backwards (Triton!), land = its colour (jelly.js LAND)
+  const SOL_MOONS = {
+    EARTH: [{ t: 'THE MOON', d: 12, r: 2.5, age: 4.51 }],
+    MARS: [{ t: 'PHOBOS', d: 7.5, r: 1.2, land: 3 }, { t: 'DEIMOS', d: 10, r: 1, land: 8 }],
+    JUPITER: [{ t: 'IO', d: 24, r: 2.2, land: 6 }, { t: 'EUROPA', d: 29, r: 2, land: 8 }, { t: 'GANYMEDE', d: 34, r: 2.7 }, { t: 'CALLISTO', d: 39, r: 2.5, land: 9 }],
+    SATURN: [{ t: 'RHEA', d: 36, r: 1.6 }, { t: 'TITAN', d: 43, r: 2.6, land: 3 }],
+    URANUS: [{ t: 'TITANIA', d: 16, r: 1.6 }, { t: 'OBERON', d: 20, r: 1.5, land: 8 }],
+    NEPTUNE: [{ t: 'TRITON', d: 16, r: 1.8, land: 1, dir: -1 }],
+  };
+  // and each planet heavy enough to hold its moons close (nothing else feels a planet's pull here)
+  const SOL_FUN_M = { EARTH: 1.2e6, MARS: 2e5, JUPITER: 6e6, SATURN: 3e6, URANUS: 2e5, NEPTUNE: 1.2e5 };
+  // REAL SCALE: 1 AU = 80 space steps, and one Earth year takes SOL_YEAR seconds (at 1x)
+  const SOL_AU = 80, SOL_YEAR = 12, SOL_SUN_R = 109.2, AU_IN_EARTHS = 23455;
+  const SOL_M = 4 * Math.PI * Math.PI * Math.pow(SOL_AU, 3) / (SOL_YEAR * SOL_YEAR);
+  const jdNow = () => Date.now() / 86400000 + 2440587.5;
+  // where a planet is on day jd: its angle round the Sun (true longitude) and how far (AU)
+  function solWhere(p, jd) {
+    const T = (jd - 2451545) / 36525, d = Math.PI / 180;
+    const L = (p.L0 + p.Lr * T) * d, w = p.w * d, M = L - w, e = p.e;
+    const nu = M + (2 * e - e * e * e / 4) * Math.sin(M) + 1.25 * e * e * Math.sin(2 * M);
+    return { th: nu + w, nu, r: p.a * (1 - e * e) / (1 + e * Math.cos(nu)) };
+  }
+  function makeSol(real, jd) {
+    S.bodies = [];
+    const sun = addBody('sun', 0, 0); sun.title = 'SOL'; sun.sol = true; sun.solAge = 4.6;
+    if (real) { sun.m = SOL_M; sun.r = SOL_SUN_R * SOL_AU / AU_IN_EARTHS; }
+    for (const p of SOL) {
+      const q = solWhere(p, jd);
+      let b;
+      if (real) {
+        // the real oval orbit: position and speed from Kepler (y is flipped so they go round the usual way on screen)
+        const r = q.r * SOL_AU, x = Math.cos(q.th) * r, y = -Math.sin(q.th) * r;
+        const h = Math.sqrt(SOL_M / (p.a * SOL_AU * (1 - p.e * p.e))), vr = h * p.e * Math.sin(q.nu), vt = h * (1 + p.e * Math.cos(q.nu));
+        b = addBody(p.kind, x, y, vr * Math.cos(q.th) - vt * Math.sin(q.th), -(vr * Math.sin(q.th) + vt * Math.cos(q.th)));
+        b.r = p.R * SOL_AU / AU_IN_EARTHS; b.m = SOL_M * p.Mm / 333000;
+      } else {
+        b = circleAround(sun, p.kind, p.fd, -q.th);
+        b.r = p.fr; if (SOL_FUN_M[p.t]) b.m = SOL_FUN_M[p.t];
+      }
+      b.title = p.t; b.col = p.col; b.sol = true; b.host = b.solHost = sun.id; b.solAge = p.age; if (p.paint) b.paint = Object.assign({}, p.paint);
+      if (!real) (SOL_MOONS[p.t] || []).forEach((q, k) => {
+        const mo = circleAround(b, 'moon', q.d, k * 2.1 + 0.4, q.dir || 1);
+        mo.r = q.r; mo.title = q.t; mo.sol = true; mo.host = mo.solHost = b.id; mo.solAge = q.age || 4.5;
+        if (q.land != null) mo.paint = { land: q.land, sea: 'none' };
+      });
+    }
+    S.sol = { real, jd0: jd, t: 0, year: real ? SOL_YEAR : 2 * Math.PI * Math.sqrt(Math.pow(SOL[2].fd, 3) / sun.m) };
+    camAt(real ? 0.9 : 0.5); S.cam.pitch = TILT; S.camGoal = null;
+    learn(real ? 'solreal' : 'sol', true);
+  }
+  function solDay() { return S.sol ? S.sol.jd0 + S.sol.t / S.sol.year * 365.25 : 0; }
+  function solDateText() {
+    if (!S.sol) return '';
+    const d = new Date((solDay() - 2440587.5) * 86400000), days = Math.round(S.sol.t / S.sol.year * 365.25);
+    return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) + (days ? ' · +' + days.toLocaleString() + ' DAYS' : ' · TODAY');
+  }
   const PRESETS = {
+    sol: { name: '☀️ OUR SOLAR SYSTEM', blurb: 'The real Sun and 8 planets, each where it is today. Try REAL SCALE!', make() { makeSol(false, jdNow()); } },
     mini: { name: 'MINI SOLAR SYSTEM', blurb: 'A yellow star, four planets and a giant with a moon.', make() {
       const s = addBody('sun', 0, 0);
       circleAround(s, 'lava', 60, 0.5); circleAround(s, 'rocky', 115, 2.4); circleAround(s, 'ocean', 165, 4.1);
@@ -224,16 +300,17 @@
     while (acc >= P.STEP && n < 40) {
       acc -= P.STEP; n++;
       P.step(S.bodies, P.STEP);
+      if (S.sol) S.sol.t += P.STEP;
       const crashes = P.findCrashes(S.bodies);
       for (const c of crashes) crash(c);
     }
     if (n >= 40) acc = 0;
     // keep the whole system from drifting off (moving the camera's frame changes no physics)
     let px = 0, py = 0, m = 0;
-    for (const b of S.bodies) { px += b.vx * b.m; py += b.vy * b.m; m += b.m; }
+    if (!S.sol) for (const b of S.bodies) { px += b.vx * b.m; py += b.vy * b.m; m += b.m; }      // (OUR SOLAR SYSTEM's Sun stays put)
     if (m > 0 && stars().length) { px /= m; py /= m; for (const b of S.bodies) { b.vx -= px; b.vy -= py; } }
     // gone to deep space?
-    for (const b of S.bodies) if (Math.hypot(b.x - S.cam.x, b.y - S.cam.y) > P.FAR && b.group !== 'star') b.gone = true;
+    for (const b of S.bodies) if (!b.sol && Math.hypot(b.x - S.cam.x, b.y - S.cam.y) > P.FAR && b.group !== 'star') b.gone = true;
     for (const b of S.bodies) if (b.gone) {
       if (b.group === 'planet' || b.group === 'moon') { learn('escape'); if (!S.demo) AU.sfx('escape'); }
       missionEvent({ type: 'escape', body: b });
@@ -293,7 +370,8 @@
     for (const b of S.bodies) {
       if (b.group === 'star') continue;
       b.age += step;
-      const host = P.hostOf(b, S.bodies);
+      // OUR SOLAR SYSTEM keeps its real hosts: every planet goes round the Sun, the Moon round Earth
+      const host = b.solHost ? S.bodies.find((x) => x.id === b.solHost) || P.hostOf(b, S.bodies) : P.hostOf(b, S.bodies);
       if (!host) { b.host = null; continue; }
       if (b.host !== host.id) { b.host = host.id; b.angSum = 0; b.lastAng = null; b.near = Infinity; b.far = 0; b.vNear = 0; b.vFar = 0; b.periSeen = 0; b.eMax = 0; }
       const o = P.orbitOf(b, host);
@@ -408,6 +486,12 @@
     const q = toScreen(b.x, b.y);
     if (q.behind || q.x < -60 || q.x > W + 60 || q.y < -60 || q.y > H + 60) return;
     const r = Math.max(b.group === 'small' ? 1.2 : 2, b.r * q.k);
+    // REAL SCALE: the planets are far too small to see, so a ring in each one's colour shows where it is
+    if (b.sol && S.sol && S.sol.real && b.r * q.k < 3) {
+      c.globalAlpha = 0.55 + 0.25 * Math.sin(S.time * 3 + b.id); c.strokeStyle = b.group === 'star' ? '#ffd34d' : b.col; c.lineWidth = 1.1;
+      c.beginPath(); c.arc(q.x, q.y, b.group === 'star' ? 6 : 4.5, 0, Math.PI * 2); c.stroke(); c.globalAlpha = 1;
+      c.fillStyle = b.group === 'star' ? '#fff3c0' : b.col; c.fillRect(q.x - 0.6, q.y - 0.6, 1.2, 1.2);
+    }
     if (b.kind === 'comet') {
       // tail points away from the nearest star, longer when close
       const st = nearestStar(b);
@@ -428,6 +512,7 @@
       c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.lineJoin = 'round';
       c.font = '900 7.5px system-ui, sans-serif'; c.lineWidth = 2.5; c.strokeStyle = 'rgba(12,6,34,.85)';
       c.strokeText('★ ' + b.title, q.x, ty); c.fillStyle = b.kind === 'hole' ? '#d8b4fe' : '#ffe9a0'; c.fillText('★ ' + b.title, q.x, ty);
+      if (b.solAge) { c.font = '800 5.5px system-ui, sans-serif'; c.strokeText(ageText(b), q.x, ty + 7); c.fillStyle = '#ffd34d'; c.fillText(ageText(b), q.x, ty + 7); }
     }
     if (b.group === 'star' && S.edit && S.edit.b === b) {
       c.strokeStyle = '#67e8f9'; c.lineWidth = 1.4; c.setLineDash([3, 2.5]); c.lineDashOffset = -S.time * 8;
@@ -578,7 +663,7 @@
   function zoomAt(p, f) {
     Space3D.updateCamera(S.cam);
     const before = Space3D.pick(p.x, p.y);
-    S.cam.zoom = Math.max(0.18, Math.min(10, S.cam.zoom * f));
+    S.cam.zoom = Math.max(S.sol && S.sol.real ? 0.035 : 0.18, Math.min(S.sol && S.sol.real ? 400 : 10, S.cam.zoom * f));
     Space3D.updateCamera(S.cam);
     const after = Space3D.pick(p.x, p.y);
     if (before && after) { S.cam.x += before.x - after.x; S.cam.y += before.y - after.y; }
@@ -924,12 +1009,12 @@
   }
   function newSandbox(preset) {
     S.edit = null; S.follow = null; S.followPick = false; if (S.cine) S.speed = S.cine.speed0; S.cine = null; fadeEl.classList.remove('on');
-    S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false;
+    S.bodies = []; S.parts = []; S.pops = []; camAt(0.75); S.camGoal = null; S.paused = false; S.demo = false; S.sol = null;
     if (preset) PRESETS[preset].make(); else addBody('sun', 0, 0);
     if (!save.learned.includes('pull') && !preset) S.tool = 'planet';
   }
   function startDemo() {
-    S.demo = true; S.bodies = []; S.parts = []; S.pops = []; S.paused = false; S.speed = 1; S.aim = null;
+    S.demo = true; S.bodies = []; S.parts = []; S.pops = []; S.paused = false; S.speed = 1; S.aim = null; S.sol = null;
     PRESETS.mini.make();
     camAt(0.62); S.cam.pitch = TILT; S.camGoal = null;
     demoT = 4;
@@ -1060,7 +1145,7 @@
         '<div class="logo"><span class="l1">JELLY</span><span class="l2">GALAXY</span></div>' +
         '<div class="tagline">MAKE A SOLAR SYSTEM &middot; SQUISH A JELLY PLANET</div>' +
         '<div class="menu-row glass"><button class="btn primary big" data-act="play">🪐 MAKE A SOLAR SYSTEM</button>' +
-        '<button class="btn hot" data-act="school">⭐ STAR SCHOOL</button><button class="btn" data-act="ready">READY-MADE</button>' +
+        '<button class="btn hot" data-act="school">⭐ STAR SCHOOL</button><button class="btn sun" data-act="sol">☀️ OUR SOLAR SYSTEM</button><button class="btn" data-act="ready">READY-MADE</button>' +
         '<button class="btn" data-act="howto">? HOW TO PLAY</button></div>' +
         '</div><div class="credit">MADE BY THE MICKLEKIDS</div></div>';
     } else if (s === 'space' || s === 'mission') {
@@ -1068,7 +1153,9 @@
       h = '<div class="scr">';
       if (m) h += '<div class="goal glass"><b>' + (m.def.predict ? 'GUESS' : 'GOAL') + '</b><span>' + esc(m.def.goal) + '</span></div>';
       h += '<div class="hud-top">';
-      if (!m) { const sn = sysName(); if (sn) h += '<span class="sysname">☀ ' + esc(sn) + '</span>'; }
+      if (!m) { const sn = sysName(); if (sn) h += '<span class="sysname">☀ ' + esc(sn) + (S.sol ? '<small class="soldate">' + esc(solDateText()) + '</small>' : '') + '</span>'; }
+      if (!m && S.sol) h += '<button class="btn small hot" data-act="solscale">' + (S.sol.real ? '🎈 FUN SCALE' : '🔭 REAL SCALE') + '</button>' +
+        (S.sol.real ? '<button class="btn small" data-act="solfit">🔍 SEE IT ALL</button>' : '') + '<button class="btn small" data-act="soltoday">📅 TODAY</button>';
       if (m) h += '<button class="btn small" data-act="reset">↺ RESET</button><button class="btn small" data-act="school">✕ MISSIONS</button>';
       else h += '<button class="btn small' + (save.helper ? ' on' : '') + '" data-act="helper">ORBIT HELP: ' + (save.helper ? 'ON' : 'OFF') + '</button>' +
         '<button class="btn small' + (save.trails ? ' on' : '') + '" data-act="trails">TRAILS</button>' +
@@ -1122,7 +1209,7 @@
         (save.learned.length ? '<ul class="fact-list">' + save.learned.map((id) => FACTS[id] ? '<li><b style="color:var(--gold)">' + FACTS[id].t + '</b> ' + FACTS[id].p + '</li>' : '').join('') + '</ul>' : '<p>Nothing yet! Play and Pip will tell you cool space facts.</p>') +
         '<div class="row"><button class="btn primary" data-act="school">BACK</button></div></div></div></div>';
     } else if (s === 'ready') {
-      h = '<div class="scr"><div class="veil"></div><div class="center"><div class="panel glass" style="width:84%"><h2>READY-MADE SYSTEMS</h2><div class="grid four">' +
+      h = '<div class="scr"><div class="veil"></div><div class="center"><div class="panel glass" style="width:90%"><h2>READY-MADE SYSTEMS</h2><div class="grid">' +
         Object.keys(PRESETS).map((k) => '<button class="mcard" data-act="preset" data-v="' + k + '"><b>' + PRESETS[k].name + '</b><small>' + PRESETS[k].blurb + '</small></button>').join('') +
         '</div><div class="row"><button class="btn" data-act="' + (S.readyFrom === 'space' ? 'play' : 'home') + '">BACK</button></div></div></div></div>';
     } else if (s === 'won') {
@@ -1162,6 +1249,10 @@
       case 'facts': AU.sfx('tool'); S.screen = 'facts'; renderScreen(); break;
       case 'home': AU.sfx('tool'); showScreen('title'); break;
       case 'ready': AU.sfx('tool'); S.readyFrom = S.screen; S.screen = 'ready'; renderScreen(); break;
+      case 'sol': AU.sfx('star'); showScreen('space'); newSandbox('sol'); renderScreen(); break;
+      case 'solscale': if (S.sol) { AU.sfx('zoom'); const jd = solDay(), real = !S.sol.real; S.follow = null; S.edit = null; makeSol(real, jd); renderScreen(); } break;
+      case 'soltoday': if (S.sol) { AU.sfx('tool'); S.follow = null; S.edit = null; makeSol(S.sol.real, jdNow()); renderScreen(); } break;
+      case 'solfit': if (S.sol) { AU.sfx('zoom'); S.follow = null; S.cam.x = 0; S.cam.y = 0; S.camGoal = { zoom: 0.05 }; } break;
       case 'preset': AU.sfx('star'); newSandbox(v); S.screen = 'space'; S.mission = null; renderScreen(); break;
       case 'howto': openHowto(); break;
       case 'mission': AU.sfx('tool'); startMission(+v); break;
@@ -1371,6 +1462,8 @@
     } else {
       drawSpace(dt);
     }
+    // OUR SOLAR SYSTEM: the date ticks along as the planets go round
+    if (S.sol && Math.floor(S.time * 4) !== Math.floor((S.time - dt) * 4)) { const el = ui.querySelector('.soldate'); if (el) el.textContent = solDateText(); }
     requestAnimationFrame(loop);
   }
 

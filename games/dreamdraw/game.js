@@ -11,6 +11,8 @@
   const SAVE_KEY = 'dreamDraw.save', BOOK_KEY = 'dreamDraw.book', FREE_KEY = 'dreamDraw.free', FLIP_KEY = 'dreamDraw.flip';
   const INK_KEY = 'dreamCanvas.ink';
   const BOOK_MAX = 12, FRAMES_MAX = 24;
+  const FPS_LIST = [4, 12, 24, 30, 60];
+  const FPS_SAY = { 4: 'slow and choppy', 12: 'like cartoons', 24: 'like movies', 30: 'like TV', 60: 'like video games' };
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -647,9 +649,18 @@
     for (let k = 0; k <= n; k++) { c.moveTo(x0 + k * cs, y0); c.lineTo(x0 + k * cs, y0 + size); c.moveTo(x0, y0 + k * cs); c.lineTo(x0 + size, y0 + k * cs); }
     c.stroke(); c.restore();
   }
+  // a darker line every 8 pixels (the middle of a 16 grid) helps with counting -- on the paper and the lesson board alike
+  function boldLines(c, n, x0, y0, size, col, lw) {
+    if (n < 16) return;
+    const cs = size / n;
+    c.save(); c.strokeStyle = col; c.lineWidth = lw; c.beginPath();
+    for (let q = 8; q < n; q += 8) { c.moveTo(x0 + q * cs, y0); c.lineTo(x0 + q * cs, y0 + size); c.moveTo(x0, y0 + q * cs); c.lineTo(x0 + size, y0 + q * cs); }
+    c.stroke(); c.restore();
+  }
   // the teacher board for a pixel lesson (400x300 board units): the pixels from earlier steps, this step's popping in
   function drawPixBoard(c, les, i, t) {
-    const P = pixPrep(les), n = P.n, size = 270, x0 = 65, y0 = 12, st = les.steps[i];
+    // (the art stops above the bottom strip, where the frame label and SHOW ME AGAIN sit)
+    const P = pixPrep(les), n = P.n, size = 236, x0 = 82, y0 = 6, st = les.steps[i];
     checker(c, n, x0, y0, size);
     const colOf = (ch) => pcol(les, ch);
     const pop = (all) => all.slice(0, Math.min(all.length, Math.floor(t * Math.max(all.length / 1.6, 14))));
@@ -672,6 +683,7 @@
       const set = new Set(fresh); drawCells(c, g, n, x0, y0, size, colOf, (j) => set.has(j));
     }
     pixLines(c, n, x0, y0, size, 'rgba(46,26,71,.16)', 0.6);
+    boldLines(c, n, x0, y0, size, 'rgba(46,26,71,.5)', 1.6);
     // a ring round each pixel this step adds
     if (fresh.length) {
       const cs = size / n; c.strokeStyle = '#e11d48'; c.lineWidth = 1.3;
@@ -723,12 +735,7 @@
         drawCells(x, this.frames[k], this.n, off, off, size, (ch) => PIXC[ch]);
         if (o.lines) {
           pixLines(x, this.n, off, off, size, 'rgba(46,26,71,.3)', Math.max(1.5, cs * 0.05));
-          // a darker line every 8 pixels helps with counting on the big grids
-          if (this.n >= 16) {
-            x.save(); x.strokeStyle = 'rgba(46,26,71,.5)'; x.lineWidth = Math.max(3, cs * 0.1); x.beginPath();
-            for (let q = 8; q < this.n; q += 8) { x.moveTo(off + q * cs, off); x.lineTo(off + q * cs, off + size); x.moveTo(off, off + q * cs); x.lineTo(off + size, off + q * cs); }
-            x.stroke(); x.restore();
-          }
+          boldLines(x, this.n, off, off, size, 'rgba(46,26,71,.5)', Math.max(3, cs * 0.1));
         }
         if (o.mirror) { x.save(); x.strokeStyle = '#e11d48'; x.lineWidth = 3; x.setLineDash([10, 8]); x.beginPath(); x.moveTo(PXR / 2, off); x.lineTo(PXR / 2, off + size); x.stroke(); x.restore(); }
       },
@@ -887,7 +894,8 @@
   }
   function pixExamples() {
     openSheet('<h2>EXAMPLE ART</h2><p>Open one in the Pixel Studio, then change it any way you like! ▶ ones move.</p>' +
-      '<div class="pxex">' + PX.examples.map((e, k) => '<button class="nav" data-act="pixload" data-v="' + k + '"><canvas width="120" height="100"></canvas><b>' + esc(e.name) + (e.frames ? ' ▶' : '') + '</b></button>').join('') + '</div>' +
+      '<div class="pxex">' + PX.examples.map((e, k) => '<div class="pxe"><button class="nav" data-act="pixload" data-v="' + k + '"><canvas width="120" height="100"></canvas><b>' + esc(e.name) + (e.frames ? ' ▶' : '') + '</b></button>' +
+        '<div class="pxeb"><button class="nav" data-act="exwatch" data-v="' + k + '" title="Watch">▶ WATCH</button><button class="nav" data-act="exgif" data-v="' + k + '" title="Save as GIF">GIF</button></div></div>').join('') + '</div>' +
       '<div class="btns"><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
     sheet.querySelectorAll('.pxex canvas').forEach((cv, k) => pixThumb(cv, PX.examples[k]));
   }
@@ -916,10 +924,10 @@
     pen: 'Tap or drag to color the squares.', pick: 'Tap a square on your picture to pick up its color.'
   };
   let lopen = false, fanEl = null, holdT = 0, held = false, holdHi = null, holdSkip = false;
-  tools.recentV = []; tools.recentP = [];
+  tools.recentV = []; tools.recentP = []; tools.recentTV = []; tools.recentTP = [];
   function railHTML() {
     return '<div class="rail"><button class="q nav" data-act="undo"><i>↶</i>UNDO</button>' +
-      '<div class="lwrap"><button class="loupe nav" data-act="loupe" aria-label="Tools and colors"><span class="blob"></span><span class="lic"></span><span class="lx">✕</span></button><span class="lcap">TOOLS</span></div></div>';
+      '<div class="lquick"></div><div class="lwrap"><button class="loupe nav" data-act="loupe" aria-label="Tools and colors"><span class="blob"></span><span class="lic"></span><span class="lx">✕</span></button><span class="lcap">TOOLS</span></div></div>';
   }
   function panelHTML(o) { return '<div class="tpanel">' + panelInner(o || {}) + '</div>'; }
   function swatch(a, k, hex, on, title) {
@@ -961,6 +969,20 @@
     l.querySelector('.blob').style.background = curHex();
     l.querySelector('.lic').textContent = t ? t[1] : '';
     l.classList.toggle('glow', !save.loupeSeen);
+    // the last 2 tools and last 2 colors you used sit right by the loupe, one tap away
+    const q = screen.querySelector('.lquick'); if (!q) return;
+    const T = pix ? PIX_TOOLS : INK_TOOLS, curT = pix ? tools.ptool : tools.tool, curC = pix ? tools.pcolor : tools.color;
+    const rt = (pix ? tools.recentTP : tools.recentTV).filter((x) => x !== curT && T.some((y) => y[0] === x));
+    (pix ? ['pen', 'eraser', 'fill'] : ['pencil', 'eraser', 'marker']).forEach((x) => { if (rt.indexOf(x) < 0 && x !== curT) rt.push(x); });
+    const rc = (pix ? tools.recentP : tools.recentV).filter((k) => k !== curC);
+    (pix ? [0, 3, 5, 14] : [0, 1, GRAYS + 4, GRAYS + 10]).forEach((k) => { if (rc.indexOf(k) < 0 && k !== curC) rc.push(k); });
+    q.innerHTML = rt.slice(0, 2).map((x) => { const t = T.find((y) => y[0] === x); return '<button class="qt nav" data-act="' + (pix ? 'ptool' : 'tool') + '" data-v="' + x + '" title="' + t[2] + '">' + t[1] + '</button>'; }).join('') +
+      rc.slice(0, 2).map((k) => '<button class="qc nav" data-act="' + (pix ? 'pcolor' : 'color') + '" data-v="' + k + '" style="background:' + (pix ? PX.PIX[k][1] : COLORS[k]) + '"></button>').join('');
+  }
+  function noteTool(was) {
+    const pix = pad && pad.kind === 'pix', r = pix ? tools.recentTP : tools.recentTV;
+    const i = r.indexOf(was); if (i >= 0) r.splice(i, 1);
+    r.unshift(was); if (r.length > 4) r.length = 4;
   }
   function refreshTools(o) {
     const el = screen.querySelector('.tpanel'); if (el) el.innerHTML = panelInner(o || toolOpts());
@@ -972,15 +994,21 @@
     const hr = host.getBoundingClientRect(), em = parseFloat(stage.style.fontSize) || 12;
     const teach = host.querySelector('.teach'), tall = document.documentElement.classList.contains('tall');
     let r;
-    if (teach) { const t = teach.getBoundingClientRect(); r = { l: t.left - hr.left, t: t.top - hr.top, w: t.width, h: t.height }; }
-    else if (tall) {
-      const pb = host.querySelector('.paper').getBoundingClientRect(), hh = Math.max(15 * em, hr.bottom - pb.bottom - 0.9 * em);
-      r = { l: 0.7 * em, t: hr.height - 0.7 * em - hh, w: hr.width - 1.4 * em, h: hh };
+    panel.classList.toggle('bottom', !!teach || tall);
+    if (teach || tall) {
+      // along the bottom, as tall as it needs: in a lesson the example at the top stays in sight; sideways it leaves the
+      // rail (UNDO + the loupe) uncovered
+      const rail = host.querySelector('.rail'), rr = rail ? rail.getBoundingClientRect() : null;
+      const right = !tall && rr ? rr.left - hr.left - 0.5 * em : hr.width - 0.7 * em;
+      const hd = host.querySelector('.head').getBoundingClientRect();
+      Object.assign(panel.style, { left: 0.7 * em + 'px', width: (right - 0.7 * em) + 'px', top: 'auto', bottom: (tall && rr ? hr.bottom - rr.top + 0.3 * em : 0.7 * em) + 'px', height: 'auto',
+        maxHeight: (hr.height - (hd.bottom - hr.top) - 1.2 * em) + 'px' });
+      return;
     } else {
       const hd = host.querySelector('.head').getBoundingClientRect(), top = hd.bottom - hr.top + 0.4 * em;
       r = { l: 0.7 * em, t: top, w: 19 * em, h: hr.height - top - 0.7 * em };
     }
-    Object.assign(panel.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px' });
+    Object.assign(panel.style, { left: r.l + 'px', top: r.t + 'px', width: r.w + 'px', height: r.h + 'px', bottom: 'auto', maxHeight: 'none' });
   }
   function setLoupe(on) {
     const panel = screen.querySelector('.tpanel'); if (!panel) { lopen = false; return; }
@@ -1053,12 +1081,13 @@
   function renderStrip() {
     const el = screen.querySelector('.strip'); if (!el || !pad) return;
     const want = lessonState && cur.name === 'lesson' && lessonState.les.flip ? lessonState.les.steps[lessonState.i].frame : -1;
-    el.innerHTML = '<button class="tbtn nav" data-act="fnew"><i>➕</i>NEW</button>' +
+    el.innerHTML = '<div class="sbtns"><button class="tbtn nav" data-act="fnew"><i>➕</i>NEW</button>' +
       '<button class="tbtn nav" data-act="fcopy"><i>⧉</i>COPY</button>' +
       '<button class="tbtn nav" data-act="fdel"><i>✖</i>DELETE</button>' +
       '<button class="tbtn nav' + (pad.playing ? ' on' : '') + '" data-act="play"><i>' + (pad.playing ? '⏹' : '▶') + '</i>' + (pad.playing ? 'STOP' : 'PLAY') + '</button>' +
-      '<button class="tbtn nav" data-act="speed"><i>' + ({ 4: '🐢', 8: '🚶', 12: '🐇' }[pad.fps] || '🚶') + '</i>' + ({ 4: 'SLOW', 8: 'MEDIUM', 12: 'FAST' }[pad.fps] || 'MEDIUM') + '</button><span class="tsep"></span>' +
-      pad.frames.map((f, k) => '<button class="frame nav' + (k === pad.cur ? ' on' : '') + (k === want && k !== pad.cur ? ' want' : '') + '" data-act="frame" data-v="' + k + '"><canvas width="96" height="72"></canvas><span>' + (k + 1) + '</span></button>').join('');
+      '<button class="tbtn nav fps" data-act="speed"><i>' + pad.fps + '</i>FPS</button>' +
+      '<button class="tbtn nav" data-act="watch"><i>👁️</i>WATCH</button></div><div class="sframes">' +
+      pad.frames.map((f, k) => '<button class="frame nav' + (k === pad.cur ? ' on' : '') + (k === want && k !== pad.cur ? ' want' : '') + '" data-act="frame" data-v="' + k + '"><canvas width="96" height="72"></canvas><span>' + (k + 1) + '</span></button>').join('') + '</div>';
     el.querySelectorAll('.frame canvas').forEach((cv, k) => pad.thumb(cv, k));
     const on = el.querySelector('.frame.on'); if (on && on.scrollIntoView) on.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -1086,11 +1115,141 @@
     if (pad.kind === 'pix') pad.preview(k);
   }
 
+
+  // ================================================================ WATCH: your animation on its own, big, no grid or paper
+  // src: { kind: 'pix', n, frames: [n*n letters], fps } or { kind: 'ink', imgs: [canvas], fps }
+  let watch = null;
+  function padAnim() {
+    if (pad.kind === 'pix') return { kind: 'pix', n: pad.n, frames: pad.frames.map((f) => f.slice()), fps: pad.fps };
+    return { kind: 'ink', imgs: pad.frames.map((f, k) => pad.image(640, 480, false, k)), fps: pad.fps || 8 };
+  }
+  function exampleAnim(e) {
+    const P = pixPrep(e);
+    return { kind: 'pix', n: P.n, frames: P.frames.map((g) => g.map((ch) => (ch === '.' ? '.' : palOf(e, ch)))), fps: e.fps || 8, name: e.name };
+  }
+  function bookAnim(e) {
+    const a = e.anim;
+    if (a.kind === 'pix') return { kind: 'pix', n: a.n, frames: a.frames.map((f) => (typeof f === 'string' ? f.split('') : f)), fps: a.fps || 8, name: e.name };
+    return { kind: 'ink', imgs: a.imgs.map((u) => { const im = new Image(); im.src = u; return im; }), fps: a.fps || 8, name: e.name };
+  }
+  // one frame of pixel art as a canvas, 1 canvas pixel per art pixel (shown big with crisp edges)
+  function pixFrameCanvas(n, f) {
+    const c = makeCanvas(n, n), x = c.getContext('2d');
+    for (let i = 0; i < f.length; i++) { const col = PIXC[f[i]]; if (col) { x.fillStyle = col; x.fillRect(i % n, (i / n) | 0, 1, 1); } }
+    return c;
+  }
+  function openWatch(src) {
+    closeWatch();
+    if (!src || !(src.frames || src.imgs) || !(src.frames || src.imgs).length) return;
+    const el = document.createElement('div'); el.className = 'watch';
+    el.innerHTML = '<div class="wview"><canvas></canvas></div><div class="wbar"></div>';
+    screen.appendChild(el);
+    const cv = el.querySelector('canvas');
+    const pics = src.kind === 'pix' ? src.frames.map((f) => pixFrameCanvas(src.n, f)) : src.imgs;
+    if (src.kind === 'pix') { cv.width = src.n; cv.height = src.n; cv.classList.add('crisp'); } else { cv.width = 640; cv.height = 480; }
+    watch = { el, cv, pics, src, fps: src.fps || 8, t: 0, k: -1, bg: 'dark' };
+    watchBar(); watchDraw(0);
+    navFirst();
+  }
+  function watchBar() {
+    if (!watch) return;
+    const w = watch;
+    w.el.className = 'watch bg-' + w.bg;
+    const many = w.pics.length > 1;
+    w.el.querySelector('.wbar').innerHTML =
+      '<div class="wseg">' + [['dark', '🌙 DARK'], ['light', '☀️ LIGHT'], ['clear', '▦ SEE-THROUGH']].map((b) => '<button class="chip nav' + (w.bg === b[0] ? ' on' : '') + '" data-act="wbg" data-v="' + b[0] + '">' + b[1] + '</button>').join('') + '</div>' +
+      (many ? '<button class="chip nav" data-act="wfps">⏱ ' + w.fps + ' FPS</button>' : '') +
+      (w.src.kind === 'pix' ? '<button class="chip nav gifb" data-act="wgif">💾 SAVE GIF</button>' : '') +
+      '<button class="chip nav" data-act="wclose">CLOSE ✕</button>';
+  }
+  function watchDraw(k) {
+    const w = watch; if (!w) return;
+    const x = w.cv.getContext('2d'), p = w.pics[k % w.pics.length];
+    x.clearRect(0, 0, w.cv.width, w.cv.height);
+    if (p && (p.width || p.naturalWidth)) x.drawImage(p, 0, 0, w.cv.width, w.cv.height);
+    w.k = k;
+  }
+  function watchTick(dt) {
+    const w = watch; if (!w || w.pics.length < 2) { if (w && w.k < 0) watchDraw(0); return; }
+    w.t += dt;
+    const k = Math.floor(w.t * w.fps) % w.pics.length;
+    if (k !== w.k) watchDraw(k);
+  }
+  function closeWatch() { if (watch) { watch.el.remove(); watch = null; } }
+
+  // ================================================================ GIF: a real animated GIF of pixel art, to keep or share
+  function gifBytes(src, bg, fps) {
+    const n = src.n, scale = Math.max(1, Math.floor(360 / n)), W = n * scale;
+    // colour 0 is the background (or see-through), then the palette
+    const bgHex = bg === 'light' ? '#fffdf7' : bg === 'dark' ? '#4a3d6e' : '#000000';
+    const pal = [bgHex].concat(PX.PIX.map((q) => q[1]));
+    let bits = 1; while ((1 << bits) < pal.length) bits++;
+    const size = 1 << bits;
+    const idxOf = {}; PX.PIX.forEach((q, i) => { idxOf[q[0]] = i + 1; });
+    const out = [];
+    const b = (v) => out.push(v & 255), w16 = (v) => { b(v); b(v >> 8); }, str = (t) => { for (let i = 0; i < t.length; i++) b(t.charCodeAt(i)); };
+    str('GIF89a'); w16(W); w16(W); b(0x80 | ((bits - 1) << 4) | (bits - 1)); b(0); b(0);
+    for (let i = 0; i < size; i++) { const h = pal[i] || '#000000'; b(parseInt(h.slice(1, 3), 16)); b(parseInt(h.slice(3, 5), 16)); b(parseInt(h.slice(5, 7), 16)); }
+    if (src.frames.length > 1) { b(0x21); b(0xff); b(11); str('NETSCAPE2.0'); b(3); b(1); w16(0); b(0); }      // loop forever
+    const delay = Math.max(2, Math.round(100 / fps));      // in 1/100 s (browsers treat under 2 as slow, so 60 fps plays at 50)
+    const minSize = Math.max(2, bits);
+    src.frames.forEach((f) => {
+      b(0x21); b(0xf9); b(4); b((2 << 2) | (bg === 'clear' ? 1 : 0)); w16(delay); b(0); b(0);
+      b(0x2c); w16(0); w16(0); w16(W); w16(W); b(0);
+      const px = new Uint8Array(W * W);
+      for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) px[y * W + x] = idxOf[f[((y / scale) | 0) * n + ((x / scale) | 0)]] || 0;
+      b(minSize);
+      const data = lzw(minSize, px);
+      for (let i = 0; i < data.length; i += 255) { const c = data.slice(i, i + 255); b(c.length); c.forEach(b); }
+      b(0);
+    });
+    b(0x3b);
+    return new Uint8Array(out);
+  }
+  // GIF's LZW (the same steps as the well-known omggif encoder)
+  function lzw(minSize, idx) {
+    const clear = 1 << minSize, eoi = clear + 1, bytes = [];
+    let size = minSize + 1, next = eoi + 1, table = new Map(), cur = 0, nb = 0;
+    const emit = (code) => { cur |= code << nb; nb += size; while (nb >= 8) { bytes.push(cur & 255); cur >>>= 8; nb -= 8; } };
+    emit(clear);
+    let code = idx[0];
+    for (let i = 1; i < idx.length; i++) {
+      const k = idx[i], key = (code << 8) | k, v = table.get(key);
+      if (v !== undefined) { code = v; continue; }
+      emit(code);
+      if (next === 4096) { emit(clear); next = eoi + 1; size = minSize + 1; table = new Map(); }
+      else { if (next >= (1 << size)) size++; table.set(key, next++); }
+      code = k;
+    }
+    emit(code); emit(eoi);
+    if (nb > 0) bytes.push(cur & 255);
+    return bytes;
+  }
+  function saveGif(src, bg, fps) {
+    if (!src || src.kind !== 'pix') { toast('GIFs are for pixel art.'); return; }
+    const blob = new Blob([gifBytes(src, bg, fps)], { type: 'image/gif' });
+    const name = (src.name || 'pixel-art').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + '.gif';
+    saveFile(blob, name);
+  }
+  // tablets and phones get the share sheet (Save to Photos / Files); computers download it
+  function saveFile(blob, name) {
+    const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
+    const touch = matchMedia && matchMedia('(pointer: coarse)').matches;
+    if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).catch(() => {});
+      return;
+    }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast('SAVED ' + name.toUpperCase(), 2000);
+  }
+
   // ================================================================ screens
   const cur = { name: '' };
   let sheet = null, raf = 0, boardAnim = null, titleAnim = null;
   function show(name, html) {
-    cur.name = name; hush(); lopen = false; closeFan();
+    cur.name = name; hush(); lopen = false; closeFan(); closeWatch();
     stopPlay(); pad = null; boardAnim = null; titleAnim = null;
     screen.innerHTML = html; closeSheet(); focusEl = null;
   }
@@ -1103,8 +1262,7 @@
     show('title', '<div class="title-scr">' +
       '<div class="title-art"><canvas width="600" height="600"></canvas></div>' +
       '<div class="title-col"><div class="logo">DREAM<br>DRAW</div><div class="tagline">Learn to draw, step by step</div>' +
-      '<div class="row2 big"><button class="go nav" data-act="rooms">DRAWING LESSONS<small>4 rooms, little artists to big ones</small></button>' +
-      '<button class="go teal nav" data-act="pixel">PIXEL ART<small>pixel lessons, a studio + animation</small></button></div>' +
+      '<div class="row2"><button class="go nav" data-act="rooms">LESSONS</button><button class="go teal nav" data-act="pixel">PIXEL ART</button></div>' +
       '<div class="row2"><button class="go blue nav" data-act="free">FREE DRAW</button><button class="go pink nav" data-act="flipfree">FLIPBOOK</button></div>' +
       '<div class="row2"><button class="go purple nav" data-act="book">MY SKETCHBOOK</button><button class="go gold nav" data-act="canvas">DREAMCANVAS</button></div>' +
       '</div></div>');
@@ -1279,7 +1437,9 @@
         '<div class="' + (got & 2 ? 'got' : '') + '"><b>★</b>' + (got & 2 ? 'NO TRACING' : 'TRY IT WITHOUT TRACE') + '</div>' +
         '<div class="' + (got & 4 ? 'got' : '') + '"><b>★</b>' + (les.pixel && !les.flip ? (got & 4 ? 'SPOT ON! ' + Math.round(match * 100) + '%' : Math.round(match * 100) + '% THE SAME: GET 85%') : les.flip ? (got & 4 ? 'PLAYED IT' : 'PRESS PLAY') : (got & 4 ? 'ADDED COLOR' : 'ADD SOME COLOR')) + '</div></div>' +
       '<div class="btns">' +
-        (les.flip && !les.pixel ? '' : '<button class="go purple nav" data-act="tobook">SAVE TO SKETCHBOOK</button><button class="go gold nav" data-act="paintit">PAINT IT 🎨</button>') +
+        (les.flip ? '<button class="go teal nav" data-act="watch">' + (les.flip ? '▶ WATCH IT' : '👁️ WATCH') + '</button>' : les.pixel ? '<button class="go teal nav" data-act="watch">👁️ WATCH</button>' : '') +
+        (les.pixel ? '<button class="go blue nav" data-act="wgifpad">💾 SAVE GIF</button>' : '') +
+        '<button class="go purple nav" data-act="tobook">SAVE TO SKETCHBOOK</button>' + (les.flip && !les.pixel ? '' : '<button class="go gold nav" data-act="paintit">PAINT IT 🎨</button>') +
         (next ? '<button class="go nav" data-act="lesson" data-id="' + next.id + '" data-fresh="1">NEXT LESSON ▶</button>' : '<button class="go nav" data-act="room" data-id="' + les.room.id + '">ALL LESSONS</button>') +
         '<button class="go ghost nav" data-act="closesheet">KEEP DRAWING</button></div>');
     say(les.flip ? 'You made an animation! Great job.' : 'You did it! Great drawing.');
@@ -1308,7 +1468,7 @@
   function goFlipFree() {
     const saved = load(FLIP_KEY);
     show('flipfree', '<div class="lesson free">' +
-      '<div class="head"><h2>FLIPBOOK</h2><button class="chip nav" data-act="newflip">NEW FLIPBOOK</button><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="head"><h2>FLIPBOOK</h2><button class="chip nav" data-act="newflip">NEW FLIPBOOK</button><button class="chip nav" data-act="tobook">★ SAVE</button><button class="chip nav" data-act="title">BACK</button></div>' +
       '<div class="work"><div class="wrow"><div class="paperbox"></div>' + railHTML() + '</div>' + stripHTML() + '</div>' + panelHTML({ flip: true }) + '</div>');
     pad = makePad(screen.querySelector('.paperbox'), {
       frames: saved && Array.isArray(saved.frames) && saved.frames.length ? saved.frames : [[]], fps: saved && saved.fps || 8,
@@ -1322,10 +1482,14 @@
   // --- sketchbook (the pixel art section's screens are up with the pixel paper)
   function book() { const b = load(BOOK_KEY); return Array.isArray(b) ? b : []; }
   function addToBook(name) {
-    if (!pad || pad.empty()) { toast('Draw something first!'); return false; }
+    if (!pad || pad.frames.every((f, k) => pad.frameEmpty(k))) { toast('Draw something first!'); return false; }
     const b = book();
-    if (pad.kind === 'pix' && !lessonState) name = 'PIXEL ART';
-    b.unshift({ at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false).toDataURL('image/png') });
+    if (pad.kind === 'pix' && !lessonState) name = pad.frames.length > 1 ? 'PIXEL ANIMATION' : 'PIXEL ART';
+    const entry = { at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false, 0).toDataURL('image/png') };
+    // animations go in whole: pixel art as its letters (tiny), flipbooks as small pictures, one per frame
+    if (pad.kind === 'pix') entry.anim = { kind: 'pix', n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) };
+    else if (pad.frames.length > 1) entry.anim = { kind: 'ink', fps: pad.fps || 8, imgs: pad.frames.map((f, k) => pad.image(320, 240, false, k).toDataURL('image/png')) };
+    b.unshift(entry);
     while (b.length > BOOK_MAX) b.pop();
     let ok = put(BOOK_KEY, b);
     while (!ok && b.length > 1) { b.pop(); ok = put(BOOK_KEY, b); }
@@ -1336,15 +1500,25 @@
   function goBook() {
     const b = book();
     show('book', '<div class="gal-scr"><div class="head"><h2>MY SKETCHBOOK</h2><span class="sub">' + b.length + ' / ' + BOOK_MAX + '</span><button class="chip nav" data-act="title">BACK</button></div>' +
-      '<div class="gal">' + (b.length ? b.map((e, k) => '<button class="nav" data-act="view" data-v="' + k + '"><img src="' + e.img + '" alt=""></button>').join('') :
-        '<div class="empty">Nothing here yet!<br>Finish a lesson or FREE DRAW, then tap SAVE.</div>') + '</div></div>');
+      '<div class="gal">' + (b.length ? b.map((e, k) => '<button class="nav" data-act="view" data-v="' + k + '"><img src="' + e.img + '" alt="">' + (e.anim && (e.anim.frames || e.anim.imgs || []).length > 1 ? '<span class="anim">▶ ' + (e.anim.frames || e.anim.imgs).length + '</span>' : '') + '</button>').join('') :
+        '<div class="empty">Nothing here yet!<br>Finish a lesson, FREE DRAW, a FLIPBOOK or PIXEL ART, then tap SAVE.</div>') + '</div></div>');
     navFirst();
   }
   function viewPic(k) {
     const e = book()[k]; if (!e) return;
+    const a = e.anim, moving = a && (a.frames || a.imgs || []).length > 1;
     openSheet('<h2>' + esc(e.name) + '</h2><img src="' + e.img + '" alt="">' +
-      '<div class="btns"><button class="go gold nav" data-act="paintbook" data-v="' + k + '">PAINT IT 🎨</button>' +
+      '<div class="btns">' + (a ? '<button class="go teal nav" data-act="bookwatch" data-v="' + k + '">' + (moving ? '▶ WATCH IT' : '👁️ WATCH') + '</button>' : '') +
+        (a && a.kind === 'pix' ? '<button class="go blue nav" data-act="bookgif" data-v="' + k + '">💾 SAVE GIF</button><button class="go nav" data-act="bookopen" data-v="' + k + '">✏️ KEEP DRAWING</button>' : '') +
+        '<button class="go gold nav" data-act="paintbook" data-v="' + k + '">PAINT IT 🎨</button>' +
       '<button class="go red nav" data-act="delbook" data-v="' + k + '">DELETE</button><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
+    if (moving) {
+      const img = sheet.querySelector('img'), list = a.kind === 'pix'
+        ? a.frames.map((f) => { const t = makeCanvas(480, 360), x = t.getContext('2d'), cs = Math.floor(324 / a.n), sz = cs * a.n;
+            drawCells(x, typeof f === 'string' ? f.split('') : f, a.n, (480 - sz) >> 1, (360 - sz) >> 1, sz, (ch) => PIXC[ch]); return t.toDataURL('image/png'); })
+        : a.imgs;
+      let j = 0; const tm = setInterval(() => { if (!img.isConnected) { clearInterval(tm); return; } j = (j + 1) % list.length; img.src = list[j]; }, 1000 / (a.fps || 8));
+    }
   }
 
   // --- over to DreamCanvas: the lines go in as ink you can paint over
@@ -1401,7 +1575,7 @@
       case 'canvas': hush(); location.replace('../dreamcanvas/index.html'); break;
       case 'view': viewPic(+v); break;
       case 'closesheet': closeSheet(); break;
-      case 'tobook': if (addToBook(lessonState ? lessonState.les.name : 'FREE DRAWING') && sheet) { const t = sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } } break;
+      case 'tobook': if (addToBook(lessonState ? lessonState.les.name : cur.name === 'flipfree' ? 'FLIPBOOK' : 'FREE DRAWING') && sheet) { const t = sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } } break;
       case 'paintit': paintIt(); break;
       case 'paintbook': paintBook(+v); break;
       case 'delbook': confirmSheet('DELETE THIS DRAWING?', () => { const bk = book(); bk.splice(+v, 1); put(BOOK_KEY, bk); goBook(); }); break;
@@ -1423,9 +1597,9 @@
       case 'replay': lessonState.t = 0; say(lessonState.les.steps[lessonState.i].say); break;
       case 'voice': save.speak = !save.speak; store(); b.textContent = save.speak ? '🔊 VOICE' : '🔇 VOICE'; b.classList.toggle('on', save.speak); if (save.speak && lessonState) say(lessonState.les.steps[lessonState.i].say); else hush(); break;
       // paper tools
-      case 'tool': tools.tool = v; refreshTools(toolOpts()); break;
+      case 'tool': if (v !== tools.tool) noteTool(tools.tool); tools.tool = v; refreshTools(toolOpts()); break;
       case 'size': tools.size = +v; refreshTools(toolOpts()); break;
-      case 'color': tools.color = +v; if (tools.tool === 'eraser' || tools.tool === 'blend') tools.tool = 'pencil'; noteRecent(); refreshTools(toolOpts()); break;
+      case 'color': if (+v !== tools.color) { const r = tools.recentV, i = r.indexOf(tools.color); if (i >= 0) r.splice(i, 1); r.unshift(tools.color); } tools.color = +v; if (tools.tool === 'eraser' || tools.tool === 'blend') tools.tool = 'pencil'; noteRecent(); refreshTools(toolOpts()); break;
       case 'loupe':
         if (holdSkip) break;
         setLoupe(!lopen);
@@ -1437,8 +1611,8 @@
       case 'grid':
         if (pad && pad.kind === 'pix') { tools.pgrid = !tools.pgrid; save.pgrid = tools.pgrid; } else { tools.grid = !tools.grid; save.grid = tools.grid; }
         store(); if (pad) pad.drawUnder(); refreshTools(toolOpts()); break;
-      case 'ptool': tools.ptool = v; refreshTools(toolOpts()); break;
-      case 'pcolor': tools.pcolor = +v; if (tools.ptool === 'eraser' || tools.ptool === 'pick') tools.ptool = 'pen'; noteRecent(); refreshTools(toolOpts()); break;
+      case 'ptool': if (v !== tools.ptool) noteTool(tools.ptool); tools.ptool = v; refreshTools(toolOpts()); break;
+      case 'pcolor': if (+v !== tools.pcolor) { const r = tools.recentP, i = r.indexOf(tools.pcolor); if (i >= 0) r.splice(i, 1); r.unshift(tools.pcolor); } tools.pcolor = +v; if (tools.ptool === 'eraser' || tools.ptool === 'pick') tools.ptool = 'pen'; noteRecent(); refreshTools(toolOpts()); break;
       case 'mirror': tools.mirror = !tools.mirror; if (pad) pad.redraw(); refreshTools(toolOpts()); if (tools.mirror) toast('MIRROR is on: what you draw on one side shows up on the other side too!'); break;
       // the pixel art section
       case 'pixel': goPixel(); break;
@@ -1468,7 +1642,19 @@
         confirmSheet('DELETE FRAME ' + (pad.cur + 1) + '?', () => { pad.frames.splice(pad.cur, 1); pad.cur = Math.min(pad.cur, pad.frames.length - 1); flipRefresh(); afterFlipEdit(); });
         break;
       case 'play': if (pad.playing) stopPlay(); else startPlay(); break;
-      case 'speed': pad.fps = pad.fps === 4 ? 8 : pad.fps === 8 ? 12 : 4; renderStrip(); afterFlipEdit(); break;
+      // frames a second, the numbers animators use: 4 (choppy, easy), 12 (cartoons), 24 (movies), 30 and 60 (video games)
+      case 'speed': pad.fps = FPS_LIST.find((f) => f > pad.fps) || FPS_LIST[0]; if (pad.playing) { playT = 0; } renderStrip(); afterFlipEdit(); toast(pad.fps + ' FRAMES A SECOND' + (FPS_SAY[pad.fps] ? ': ' + FPS_SAY[pad.fps] : ''), 1800); break;
+      case 'watch': if (pad) { stopPlay(); closeSheet(); openWatch(padAnim()); } break;
+      case 'wgifpad': if (pad && pad.kind === 'pix') { const a = padAnim(); a.name = lessonState ? lessonState.les.name : 'pixel-art'; saveGif(a, 'clear', pad.fps); } break;
+      case 'wbg': if (watch) { watch.bg = v; watchBar(); } break;
+      case 'wfps': if (watch) { watch.fps = FPS_LIST.find((f) => f > watch.fps) || FPS_LIST[0]; watch.t = 0; watchBar(); } break;
+      case 'wgif': if (watch) saveGif(watch.src, watch.bg, watch.fps); break;
+      case 'wclose': closeWatch(); break;
+      case 'exgif': { const e = PX.examples[+v]; if (e) saveGif(exampleAnim(e), 'clear', e.fps || 8); break; }
+      case 'exwatch': { const e = PX.examples[+v]; if (e) { closeSheet(); openWatch(exampleAnim(e)); } break; }
+      case 'bookwatch': { const e = book()[+v]; if (e && e.anim) { closeSheet(); openWatch(bookAnim(e)); } break; }
+      case 'bookgif': { const e = book()[+v]; if (e && e.anim && e.anim.kind === 'pix') saveGif(bookAnim(e), 'clear', e.anim.fps || 8); break; }
+      case 'bookopen': { const e = book()[+v]; if (e && e.anim && e.anim.kind === 'pix') { closeSheet(); goPixStudio({ n: e.anim.n, fps: e.anim.fps, frames: e.anim.frames }); } break; }
     }
   }
   function afterFlipEdit() { if (cur.name === 'flipfree' || cur.name === 'pixstudio') freeSaveSoon(); }
@@ -1479,7 +1665,7 @@
 
   // ---------------------------------------------------------------- keyboard + controller
   let focusEl = null;
-  function navEls() { const root = sheet || screen; return [...root.querySelectorAll('.nav')].filter((el) => el.offsetParent !== null); }
+  function navEls() { const root = watch ? watch.el : sheet || screen; return [...root.querySelectorAll('.nav')].filter((el) => el.offsetParent !== null); }
   function setFocus(el) { if (focusEl) focusEl.classList.remove('foc'); focusEl = el; if (el) { el.classList.add('foc'); if (el.scrollIntoView) el.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
   function navFirst() { if (document.body.classList.contains('navmode')) setFocus(navEls()[0] || null); }
   function navMove(d) {
@@ -1490,6 +1676,7 @@
   }
   function pressFocus() { if (focusEl && document.contains(focusEl)) focusEl.click(); }
   function back() {
+    if (watch) { closeWatch(); return; }
     if (sheet) { closeSheet(); return; }
     if (fanEl) { closeFan(); return; }
     if (lopen) { setLoupe(false); return; }
@@ -1544,6 +1731,7 @@
     if (cur.name === 'title') titleTick(dt);
     if (cur.name === 'lesson') boardTick(dt);
     playTick(dt);
+    watchTick(dt);
     // the REAL SIZE box plays a pixel animation all the time
     if (pad && pad.kind === 'pix' && !pad.playing && pad.frames.length > 1) { pvT += dt; const k = Math.floor(pvT * pad.fps) % pad.frames.length; if (k !== pvK) { pvK = k; pad.preview(k); } }
     raf = requestAnimationFrame(loop);

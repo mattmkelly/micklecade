@@ -220,6 +220,19 @@
   .pcols .sw { width: 100%; height: auto; aspect-ratio: 1; max-width: 2.4em; }
   .pcols.hues .sw, .pcols.pix .sw { border-radius: .35em; }
   .pcols .sw.on { box-shadow: 0 0 0 .14em #fffaf0, 0 0 0 .3em #2e1a47; }
+  /* in a lesson (and upright) the panel comes up along the bottom, tools beside colours, so the example stays in sight */
+  .tpanel.bottom.open { flex-direction: row; gap: .8em; align-items: flex-start; }
+  .tpanel.bottom .pc1 { flex: 1; }
+  .tpanel.bottom .pc2 { flex: 1.15; }
+  .tpanel.bottom .pabout { display: none; }
+  .tpanel.bottom .ptoggles { grid-template-columns: repeat(4, 1fr); }
+  .tpanel.bottom .pcols.pix { grid-template-columns: repeat(10, 1fr); }
+  /* your last 2 tools + last 2 colours, one tap away beside the loupe */
+  .lquick { display: grid; grid-template-columns: 1fr 1fr; gap: .35em; }
+  .lquick button { width: 2.1em; height: 2.1em; border-radius: 50%; box-shadow: 0 0 0 .14em #fff8ec, 0 .15em .3em rgba(0,0,0,.45); }
+  .lquick .qt { background: #fff8ec; display: flex; align-items: center; justify-content: center; font-size: 1.05em; line-height: 1; }
+  .lquick button:active { transform: scale(.9); }
+  html.tall .lquick { grid-template-columns: repeat(4, 1fr); gap: .5em; }
   /* hold the loupe: your last colours fan out round it */
   .fan { position: absolute; inset: 0; z-index: 30; pointer-events: none; }
   .fan .wh { position: absolute; width: 2.9em; height: 2.9em; margin: -1.45em 0 0 -1.45em; border-radius: 50%; pointer-events: auto;
@@ -229,7 +242,27 @@
 
   /* flipbook strip */
   .strip .tbtn, .strip .tsep { flex: none; }
-  .strip { display: flex; align-items: center; gap: .35em; overflow-x: auto; padding: .15em .1em .3em; scrollbar-width: thin; }
+  /* the buttons stay put; only the frames scroll */
+  .strip { display: flex; align-items: center; gap: .5em; padding: .15em .1em .3em; min-width: 0; }
+  .strip .sbtns { flex: none; display: flex; gap: .3em; }
+  .strip .sframes { flex: 1; min-width: 0; display: flex; align-items: center; gap: .35em; overflow-x: auto; padding: .25em .25em .3em; scrollbar-width: thin;
+    background: rgba(0,0,0,.18); border-radius: .6em; }
+  .strip .fps i { font-weight: 900; font-size: 1.25em; }
+  html.tall .strip { flex-direction: column; align-items: stretch; }
+  html.tall .strip .sbtns { justify-content: center; }
+  /* WATCH: the animation on its own */
+  .watch { position: absolute; inset: 0; z-index: 25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1em; padding: 1.2em; }
+  .watch.bg-dark { background: #4a3d6e; }
+  .watch.bg-light { background: #fffdf7; }
+  .watch.bg-clear { background: #fff repeating-conic-gradient(#d9d9d9 0 25%, #fff 0 50%) 0 0 / 1.6em 1.6em; }
+  .watch .wview { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; }
+  .watch canvas { max-width: 100%; max-height: 100%; aspect-ratio: auto; height: 100%; object-fit: contain; }
+  .watch canvas.crisp { image-rendering: pixelated; aspect-ratio: 1; height: min(100%, 100vw); width: auto; }
+  .watch .wbar { display: flex; gap: .5em; flex-wrap: wrap; justify-content: center; }
+  .watch .wbar .chip { background: rgba(46,26,71,.85); color: #fff; }
+  .watch .wbar .chip.on { background: linear-gradient(#fcd34d, #f59e0b); color: #451a03; }
+  .watch .wbar .gifb { background: linear-gradient(#5eead4, #0d9488); }
+  .watch .wseg { display: flex; gap: .25em; }
   .frame { flex: none; width: 4.2em; aspect-ratio: 4 / 3; background: #fffdf7; border-radius: .3em; position: relative; box-shadow: 0 .15em 0 rgba(0,0,0,.35); overflow: hidden; }
   .frame canvas { width: 100%; height: 100%; display: block; }
   .frame span { position: absolute; left: .2em; top: .1em; font-size: .62em; font-weight: 900; color: #6b21a8; }
@@ -239,7 +272,8 @@
   /* ---- sketchbook ---- */
   .gal-scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1em 1.4em 1em 4em; gap: .7em; }
   .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: max-content; gap: .9em; padding: .3em .3em 1em; align-content: start; }
-  .gal button { border-radius: .4em; overflow: hidden; background: #fffdf7; box-shadow: 0 .3em 0 rgba(0,0,0,.35); }
+  .gal button { border-radius: .4em; overflow: hidden; background: #fffdf7; box-shadow: 0 .3em 0 rgba(0,0,0,.35); position: relative; }
+  .gal .anim { position: absolute; right: .3em; bottom: .3em; padding: .1em .45em; border-radius: .6em; background: rgba(46,26,71,.8); color: #fff; font-weight: 900; font-size: .75em; }
   .gal img { width: 100%; aspect-ratio: 4 / 3; display: block; object-fit: contain; }
   .empty { color: #f5e8ff; font-weight: 800; font-size: 1.3em; text-align: center; margin-top: 4em; grid-column: 1 / -1; }
 
@@ -263,6 +297,9 @@
   .pxprev canvas { image-rendering: pixelated; background: #dcd6ea; box-shadow: 0 0 0 2px #dcd6ea; }
   .pxprev span { font-size: .6em; font-weight: 900; opacity: .85; }
   .pxex { display: grid; grid-template-columns: repeat(4, 7.5em); gap: .5em; overflow-y: auto; }
+  .pxe { display: flex; flex-direction: column; gap: .25em; }
+  .pxe .pxeb { display: flex; gap: .25em; }
+  .pxe .pxeb button { flex: 1; padding: .25em 0; font-size: .75em; font-weight: 900; color: #3b1d5c; }
   .pxex button { display: flex; flex-direction: column; align-items: center; background: #fff; border-radius: .6em; padding: .3em; box-shadow: 0 .15em 0 rgba(0,0,0,.25); }
   .pxex canvas { width: 100%; border-radius: .3em; image-rendering: pixelated; }
   .pxex b { font-size: .7em; font-weight: 900; padding-top: .2em; }
@@ -326,7 +363,7 @@
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
   <script src="lessons.js?v=1"></script>
-  <script src="pixel.js?v=1"></script>
-  <script src="game.js?v=7"></script>
+  <script src="pixel.js?v=7"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>
