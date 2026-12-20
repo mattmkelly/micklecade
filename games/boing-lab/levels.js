@@ -1,4 +1,4 @@
-// Boing Lab: the six labs -- each has LEARN cards (with a live demo), a WHAT WILL HAPPEN? question,
+// Boing Lab: the seven labs -- each has LEARN cards (with a live demo), a WHAT WILL HAPPEN? question,
 // and puzzle levels that need that idea. Coordinates are the game's 480 x 270 space; the play field
 // is y 22..236 (the piece tray sits under it).
 //
@@ -8,6 +8,8 @@
 //   segs: [x1, y1, x2, y2, material]   bumpers: [x, y, r]   fans: [x, y, angleDeg]   magnets: [x, y]
 //   seesaws: [x, y, halfLength, angleDeg]   goal: basket { x, y (bottom), w, h, down } or ring { type, x, y, r }
 //   stars: [[x, y], [x, y]]   pieces: { kind: count }   g: gravity (1 = Earth)
+//   belts: [x1, y1, x2, y2, speed, waitForButton]   gears: [x, y, r, motorSpin, paddles, waitForButton]
+//   pulleys: [x, y, halfWidth, ropeDrop, range, start]   buttons: [x, y]
 //   sol: one way to solve it ([kind, x, y, angleDeg]) -- open index.html#check to prove each one still works
 (function (global) {
   'use strict';
@@ -81,11 +83,11 @@
           drops: [{ kind: 'red', x: 50, y: 40 }],
           segs: [[20, 70, 120, 190, 'wood'], [120, 190, 250, 190, 'carpet'], [250, 190, 250, 236, 'wall']],
           goal: { x: 300, y: 232, w: 56, h: 30 }, stars: [[200, 178], [90, 130]], pieces: { ice: 1 }, sol: [['ice', 128, 178, 45]] },
-        { name: 'SLOW DOWN', tip: 'The ball is too fast and zooms past the hole. Carpet rubs and slows it down.',
+        { name: 'SLOW DOWN', tip: 'The ball is too fast and zooms past the hole. Lay the carpet on the floor at the bottom of the ramp to slow it down.',
           fact: 'Friction from the carpet slowed the ball so it dropped right in.',
           drops: [{ kind: 'red', x: 40, y: 40 }],
           segs: [[20, 60, 150, 190, 'wood'], [150, 190, 290, 190, 'wall'], [330, 190, 480, 190, 'wall']],
-          goal: { x: 310, y: 230, w: 40, h: 40 }, stars: [[230, 175], [120, 120]], pieces: { carpet: 1 }, sol: [['carpet', 63, 98, 0]] },
+          goal: { x: 310, y: 230, w: 40, h: 40 }, stars: [[230, 175], [110, 140]], pieces: { carpet: 1 }, sol: [['carpet', 175, 185, 0]] },
         { name: 'STEEP IS FAST', tip: 'The basket is far away. Tilt the long ramp steep to go fast and far!',
           fact: 'A steeper ramp let gravity speed the ball up more, so it flew farther.',
           drops: [{ kind: 'red', x: 60, y: 40 }], segs: [FLOOR(232), [200, 232, 200, 190, 'wall']],
@@ -275,6 +277,53 @@
           segs: [[0, 24, 480, 24, 'bumper'], [0, 234, 480, 234, 'bumper'], [2, 24, 2, 234, 'bumper'], [478, 24, 478, 234, 'bumper']],
           bumpers: [[200, 120, 16], [300, 80, 14], [320, 190, 14]],
           goal: { type: 'ring', x: 430, y: 60, r: 18 }, stars: [[140, 200], [400, 200]], pieces: { ramp: 2 }, sol: [['ramp', 82, 54, -60], ['ramp', 191, 91, -30]] },
+      ],
+    },
+    // ------------------------------------------------------------------ 7
+    {
+      id: 'machines', name: 'MACHINE LAB', sub: 'Gears, belts, pulleys', color: '#f97316', icon: 'gear',
+      learn: [
+        { say: 'A conveyor belt is a moving floor. Rollers turn a loop of rubber, and it carries things along, like at the store checkout!',
+          demo: { belts: [[60, 170, 330, 170, 110]], balls: [{ kind: 'red', x: 80, y: 158 }, { kind: 'steel', x: 130, y: 160 }],
+            segs: [FLOOR(232)], loop: 4 } },
+        { say: 'Gears have teeth that fit together. When one gear turns, the gear it touches turns the OTHER way!',
+          demo: { gears: [[168, 130, 24, 2], [216, 130, 24, 0], [264, 130, 24, 0], [312, 130, 24, 0]], segs: [FLOOR(232)] } },
+        { say: 'A small gear joined to a big gear spins FASTER. The big gear has more teeth, so the small one goes round more times to keep up.',
+          demo: { gears: [[200, 130, 32, 1.4, 0], [248, 130, 16, 0, 0]], segs: [FLOOR(232)] } },
+        { say: 'A pulley is a wheel with a rope over it. When one side goes down, the other side goes UP. A heavy ball can lift a light one!',
+          demo: { pulleys: [[240, 60, 22, 90, 34, -34]], balls: [{ kind: 'red', x: 262, y: 183, label: 'LIGHT' }],
+            drops: [{ kind: 'bowl', x: 218, y: 40, label: 'HEAVY' }], segs: [FLOOR(232)], loop: 4 } },
+        { say: 'Ramps, seesaws, wheels, gears and pulleys are SIMPLE MACHINES. Join them up and one thing sets off the next: a chain reaction!',
+          demo: { drops: [{ kind: 'bowl', x: 50, y: 60 }], balls: [{ kind: 'red', x: 245, y: 108 }],
+            segs: [FLOOR(232), [10, 95, 130, 95, 'wall']], belts: [[35, 89, 125, 89, 110], [230, 120, 330, 120, 110, 1]], buttons: [[250, 232]], loop: 5.5 } },
+      ],
+      predict: {
+        q: 'The orange motor gear turns clockwise (like a clock). Which way will the blue gear touching it turn?',
+        choices: ['SAME WAY', 'OTHER WAY', 'IT WON\'T TURN'], answer: 1,
+        why: 'The teeth of one gear push on the teeth of the next, so touching gears always turn opposite ways.',
+        demo: { gears: [[200, 130, 24, 2], [248, 130, 24, 0]], segs: [FLOOR(232)] },
+      },
+      levels: [
+        { name: 'BELT RIDE', tip: 'The ball lands on the shelf and just sits there. Put the conveyor belt under it to carry it off the edge!',
+          fact: 'A conveyor belt keeps pushing things along, so the ball kept its speed and flew into the basket.',
+          drops: [{ kind: 'red', x: 60, y: 40 }],
+          segs: [FLOOR(232), [0, 150, 200, 150, 'wall'], [200, 150, 200, 232, 'wall']],
+          goal: { x: 275, y: 232, w: 64, h: 30 }, stars: [[150, 140], [240, 170]], pieces: { belt: 1 }, sol: [['belt', 90, 143, 0]] },
+        { name: 'GEAR TRAIN', tip: 'The orange motor turns its gear. Add a blue gear touching it. Which way will your gear spin?',
+          fact: 'The motor gear turned one way and pushed your gear the OTHER way, so it rolled the ball to the right.',
+          drops: [{ kind: 'red', x: 122, y: 40 }],
+          segs: [FLOOR(232), [90, 141, 90, 232, 'wall']], gears: [[90, 125, 16, -4]],
+          goal: { x: 180, y: 232, w: 60, h: 30 }, stars: [[122, 80], [160, 150]], pieces: { gear: 1 }, sol: [['gear', 121, 125, 0]] },
+        { name: 'PULLEY LIFT', tip: 'The red ball sits in a pulley tray. Send the heavy bowling ball into the OTHER tray to lift it up!',
+          fact: 'The bowling ball pulled its side of the rope down, so the other side went UP. Pulleys help us lift heavy things.',
+          drops: [{ kind: 'bowl', x: 200, y: 40, hero: false }], balls: [{ kind: 'red', x: 322, y: 183, hero: true }],
+          segs: [FLOOR(232)], pulleys: [[300, 70, 22, 90, 34, -34]],
+          goal: { type: 'ring', x: 322, y: 116, r: 10 }, stars: [[322, 160], [322, 135]], pieces: { ramp: 1 }, sol: [['ramp', 220, 110, 30]] },
+        { name: 'CHAIN REACTION', tip: 'The red button starts the top belt. But the bowling ball is stuck on its shelf...',
+          fact: 'One thing set off the next, and the next: a chain reaction machine!',
+          drops: [{ kind: 'bowl', x: 50, y: 40, hero: false }], balls: [{ kind: 'red', x: 245, y: 108, hero: true }],
+          segs: [FLOOR(232), [10, 95, 130, 95, 'wall']], belts: [[230, 120, 330, 120, 110, 1]], buttons: [[250, 232]],
+          goal: { x: 400, y: 232, w: 60, h: 30 }, stars: [[300, 108], [370, 170]], pieces: { belt: 1 }, sol: [['belt', 80, 87, 0]] },
       ],
     },
   ];

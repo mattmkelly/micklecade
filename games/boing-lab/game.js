@@ -225,16 +225,106 @@
   }
 
   // ---------------------------------------------------------------- world drawing
+  // The space sky is painted once into its own canvas (per size): random stars of many sizes and colours,
+  // a soft Milky Way band, two nebula clouds, a far-off ringed planet -- and on the Moon, the Earth and grey hills.
+  const skyCache = {};
+  function spaceSky(w, h, moon) {
+    const key = w + 'x' + h + (moon ? 'm' : 's');
+    if (skyCache[key]) return skyCache[key];
+    const S = 3, c = document.createElement('canvas');
+    c.width = w * S; c.height = h * S;
+    const g = c.getContext('2d'); g.scale(S, S);
+    let seed = moon ? 777 : 4242;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const bg = g.createLinearGradient(0, 0, w * 0.3, h);
+    bg.addColorStop(0, moon ? '#05070f' : '#070b24'); bg.addColorStop(0.6, moon ? '#0b1020' : '#141245'); bg.addColorStop(1, moon ? '#151a2c' : '#1e1b4b');
+    g.fillStyle = bg; g.fillRect(0, 0, w, h);
+    const cloud = (x, y, r, col) => {
+      const rg = g.createRadialGradient(x, y, 0, x, y, r);
+      rg.addColorStop(0, col); rg.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = rg; g.fillRect(x - r, y - r, r * 2, r * 2);
+    };
+    if (!moon) {
+      cloud(w * 0.22, h * 0.3, h * 0.75, 'rgba(147,51,234,.22)');
+      cloud(w * 0.78, h * 0.72, h * 0.65, 'rgba(14,165,233,.16)');
+      cloud(w * 0.55, h * 0.15, h * 0.4, 'rgba(236,72,153,.10)');
+    }
+    // the Milky Way: a tilted band of faint dust and tiny stars
+    g.save(); g.translate(w / 2, h / 2); g.rotate(-0.35);
+    const band = g.createLinearGradient(0, -h * 0.25, 0, h * 0.25);
+    band.addColorStop(0, 'rgba(255,255,255,0)'); band.addColorStop(0.5, moon ? 'rgba(200,210,255,.07)' : 'rgba(200,210,255,.10)'); band.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = band; g.fillRect(-w, -h * 0.25, w * 2, h * 0.5);
+    g.fillStyle = '#fff';
+    for (let i = 0; i < 500; i++) {
+      const x = (rnd() - 0.5) * w * 1.3, y = (rnd() + rnd() + rnd() - 1.5) * h * 0.16;
+      g.globalAlpha = 0.15 + rnd() * 0.35; g.fillRect(x, y, 0.5, 0.5);
+    }
+    g.restore();
+    const tints = ['#ffffff', '#ffffff', '#ffffff', '#cfe0ff', '#fff1c7', '#ffd6d6', '#d4f4ff'];
+    for (let i = 0; i < 380; i++) {
+      const r = rnd() < 0.9 ? 0.25 + rnd() * 0.45 : 0.7 + rnd() * 0.6;
+      g.globalAlpha = 0.25 + rnd() * 0.75; g.fillStyle = tints[(rnd() * tints.length) | 0];
+      g.beginPath(); g.arc(rnd() * w, rnd() * h, r, 0, 7); g.fill();
+    }
+    g.globalAlpha = 1;
+    if (moon) {
+      // the Earth, far away in the black sky
+      const ex = w * 0.8, ey = h * 0.24, er = h * 0.085;
+      cloud(ex, ey, er * 2.2, 'rgba(96,165,250,.25)');
+      g.save(); g.beginPath(); g.arc(ex, ey, er, 0, 7); g.clip();
+      g.fillStyle = '#2563eb'; g.fillRect(ex - er, ey - er, er * 2, er * 2);
+      g.fillStyle = '#22c55e';
+      [[-0.4, -0.3, 0.45], [0.35, 0.1, 0.35], [-0.1, 0.5, 0.3]].forEach(([a, b, r]) => { g.beginPath(); g.ellipse(ex + a * er, ey + b * er, r * er, r * er * 0.7, 0.6, 0, 7); g.fill(); });
+      g.fillStyle = 'rgba(255,255,255,.75)';
+      [[-0.2, -0.65, 0.5], [0.3, 0.6, 0.45]].forEach(([a, b, r]) => { g.beginPath(); g.ellipse(ex + a * er, ey + b * er, r * er, r * er * 0.18, 0.2, 0, 7); g.fill(); });
+      const sh = g.createLinearGradient(ex - er, ey, ex + er, ey);
+      sh.addColorStop(0, 'rgba(0,0,0,0)'); sh.addColorStop(0.55, 'rgba(0,0,0,.15)'); sh.addColorStop(1, 'rgba(2,6,23,.85)');
+      g.fillStyle = sh; g.fillRect(ex - er, ey - er, er * 2, er * 2);
+      g.restore();
+      // grey Moon hills along the bottom, with craters
+      const hill = (base, amp, col, n) => {
+        g.fillStyle = col; g.beginPath(); g.moveTo(0, h);
+        for (let x = 0; x <= w; x += 6) g.lineTo(x, h - base - amp * (Math.sin(x * 0.011 * n + n) * 0.6 + Math.sin(x * 0.029 + n * 2) * 0.4));
+        g.lineTo(w, h); g.fill();
+      };
+      hill(h * 0.2, h * 0.07, '#3b4252', 1.3);
+      hill(h * 0.1, h * 0.05, '#566070', 2.1);
+      for (let i = 0; i < 14; i++) {
+        const cx = rnd() * w, cy = h - rnd() * h * 0.09 - 4, cr = 2 + rnd() * 6;
+        g.fillStyle = 'rgba(30,35,48,.55)'; g.beginPath(); g.ellipse(cx, cy, cr, cr * 0.35, 0, 0, 7); g.fill();
+        g.strokeStyle = 'rgba(148,163,184,.35)'; g.lineWidth = 0.6; g.beginPath(); g.ellipse(cx, cy - 0.5, cr, cr * 0.35, 0, Math.PI, 0); g.stroke();
+      }
+    } else {
+      // a ringed planet far away
+      const px = w * 0.86, py = h * 0.2, pr = h * 0.06;
+      const pg = g.createRadialGradient(px - pr * 0.4, py - pr * 0.4, 0, px, py, pr);
+      pg.addColorStop(0, '#fde68a'); pg.addColorStop(0.7, '#f59e0b'); pg.addColorStop(1, '#7c2d12');
+      g.strokeStyle = 'rgba(253,230,138,.55)'; g.lineWidth = 1.6;
+      g.beginPath(); g.ellipse(px, py, pr * 1.9, pr * 0.45, -0.3, Math.PI, Math.PI * 2); g.stroke();
+      g.fillStyle = pg; g.beginPath(); g.arc(px, py, pr, 0, 7); g.fill();
+      g.beginPath(); g.ellipse(px, py, pr * 1.9, pr * 0.45, -0.3, 0, Math.PI); g.stroke();
+      // a tiny far moon
+      g.fillStyle = '#c4b5fd'; g.beginPath(); g.arc(w * 0.12, h * 0.78, h * 0.018, 0, 7); g.fill();
+    }
+    const twinkle = [];
+    for (let i = 0; i < 26; i++) twinkle.push({ x: rnd() * w, y: rnd() * h * (moon ? 0.7 : 1), r: 0.6 + rnd() * 0.7, sp: 0.6 + rnd() * 1.8, ph: rnd() * 7, col: tints[(rnd() * tints.length) | 0] });
+    return (skyCache[key] = { c, twinkle });
+  }
+
   function drawBackground(space, x0, y0, w, h) {
     x0 = x0 || 0; y0 = y0 == null ? TOP : y0; w = w || W; h = h || TRAY - TOP;
     if (space) {
-      const g = ctx.createLinearGradient(0, y0, 0, y0 + h);
-      g.addColorStop(0, '#0b1030'); g.addColorStop(1, '#1e1b4b');
-      ctx.fillStyle = g; ctx.fillRect(x0, y0, w, h);
-      for (let i = 0; i < 70; i++) {
-        const sx = x0 + ((i * 97.3) % w), sy = y0 + ((i * 53.7) % h);
-        ctx.globalAlpha = 0.3 + 0.7 * Math.abs(Math.sin(now * 1.3 + i));
-        ctx.fillStyle = '#fff'; ctx.fillRect(sx, sy, 1.3, 1.3);
+      const moon = typeof space === 'number' && space > 0;   // a gravity number: standing on the Moon
+      const sky = spaceSky(w, h, moon);
+      ctx.drawImage(sky.c, x0, y0, w, h);
+      // a few bright stars twinkle (the rest are painted once, scattered at random, so nothing repeats)
+      for (const st of sky.twinkle) {
+        const k = 0.45 + 0.55 * Math.abs(Math.sin(now * st.sp + st.ph));
+        ctx.globalAlpha = k; ctx.fillStyle = st.col;
+        ctx.beginPath(); ctx.arc(x0 + st.x, y0 + st.y, st.r, 0, 7); ctx.fill();
+        ctx.globalAlpha = k * 0.5; ctx.strokeStyle = st.col; ctx.lineWidth = 0.6;
+        segPath(x0 + st.x - st.r * 3, y0 + st.y, x0 + st.x + st.r * 3, y0 + st.y); ctx.stroke();
+        segPath(x0 + st.x, y0 + st.y - st.r * 3, x0 + st.x, y0 + st.y + st.r * 3); ctx.stroke();
       }
       ctx.globalAlpha = 1;
       return;
@@ -254,7 +344,28 @@
   function drawSeg(s, ghost) {
     const { x1, y1, x2, y2, mat } = s;
     const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, nx = -uy, ny = ux;
-    if (mat === 'wood') {
+    if (mat === 'belt') {
+      // a rubber belt round two rollers; the chevrons slide along as it runs
+      ctx.lineCap = 'round';
+      segPath(x1, y1, x2, y2); ctx.lineWidth = 10; ctx.strokeStyle = '#1f2937'; ctx.stroke();
+      segPath(x1, y1, x2, y2); ctx.lineWidth = 7; ctx.strokeStyle = '#374151'; ctx.stroke();
+      ctx.lineCap = 'butt';
+      const sh = ((s.shift || 0) % 12 + 12) % 12, dir = (s.speed || 1) < 0 ? -1 : 1;
+      ctx.strokeStyle = s.wait && !s.on ? '#6b7280' : '#facc15'; ctx.lineWidth = 1.3;
+      ctx.save(); segPath(x1, y1, x2, y2); ctx.lineWidth = 7; ctx.restore();
+      for (let d = 6 + sh; d < len - 5; d += 12) {
+        const cx = x1 + ux * d, cy = y1 + uy * d;
+        ctx.beginPath();
+        ctx.moveTo(cx - ux * 2 * dir + nx * 2.4, cy - uy * 2 * dir + ny * 2.4);
+        ctx.lineTo(cx + ux * 1.5 * dir, cy + uy * 1.5 * dir);
+        ctx.lineTo(cx - ux * 2 * dir - nx * 2.4, cy - uy * 2 * dir - ny * 2.4);
+        ctx.stroke();
+      }
+      for (const [rx, ry] of [[x1, y1], [x2, y2]]) {
+        ctx.fillStyle = '#9ca3af'; ctx.beginPath(); ctx.arc(rx, ry, 4.2, 0, 7); ctx.fill();
+        ctx.fillStyle = '#4b5563'; ctx.beginPath(); ctx.arc(rx, ry, 1.6, 0, 7); ctx.fill();
+      }
+    } else if (mat === 'wood') {
       segPath(x1, y1, x2, y2); ctx.lineWidth = 8; ctx.strokeStyle = '#7c4a1e'; ctx.stroke();
       segPath(x1, y1, x2, y2); ctx.lineWidth = 5.5; ctx.strokeStyle = '#c98a4b'; ctx.stroke();
       ctx.lineWidth = 0.8; ctx.strokeStyle = 'rgba(124,74,30,.55)';
@@ -491,11 +602,98 @@
   }
 
   // draws a running world (or a level that is not running yet)
+  // ---------- machines
+  function drawGear(g, ghost) {
+    const r = g.r, teeth = Math.max(8, Math.round(r * 0.75)), ang = g.ang || 0;
+    const motor = !!g.motor, off = g.wait && !g.powered;
+    if (motor) {           // the motor box it sits on
+      rr(g.x - r * 0.75, g.y + r * 0.35, r * 1.5, r * 0.95, 3); ctx.fillStyle = off ? '#64748b' : '#ea580c'; ctx.fill();
+      text('⚡', g.x, g.y + r * 0.85, 7, '#fff7ed', 'center', 900);
+    }
+    ctx.save(); ctx.translate(g.x, g.y); ctx.rotate(ang);
+    ctx.beginPath();
+    for (let i = 0; i < teeth * 2; i++) {
+      const a0 = i / (teeth * 2) * Math.PI * 2, a1 = (i + 1) / (teeth * 2) * Math.PI * 2;
+      const rr2 = i % 2 ? r - 2.2 : r + 1.5;
+      ctx.lineTo(Math.cos(a0) * rr2, Math.sin(a0) * rr2); ctx.lineTo(Math.cos(a1) * rr2, Math.sin(a1) * rr2);
+    }
+    ctx.closePath();
+    ctx.fillStyle = motor ? '#f59e0b' : '#60a5fa'; ctx.fill();
+    ctx.strokeStyle = motor ? '#92400e' : '#1e3a8a'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = motor ? '#fcd34d' : '#bfdbfe';
+    ctx.beginPath(); ctx.arc(0, 0, r * 0.62, 0, 7); ctx.fill();
+    // spokes so you can see it turn
+    ctx.strokeStyle = motor ? '#b45309' : '#2563eb'; ctx.lineWidth = 2;
+    for (let k = 0; k < 3; k++) { const a = k * Math.PI * 2 / 3; segPath(0, 0, Math.cos(a) * r * 0.6, Math.sin(a) * r * 0.6); ctx.stroke(); }
+    // paddles
+    for (let a = 0; a < (g.arms || 0); a++) {
+      const an = a * Math.PI * 2 / g.arms, L = r + 18;
+      ctx.lineCap = 'round';
+      segPath(Math.cos(an) * r * 0.5, Math.sin(an) * r * 0.5, Math.cos(an) * L, Math.sin(an) * L);
+      ctx.lineWidth = 6; ctx.strokeStyle = '#7c4a1e'; ctx.stroke();
+      ctx.lineWidth = 3.6; ctx.strokeStyle = '#c98a4b'; ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+    ctx.restore();
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(g.x, g.y, 2.6, 0, 7); ctx.fill();
+    // which way it's turning: a little arrow above it
+    if (!ghost && Math.abs(g.w || 0) > 0.05) {
+      const cw = g.w > 0;
+      ctx.strokeStyle = 'rgba(15,23,42,.55)'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(g.x, g.y, r + 5, cw ? -2.4 : -0.74, cw ? -0.74 : -2.4, !cw); ctx.stroke();
+      const ea = -0.74 * (cw ? 1 : 0) + (cw ? 0 : -2.4), ex = g.x + Math.cos(ea) * (r + 5), ey = g.y + Math.sin(ea) * (r + 5);
+      const tx = cw ? -Math.sin(ea) : Math.sin(ea), ty = cw ? Math.cos(ea) : -Math.cos(ea);
+      ctx.fillStyle = 'rgba(15,23,42,.55)';
+      ctx.beginPath(); ctx.moveTo(ex + tx * 3, ey + ty * 3); ctx.lineTo(ex - ty * 2.5, ey + tx * 2.5); ctx.lineTo(ex + ty * 2.5, ey - tx * 2.5); ctx.fill();
+    }
+  }
+  function drawPulley(p) {
+    const wr = p.half;
+    // the hanger, the wheel (it turns as the rope runs) and the two ropes
+    ctx.strokeStyle = '#475569'; ctx.lineWidth = 2; segPath(p.x, P.FIELD.top, p.x, p.y); ctx.stroke();
+    const L = P.trayOf(p, -1), Rt = P.trayOf(p, 1);
+    ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1.4;
+    segPath(p.x - wr, p.y, L.cx, L.y - 14); ctx.stroke();
+    segPath(p.x + wr, p.y, Rt.cx, Rt.y - 14); ctx.stroke();
+    ctx.save(); ctx.translate(p.x, p.y); ctx.rotate((p.s || 0) / wr);
+    ctx.fillStyle = '#94a3b8'; ctx.beginPath(); ctx.arc(0, 0, wr, 0, 7); ctx.fill();
+    ctx.fillStyle = '#e2e8f0'; ctx.beginPath(); ctx.arc(0, 0, wr - 4, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2.2;
+    for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; segPath(0, 0, Math.cos(a) * (wr - 4), Math.sin(a) * (wr - 4)); ctx.stroke(); }
+    ctx.restore();
+    ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(p.x, p.y, wr, Math.PI, 0); ctx.stroke();
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(p.x, p.y, 3, 0, 7); ctx.fill();
+    for (const t of [L, Rt]) {
+      // a hanging tray: strings to its corners, a floor and two lips
+      ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1;
+      segPath(t.cx, t.y - 14, t.cx - 15, t.y - 6); ctx.stroke();
+      segPath(t.cx, t.y - 14, t.cx + 15, t.y - 6); ctx.stroke();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#7c4a1e'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.moveTo(t.cx - 15, t.y - 6); ctx.lineTo(t.cx - 15, t.y); ctx.lineTo(t.cx + 15, t.y); ctx.lineTo(t.cx + 15, t.y - 6); ctx.stroke();
+      ctx.strokeStyle = '#c98a4b'; ctx.lineWidth = 2.6; ctx.stroke();
+      ctx.lineCap = 'butt';
+    }
+  }
+  function drawButton(bt) {
+    const d = bt.down || 0;
+    rr(bt.x - 14, bt.y - 3, 28, 5, 2); ctx.fillStyle = '#475569'; ctx.fill();
+    rr(bt.x - 10, bt.y - 7 + d * 3, 20, 5, 2.5); ctx.fillStyle = d > 0.5 ? '#16a34a' : '#ef4444'; ctx.fill();
+    if (d < 0.5) text('PUSH', bt.x, bt.y + 7, 4.5, '#334155', 'center', 900);
+  }
+  function drawMachines(w, onlyLevel) {
+    for (const p of w.pulleys) if (!onlyLevel || !p.piece) drawPulley(p);
+    for (const g of w.gears) if (!onlyLevel || !g.piece) { g.powered = w.powered; drawGear(g); }
+    for (const bt of w.buttons) drawButton(bt);
+  }
+
   function drawWorld(w, opts) {
     opts = opts || {};
-    for (const s of w.segs) if (!s.goal && !s.fan) drawSeg(s);
+    for (const s of w.segs) if (!s.goal && !s.fan) { s.on = w.powered; drawSeg(s); }
     for (const g of w.goals) drawGoal(g);
     for (const sw of w.seesaws) drawSeesaw(sw);
+    drawMachines(w);
     for (const f of w.fans) drawFan(f);
     for (const c of w.circles) {
       if (c.magnet) continue;
@@ -612,6 +810,8 @@
     else if (p.kind === 'fan') drawFan({ x: p.x, y: p.y, a: p.a, on: !ghost, reach: P.PIECES.fan.reach, width: P.PIECES.fan.width });
     else if (p.kind === 'magnet') drawMagnet(p, true);
     else if (p.kind === 'seesaw') drawSeesaw({ x: p.x, y: p.y, half: P.PIECES.seesaw.len, ang: 0 });
+    else if (p.kind === 'gear' || p.kind === 'motor') drawGear({ x: p.x, y: p.y, r: P.PIECES[p.kind].r, motor: p.kind === 'motor' ? 1 : 0, ang: 0 }, true);
+    else if (p.kind === 'pulley') drawPulley({ x: p.x, y: p.y, half: P.PIECES.pulley.half, drop: P.PIECES.pulley.drop, s: 0, v: 0 });
     ctx.globalAlpha = 1;
     if (sel) {
       ctx.setLineDash([3, 3]); ctx.lineWidth = 1.5; ctx.strokeStyle = '#f59e0b';
@@ -629,11 +829,11 @@
         const ex = s.x2 - s.x1, ey = s.y2 - s.y1, L2 = ex * ex + ey * ey;
         const u = clamp(((x - s.x1) * ex + (y - s.y1) * ey) / L2, 0, 1);
         if (Math.hypot(x - (s.x1 + ex * u), y - (s.y1 + ey * u)) < 12) return p;
-      } else if (Math.hypot(x - p.x, y - p.y) < (p.kind === 'seesaw' ? 30 : 17)) return p;
+      } else if (Math.hypot(x - p.x, y - p.y) < (p.kind === 'seesaw' || p.kind === 'pulley' ? 36 : 18)) return p;
     }
     return null;
   }
-  function rotatable(kind) { return !!P.PIECES[kind].step && kind !== 'bumper' && kind !== 'magnet' && kind !== 'seesaw'; }
+  function rotatable(kind) { return !!P.PIECES[kind].step && !['bumper', 'magnet', 'seesaw', 'gear', 'motor', 'pulley'].includes(kind); }
   function turn(p, dir) {
     const step = P.rad(P.PIECES[p.kind].step || 15);
     p.a += step * dir;
@@ -641,7 +841,7 @@
     else { while (p.a > Math.PI / 2 + 0.01) p.a -= Math.PI; while (p.a <= -Math.PI / 2 + 0.01) p.a += Math.PI; }
     sfx.turn();
   }
-  function startAngle(kind) { return kind === 'fan' ? 0 : rotatable(kind) ? P.rad(15) : 0; }
+  function startAngle(kind) { return kind === 'fan' || kind === 'belt' ? 0 : rotatable(kind) ? P.rad(15) : 0; }
 
   // tray icons
   function drawIcon(kind, x, y, s) {
@@ -654,6 +854,8 @@
       else if (kind === 'fan') { ctx.scale(0.8, 0.8); drawFan({ x: -4, y: 0, a: 0, on: false }); }
       else if (kind === 'magnet') { ctx.scale(1.2, 1.2); drawMagnet({ x: 0, y: 2 }, false); }
       else if (kind === 'seesaw') { ctx.scale(0.4, 0.4); drawSeesaw({ x: 0, y: -4, half: 40, ang: -0.2 }); }
+      else if (kind === 'gear' || kind === 'motor') { ctx.scale(0.62, 0.62); drawGear({ x: 0, y: kind === 'motor' ? -3 : 0, r: 16, motor: kind === 'motor' ? 1 : 0, ang: now * (kind === 'motor' ? 1 : 0) }, true); }
+      else if (kind === 'pulley') { ctx.scale(0.24, 0.24); drawPulley({ x: 0, y: -30, half: 34, drop: 60, s: 10, v: 0 }); }
     }
     ctx.restore();
   }
@@ -870,6 +1072,10 @@
       ctx.fillStyle = '#818cf8'; ctx.beginPath(); ctx.arc(0, 0, 10, 0, 7); ctx.fill();
       ctx.strokeStyle = '#fde047'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(0, 0, 17, 5, -0.35, 0, 7); ctx.stroke();
       ctx.fillStyle = '#c7d2fe'; ctx.beginPath(); ctx.arc(-3, -3, 3, 0, 7); ctx.fill();
+    } else if (icon === 'gear') {
+      ctx.scale(0.55, 0.55);
+      drawGear({ x: -9, y: 4, r: 16, motor: 0, ang: now * 0.9 }, true);
+      drawGear({ x: 14.5, y: -10, r: 11, motor: 0, ang: -now * 0.9 * 16 / 11 + 0.3 }, true);
     } else if (icon === 'play') {
       drawSeg({ x1: -16, y1: 4, x2: 2, y2: 12, mat: 'wood' });
       drawBumper({ x: 10, y: -4, r: 6 });
@@ -885,7 +1091,7 @@
       const items = LABS.map((lab, i) => ({ lab, i })).concat([{ play: true }]);
       items.forEach((it, k) => {
         const row = k < 4 ? 0 : 1, col = row ? k - 4 : k;
-        const perRow = row ? 3 : 4;
+        const perRow = row ? items.length - 4 : 4;
         const x0 = (W - (perRow * cw + (perRow - 1) * gap)) / 2;
         const x = x0 + col * (cw + gap), y = 32 + row * (ch + 10);
         if (it.play) {
@@ -928,6 +1134,7 @@
     for (const s2 of wd.segs) if (!s2.goal && !s2.fan) drawSeg(s2);
     for (const g of wd.goals) drawGoal(g);
     for (const sw of wd.seesaws) drawSeesaw(sw);
+    drawMachines(wd);
     for (const f of wd.fans) drawFan(f);
     for (const c of wd.circles) if (c.mat === 'bumper') drawBumper(c);
     for (const d of level.drops || []) drawPipe(d);
@@ -1008,7 +1215,7 @@
     rr(x, y, w, h, 10); ctx.clip();
     const s = w / W;
     ctx.translate(x, y + h / 2 - (H / 2) * s - 0); ctx.scale(s, s);
-    drawBackground(space || demo.def.g === 0, 0, 0, W, H);
+    drawBackground(demo.def.g > 0 && demo.def.g < 0.5 ? demo.def.g : (space || demo.def.g === 0), 0, 0, W, H);
     drawWorld(demo.w);
     ctx.restore();
     rr(x, y, w, h, 10); ctx.lineWidth = 2; ctx.strokeStyle = 'rgba(30,58,138,.35)'; ctx.stroke();
@@ -1176,7 +1383,7 @@
   const LEVEL = {
     draw(dt) {
       const lab = LABS[LV.li], def = LV.def;
-      drawBackground(lab.space);
+      drawBackground(lab.space && (def.g || 0) > 0 ? def.g : lab.space);
       if (LV.mode === 'run' || LV.mode === 'oops' || LV.mode === 'win') {
         const w = LV.world;
         if (LV.mode === 'run') {
@@ -1206,6 +1413,7 @@
         for (const s of segs) if (!s.goal && !s.fan) drawSeg(s);
         for (const g of w.goals) drawGoal(g);
         for (const sw of w.seesaws) drawSeesaw(sw);
+        drawMachines(w, true);
         for (const c of w.circles) if (c.mat === 'bumper' && !c.piece) drawBumper(c);
         drawStarsInWorld(w.stars);
         for (const b of w.balls) { b.showHero = true; drawBall(b); if (b.tether) { ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.3; segPath(b.tether.x, b.tether.y, b.x, b.y); ctx.stroke(); ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(b.tether.x, b.tether.y, 3, 0, 7); ctx.fill(); drawBall(b); } }
@@ -1232,10 +1440,14 @@
       rr(gx, 4, gw, 14, 7); ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.fill();
       text(gtxt, gx + gw / 2, TOP / 2 + 0.5, 7, '#1e3a8a', 'center', 900);
       const got = LV.world ? LV.world.stars.filter((s) => s.got).length : 0;
-      for (let k = 0; k < 2; k++) drawStar(282 + k * 13, TOP / 2, 5, k < got);
+      // out of 3 on both rows: 1 for landing it + 1 for each star grabbed (the old row showed only
+      // the 2 grab-stars beside a BEST of 3, so it looked like 2 was the most)
+      const now3 = got + (LV.mode === 'win' ? 1 : 0);
+      text('NOW', 252, TOP / 2 + 0.5, 6, 'rgba(255,255,255,.8)', 'left', 900);
+      for (let k = 0; k < 3; k++) drawStar(274 + k * 10, TOP / 2, 4, k < now3);
       const best = save.stars[starKey(LV.li, LV.j)] || 0;
-      if (best) text('BEST', 318, TOP / 2 + 0.5, 7, 'rgba(255,255,255,.8)', 'left', 900);
-      for (let k = 0; k < best; k++) drawStar(343 + k * 9, TOP / 2, 3.5, true);
+      text('BEST', 310, TOP / 2 + 0.5, 6, 'rgba(255,255,255,.8)', 'left', 900);
+      for (let k = 0; k < 3; k++) drawStar(337 + k * 10, TOP / 2, 4, k < best);
       btn('tip', 378, 3, 30, 15, '?', { act: () => { LV.tip = true; say(def.tip); }, size: 9, r: 7 });
       if (def.sol && def.sol.length) {
         btn('hint', 412, 3, 34, 15, '💡', { act: () => { LV.hints = Math.min(def.sol.length, LV.hints + 1); stopIfRunning(); }, size: 8.5, r: 7, glow: LV.fails >= 2 && LV.hints === 0, disabled: LV.hints >= def.sol.length });
@@ -1378,7 +1590,8 @@
     { name: 'UPSIDE DOWN', g: -1, ms2: -9.8, icon: '🙃', note: 'pulls UP!' },
   ];
   const PG_BALLS = ['red', 'bowl', 'beach', 'steel', 'super', 'clay', 'balloon'];
-  const PG_BUILD = ['ramp', 'long', 'ice', 'carpet', 'tramp', 'bumper', 'fan', 'magnet', 'seesaw'];
+  const PG_BUILD = ['ramp', 'long', 'ice', 'carpet', 'tramp', 'bumper', 'fan', 'magnet', 'seesaw', 'spike'];
+  const PG_MACHINE = ['belt', 'motor', 'gear', 'pulley'];
   const PG_LEVEL = { segs: [[0, 234, 480, 234, 'wall'], [0, 24, 480, 24, 'wall'], [2, 24, 2, 234, 'wall'], [478, 24, 478, 234, 'wall']], bounds: false };
   const PG = { tab: 'balls', tool: 'red', grav: 0, trails: false, slow: false, placed: [], world: null, sel: null, drag: null, grab: null, tapSel: null };
   function pgRebuild() {
@@ -1391,7 +1604,7 @@
     enter() { if (!PG.world) { pgRebuild(); PG.world.balls.push(P.makeBall('red', 240, 60)); } say('This is the playground! Drop balls, build things, and change gravity.'); },
     draw(dt) {
       const space = GRAVS[PG.grav].g === 0;
-      drawBackground(space);
+      drawBackground(GRAVS[PG.grav].name === 'MOON' ? GRAVS[PG.grav].g : space);
       const w = PG.world;
       if (PG.grab) {
         const b = PG.grab;
@@ -1423,14 +1636,16 @@
       const tg = ctx.createLinearGradient(0, TRAY, 0, H);
       tg.addColorStop(0, '#1e293b'); tg.addColorStop(1, '#0f172a');
       ctx.fillStyle = tg; ctx.fillRect(0, TRAY, W, H - TRAY);
-      btn('tabA', 4, TRAY + 3, 44, 12, 'BALLS', { act: () => { PG.tab = 'balls'; PG.tool = 'red'; }, size: 7, r: 5, color: PG.tab === 'balls' ? '#fde047' : '#475569', text: PG.tab === 'balls' ? '#713f12' : '#e2e8f0', flat: true });
-      btn('tabB', 4, TRAY + 17, 44, 12, 'BUILD', { act: () => { PG.tab = 'build'; PG.tool = 'ramp'; }, size: 7, r: 5, color: PG.tab === 'build' ? '#fde047' : '#475569', text: PG.tab === 'build' ? '#713f12' : '#e2e8f0', flat: true });
-      const list = PG.tab === 'balls' ? PG_BALLS : PG_BUILD;
+      [['balls', 'BALLS', 'red'], ['build', 'BUILD', 'ramp'], ['machine', 'MACHINES', 'belt']].forEach(([id, label, first], i) => {
+        btn('tab' + id, 3, TRAY + 2 + i * 10.3, 46, 9.6, label, { act: () => { PG.tab = id; PG.tool = first; }, size: 6, r: 4,
+          color: PG.tab === id ? '#fde047' : '#475569', text: PG.tab === id ? '#713f12' : '#e2e8f0', flat: true });
+      });
+      const list = PG.tab === 'balls' ? PG_BALLS : PG.tab === 'machine' ? PG_MACHINE : PG_BUILD;
       list.forEach((k, i) => {
-        const x = 52 + i * 33;
-        btn('t' + k, x, TRAY + 3, 30, 26, '', {
+        const x = 52 + i * 31;
+        btn('t' + k, x, TRAY + 3, 29, 26, '', {
           act: () => { PG.tool = k; sfx.click(); }, color: PG.tool === k ? '#fde68a' : 'rgba(255,255,255,.92)', flat: true, r: 6,
-          draw: (bx, by) => drawIcon(k, bx + 15, by + 13, 0.8),
+          draw: (bx, by) => drawIcon(k, bx + 14.5, by + 13, 0.8),
         });
       });
       if (PG.sel && !PG.drag) {
@@ -1440,7 +1655,7 @@
         }
         btn('del', 440, TRAY + 4, 34, 25, '✕', { act: () => this.remove(), size: 12, r: 8, color: '#fecaca', text: '#991b1b', edge: '#b91c1c' });
       } else {
-        const tip = PG.tab === 'balls' ? 'Tap to drop a ball. Grab one to throw it!' : 'Tap to build. Drag to move.';
+        const tip = PG.tab === 'balls' ? 'Tap to drop a ball. Grab one to throw it!' : PG.tab === 'machine' ? 'Gears that touch a MOTOR turn too!' : 'Tap to build. Drag to move.';
         const lines = wrap(tip, 100, 7);
         lines.forEach((l, i) => text(l, 422, TRAY + 11 + i * 9, 7, '#cbd5e1', 'center', 800));
       }
