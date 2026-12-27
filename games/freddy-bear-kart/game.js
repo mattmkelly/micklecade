@@ -70,7 +70,7 @@
     { id: 'crown', name: 'GOLD CROWN', cost: 110 },
   ];
 
-  const defaultSave = { coins: 0, bestTimes: {}, isoGhosts: {}, trophies: {}, skin: 'classic', hat: 'cap', driver: 'freddy' };
+  const defaultSave = { coins: 0, bestTimes: {}, isoGhosts: {}, trophies: {}, skin: 'classic', hat: 'cap', driver: 'freddy', steer: 'screen', my: null };
   let save = loadSave();
 
   function loadSave() {
@@ -170,6 +170,7 @@
       name: 'SUNNY MEADOW',
       sub: 'Hop the hills &amp; squelch through the mud',
       theme: 'meadow',
+      hazards: ['haybale', 'scarecrow', 'haybale'],
       width: 160,
       ground: '#7ccf5a', groundAlt: '#72c450',
       road: '#b98f5c', roadEdge: '#6e5232', curb: ['#ffffff', '#e0402a'],
@@ -184,6 +185,7 @@
       name: 'TREASURE COVE',
       sub: 'Pirate gold, sandy jumps &amp; splashy puddles',
       theme: 'treasure',
+      hazards: ['crab', 'sandcastle', 'crab'],
       width: 150,
       ground: '#e8c86a', groundAlt: '#dfbd5c',
       road: '#c9a24a', roadEdge: '#8a6b25', curb: ['#e0402a', '#ffffff'],
@@ -199,6 +201,7 @@
       name: 'SNOW TO SURF',
       sub: 'Jump the snow drifts down to a sunny beach',
       theme: 'snowbeach',
+      hazards: ['snowball', 'blizzard', 'snowball', 'crab'],
       width: 155,
       ground: '#f2f7fb', groundAlt: '#e6eef5',
       road: '#b9c6d2', roadEdge: '#8fa0b0', curb: ['#2f6fd8', '#ffffff'],
@@ -214,6 +217,7 @@
       name: 'JUNGLE JUMPS',
       sub: 'Twisty vines, big jumps &amp; river splashes',
       theme: 'jungle',
+      hazards: ['boulder', 'tornado', 'boulder'],
       width: 152,
       ground: '#3f9a48', groundAlt: '#38903f',
       road: '#a07f4e', roadEdge: '#5a4022', curb: ['#ffd23f', '#2f8f45'],
@@ -228,6 +232,7 @@
       name: 'CANDY CANYON',
       sub: 'Chocolate roads, gumdrops &amp; sticky syrup',
       theme: 'candy',
+      hazards: ['gumball', 'gumdrop', 'gumball'],
       width: 156,
       ground: '#ffc4e1', groundAlt: '#ffb6d9',
       road: '#7a4a2a', roadEdge: '#4a2a14', curb: ['#ffffff', '#ff3f7f'],
@@ -242,6 +247,7 @@
       name: 'SPOOKY HOLLOW',
       sub: 'Pumpkins, gravestones &amp; green slime',
       theme: 'spooky',
+      hazards: ['rollpumpkin', 'scarecrow', 'rollpumpkin'],
       width: 154,
       ground: '#3e3a56', groundAlt: '#38344e',
       road: '#5e5870', roadEdge: '#22202c', curb: ['#ff8a2b', '#222222'],
@@ -256,6 +262,7 @@
       name: 'MOON BOUNCE',
       sub: 'Low gravity: the jumps go WAY up!',
       theme: 'moon',
+      hazards: ['meteor', 'asteroid', 'meteor'],
       width: 162,
       ground: '#b9b6c8', groundAlt: '#aeaabf',
       road: '#4a4660', roadEdge: '#2a2640', curb: ['#4ff0ff', '#ff4fd8'],
@@ -271,6 +278,7 @@
       name: 'VOLCANO PASS',
       sub: 'Jump the lava &amp; dodge the lava bombs!',
       theme: 'volcano',
+      hazards: ['boulder', 'meteor', 'boulder'],
       width: 158,
       ground: '#4a2f28', groundAlt: '#42291f',
       road: '#5c5148', roadEdge: '#2e2620', curb: ['#ffd23f', '#222222'],
@@ -282,8 +290,25 @@
       volcano: { x: 1100, y: 780, r: 190 },
       lavaBombs: true,
     },
+    {
+      id: 'west',
+      name: 'DUSTY GULCH',
+      sub: 'Tumbleweeds, cactus &amp; twirly tornadoes',
+      theme: 'west',
+      width: 158,
+      ground: '#e2ad6e', groundAlt: '#d9a263',
+      road: '#a8683a', roadEdge: '#6a3a1c', curb: ['#ffffff', '#c0392b'],
+      pool: 'mud', dust: '#e8c48c', outer: ['#c9824a', '#c07a42'],
+      seed: 131,
+      points: [ {x:260,y:700},{x:420,y:360},{x:820,y:230},{x:1240,y:300},{x:1620,y:210},{x:1950,y:420},{x:1920,y:800},{x:1580,y:930},{x:1420,y:1200},{x:1040,y:1330},{x:640,y:1260},{x:340,y:1040} ],
+      obstacle: 'crate',
+      obstacleCount: 8,
+      hazards: ['tumbleweed', 'cactus', 'tornado', 'tumbleweed'],
+    },
   ];
   const trackDef = (id) => TRACK_DEFS.find((d) => d.id === id);
+  // the builder's name for each world
+  const WORLD_NAMES = { meadow: 'MEADOW', treasure: 'PIRATE BEACH', snowbeach: 'SNOW', jungle: 'JUNGLE', candy: 'CANDY', spooky: 'SPOOKY', moon: 'MOON', volcano: 'VOLCANO', west: 'WILD WEST' };
 
   // Grand Prix: race every track in a cup; points for every finish, a trophy for the top 3
   const CUPS = [
@@ -319,9 +344,18 @@
   }
 
   // nearest spot on the road: segment, how far along it, and signed distance to the right
-  function locate(t, x, y) {
+  // (`near`: on a built track with crossroads, stay on the bit of road the kart was already on)
+  function locate(t, x, y, near) {
+    if (near != null) {
+      const l = locateIn(t, x, y, near - 12, near + 12);
+      if (l.dist < t.width / 2 + 8) return l;
+    }
+    return locateIn(t, x, y, 0, t.n - 1);
+  }
+  function locateIn(t, x, y, from, to) {
     let best = 1e18, bi = 0, bf = 0, side = 1;
-    for (let i = 0; i < t.n; i++) {
+    for (let q = from; q <= to; q++) {
+      const i = ((q % t.n) + t.n) % t.n;
       const a = t.center[i], b = t.center[(i + 1) % t.n];
       const dx = b.x - a.x, dy = b.y - a.y;
       const L2 = dx * dx + dy * dy || 1;
@@ -335,11 +369,169 @@
     return { idx: bi, f: bf, dist, lat: dist * side };
   }
 
-  const tracks = TRACK_DEFS.map(buildTrack);
-  const trackById = (id) => tracks.find((t) => t.id === id);
+  // ---------- Hazards: each world's own things in the road (the same ones as Kart 3D) ----------
+  // post: stands still, a pair a little apart, one each side (steer round them)
+  // roller: rolls (or scuttles) from one side of the road to the other and back
+  // twister: wanders from side to side; drive in and it whirls you up and drops you further on
+  // dropper: a glowing ring on the road shows where a meteor is about to land
+  // Hitting one is a gentle spin-out. `w` is how quickly a roller goes back and forth.
+  const HAZARDS = {
+    haybale:    { type: 'roller', r: 17, w: 0.62, name: 'HAY BALE' },
+    scarecrow:  { type: 'post', r: 11, tall: 46, name: 'SCARECROW' },
+    crab:       { type: 'roller', r: 14, w: 0.55, name: 'CRAB' },
+    sandcastle: { type: 'post', r: 18, tall: 40, name: 'SANDCASTLE' },
+    snowball:   { type: 'roller', r: 20, w: 0.66, name: 'SNOWBALL' },
+    blizzard:   { type: 'twister', r: 22, cols: ['#d4ebff', '#6fa8e0'], name: 'BLIZZARD' },
+    gumball:    { type: 'roller', r: 16, w: 0.72, name: 'GUMBALL' },
+    gumdrop:    { type: 'post', r: 17, tall: 26, name: 'GUMDROP' },
+    meteor:     { type: 'dropper', r: 38, name: 'METEOR' },
+    asteroid:   { type: 'roller', r: 18, w: 0.48, float: 8, name: 'ASTEROID' },
+    tumbleweed: { type: 'roller', r: 16, w: 0.76, name: 'TUMBLEWEED' },
+    cactus:     { type: 'post', r: 12, tall: 48, name: 'CACTUS' },
+    tornado:    { type: 'twister', r: 22, cols: ['#d8b890', '#a88a6c'], name: 'TORNADO' },
+    // two of our own, for the worlds Kart 3D doesn't have
+    boulder:    { type: 'roller', r: 19, w: 0.6, name: 'BOULDER' },
+    rollpumpkin: { type: 'roller', r: 17, w: 0.64, name: 'PUMPKIN' },
+  };
+  // each world's hazards, in the order of the builder's cards. A built track keeps a slot
+  // (hazA = the world's first one...), so changing its world swaps in that world's own
+  const THEME_HAZ = {
+    meadow: ['haybale', 'scarecrow'], treasure: ['crab', 'sandcastle'], snowbeach: ['snowball', 'blizzard', 'crab'],
+    jungle: ['boulder', 'tornado'], candy: ['gumball', 'gumdrop'], spooky: ['rollpumpkin', 'scarecrow'],
+    moon: ['meteor', 'asteroid'], volcano: ['boulder', 'meteor'], west: ['tumbleweed', 'cactus', 'tornado'],
+  };
+  const HAZ_SLOTS = ['hazA', 'hazB', 'hazC'];
+  const slotHaz = (theme, slot) => (THEME_HAZ[theme] || [])[HAZ_SLOTS.indexOf(slot)] || null;
+  const SPIN_T = 0.9, DROP_T = 3.8, TWIST_T = 1.25;
+
+  // put a hazard on the road around float position s
+  function addHazard(t, kind, s, n) {
+    const H = HAZARDS[kind], hw = t.width / 2, side = n % 2 ? 1 : -1;
+    const add = (ds, lat, phase) => {
+      const h = { kind, type: H.type, r: H.r, s: s + ds, i: s + ds, lat, phase, t: 0, c: 0, x: 0, y: 0, z: 0, rot: 0, n: t.hazards.length, boom: false };
+      const p = tp(t, h.s, lat);
+      h.x = p.x; h.y = p.y;
+      t.hazards.push(h);
+    };
+    if (H.type === 'post') { add(-2, side * hw * 0.5, 0); add(2, -side * hw * 0.5, 0); }
+    else if (H.type === 'roller') { add(-2.5, 0, 0); add(2.5, 0, Math.PI); }
+    else if (H.type === 'dropper') { add(-2.5, 0, 0); add(2.5, 0, 1.8); }
+    else add(0, 0, n * 1.3);
+  }
+
+  // the built-in tracks: spread round the lap, clear of the start, jumps, pads and cans
+  function scatterHazards(t, kinds, used) {
+    const n = t.n;
+    const free = (i, m) => {
+      if (i < 16 || i > n - 14 || t.hazards.some((h) => Math.abs(cyc(h.i, i, n)) < 12)) return false;
+      for (let j = i - m; j <= i + m; j++) if (used[((j % n) + n) % n]) return false;
+      return true;
+    };
+    kinds.forEach((kind, k) => {
+      const want = Math.round(n * (k + 0.5) / kinds.length);
+      for (const m of [5, 3]) {
+        for (let o = 0; o < n / 2; o++) {
+          const i = free(want + o, m) ? want + o : free(want - o, m) ? want - o : -1;
+          if (i >= 0) { addHazard(t, kind, i, k); return; }
+        }
+      }
+    });
+    t.obstacles = t.obstacles.filter((o) => !t.hazards.some((h) => Math.abs(cyc(o.i, h.i, n)) < 3.5));
+  }
+
+  function resetHazards(t) {
+    for (const h of t.hazards) { h.t = 0; h.c = 0; h.rot = 0; h.boom = false; }
+    moveHazards(t, 0);
+  }
+
+  function moveHazards(t, dt) {
+    const hw = t.width / 2;
+    for (const h of t.hazards) {
+      const H = HAZARDS[h.kind];
+      h.t += dt;
+      if (h.type === 'post') continue;
+      if (h.type === 'dropper') {
+        // rest, the ring shows, it falls, BOOM, rest
+        const was = h.c;
+        h.c = (h.t + h.phase) % DROP_T;
+        if (h.c >= 1.4 && was < 1.4) h.lat = (Math.random() - 0.5) * hw * 1.4;
+        h.boom = was < 3 && h.c >= 3;
+        h.z = h.c >= 2.3 && h.c < 3 ? (3 - h.c) / 0.7 * 330 : -1; // -1: nothing in the sky
+      } else if (h.type === 'twister') {
+        h.lat = hw * 0.62 * Math.sin(h.t * 0.55 + h.phase);
+      } else {
+        const a = h.t * H.w + h.phase, amp = hw + 34, vl = amp * H.w * Math.cos(a);
+        h.lat = amp * Math.sin(a);
+        const N = t.N[((Math.floor(h.s) % t.n) + t.n) % t.n];
+        h.rot += (N.x - N.y) * vl * dt / h.r * 1.2;
+        h.z = H.float ? H.float + Math.sin(h.t * 1.6) * 3
+          : h.kind === 'tumbleweed' ? Math.abs(Math.sin(h.t * 4.5 + h.phase)) * 12
+          : h.kind === 'gumball' ? Math.abs(Math.sin(h.t * 6 + h.phase)) * 5 : 0;
+      }
+      const p = tp(t, h.s, h.lat);
+      h.x = p.x; h.y = p.y;
+      if (h.boom && dt && onScreen(P(h.x, h.y), 60)) {
+        puff(h.x, h.y, 4, '#ff8a2e', 12, 130, 170, 0.6, 3.5);
+        puff(h.x, h.y, 4, '#ffe14f', 8, 90, 130, 0.5, 3);
+        beep(80, 0.25, 'sawtooth', 0.09);
+      }
+      if (h.type === 'twister' && dt && Math.random() < dt * 14 && onScreen(P(h.x, h.y))) puff(h.x, h.y, 3, H.cols[h.n % 2], 1, 60, 90, 0.6, 2.5);
+    }
+  }
+
+  // a gentle spin-out
+  function spinOut(k, name) {
+    if (k.bumpCd > 0 || k.twist) return;
+    k.speed = Math.max(45, k.speed * 0.35); k.boost = 0;
+    k.spin = SPIN_T; k.bump = 0.5; k.bumpCd = 1.6;
+    k.rollV += 5; k.leanV += 4;
+    puff(k.x, k.y, 8, '#ffffff', 8, 60, 90, 0.5);
+    if (k === kart) { sfxCrash(); shake = 0.2; popup(k.x, k.y, name + '!', '#ff9d3f'); }
+  }
+
+  function hitHazards(k) {
+    if (k.twist) return;
+    for (const h of track.hazards) {
+      const H = HAZARDS[h.kind], dx = k.x - h.x, dy = k.y - h.y, d = Math.hypot(dx, dy) || 0.001;
+      if (h.type === 'dropper') {
+        if (h.boom && d < h.r + 8 && k.z < 20) spinOut(k, H.name);
+        continue;
+      }
+      if (d > h.r + 12) continue;
+      if (h.type === 'twister') {
+        if (k.z > 60 || k.bumpCd > 0) continue;
+        k.twist = { t: 0, s: k.idx + k.f, lat: k.lat };
+        k.ramp = null; k.boost = 0; k.spin = 0;
+        if (k === kart) { [300, 420, 560, 740, 980].forEach((f, i) => beep(f, 0.18, 'triangle', 0.09, i * 0.12)); popup(k.x, k.y, 'WHEEEE!', '#4ff0ff'); }
+        return;
+      }
+      if (h.type === 'roller' ? k.z > h.z + h.r * 1.6 : k.z > H.tall) continue; // flew right over it
+      if (h.type === 'post') { k.x = h.x + dx / d * (h.r + 12); k.y = h.y + dy / d * (h.r + 12); } // solid
+      spinOut(k, H.name);
+    }
+  }
+
+  // up in the twister: carried a little way along the road, round and round, then dropped
+  function stepTwist(k, dt) {
+    const w = k.twist, t = track;
+    w.t += dt;
+    const f = Math.min(1, w.t / TWIST_T), s = w.s + 7 * f, lat = w.lat * (1 - f);
+    const p = tp(t, s, lat), n = t.n, i = Math.floor(s);
+    k.x = p.x; k.y = p.y; k.z = Math.sin(f * Math.PI) * 78;
+    k.idx = ((i % n) + n) % n; k.f = s - i; k.lat = lat;
+    k.a = t.headingAt(k.idx); k.groundZ = 0; k.onRoad = true; k.inPool = false; k.speed = 150;
+    k.arms = 1; k.drop = 2.5; k.pitch *= 0.9;
+    if (Math.random() < dt * 30) puff(k.x, k.y, Math.max(0, k.z - 10), '#ffffff', 1, 40, 20, 0.4, 2);
+    if (f >= 1) {
+      k.twist = null; k.z = 0; k.vz = 0; k.air = 0; k.spin = 0.5; k.bumpCd = 2; k.sqV -= 5; k.pitchV = 0;
+      puff(k.x, k.y, 0, t.dust || '#d8c8a0', 10, 70, 60, 0.45);
+      if (k === kart) { sfxLand(); shake = 0.2; }
+    }
+  }
+
 
   function buildTrack(def) {
-    const center = smoothLoop(def.points);
+    const center = def.center || smoothLoop(def.points);
     const n = center.length;
     const wrap = (i) => ((i % n) + n) % n;
     const headingAt = (i) => {
@@ -352,7 +544,7 @@
       return { x: -Math.sin(h), y: Math.cos(h) };
     });
     const segLen = center.map((a, i) => { const b = center[wrap(i + 1)]; return Math.hypot(b.x - a.x, b.y - a.y); });
-    const t = { ...def, center, n, N, segLen, headingAt, roadAlt: shade(def.road, 0.92), grav: GRAVITY * (def.gravity || 1) };
+    const t = { ...def, center, n, N, segLen, headingAt, roadAlt: shade(def.road, 0.92), grav: GRAVITY * (def.gravity || 1), hazards: [], blockKind: def.theme === 'snowbeach' ? 'rock' : def.obstacle };
     const hw = def.width / 2;
     const rng = makeRng(def.seed);
 
@@ -366,6 +558,9 @@
       }
     };
 
+    const pieces = def.custom ? placePieces(t, def.custom, def.cellAt) : autoPieces();
+
+    function autoPieces() {
     // ---- jumps go on the straightest bits of road ----
     const turnAt = (i) => Math.abs(angDiff(headingAt(i + 3), headingAt(i - 3)));
     const roughAt = (i) => { let m = 0; for (let j = i - 3; j <= i + 10; j++) m = Math.max(m, turnAt(j)); return m; };
@@ -442,6 +637,10 @@
       const p = tp(t, i, lat);
       obstacles.push({ x: p.x, y: p.y, i, lat, a: headingAt(i), r: def.obstacle === 'ice' ? 38 : 20, kind: def.obstacle });
     }
+    Object.assign(t, { obstacles });
+    scatterHazards(t, def.hazards || [], used);
+    return { ramps, pools, boosts, nitros, coins, obstacles: t.obstacles };
+    }
 
     // scenery, scattered off-road
     const decor = [];
@@ -454,11 +653,16 @@
       const x = bounds.minX - pad + rng() * (bounds.maxX - bounds.minX + pad * 2);
       const y = bounds.minY - pad + rng() * (bounds.maxY - bounds.minY + pad * 2);
       if (distToCenter(center, x, y) < def.width * 0.75 + 40) continue;
+      if (def.custom && Object.keys(def.custom.props).some((k) => { const c = k.split(','); return Math.hypot(x - c[0] * CELL, y - c[1] * CELL) < 70; })) continue;
       if (def.volcano && Math.hypot(x - def.volcano.x, y - def.volcano.y) < def.volcano.r + 40) continue;
       decor.push({ x, y, kind: pickDecor(def.theme, y, bounds, rng), s: 0.8 + rng() * 0.6 });
     }
 
-    return Object.assign(t, { ramps, pools, boosts, nitros, coins, obstacles, decor, bounds });
+    if (def.custom) {
+      const kinds = DECOR[def.theme];
+      for (const key in def.custom.props) { const c = key.split(','); decor.push({ x: c[0] * CELL, y: c[1] * CELL, kind: kinds[def.custom.props[key] % kinds.length], s: 1.9 }); }
+    }
+    return Object.assign(t, pieces, { decor, bounds });
   }
 
   function pickDecor(theme, y, bounds, rng) {
@@ -469,6 +673,7 @@
       if (frac < 0.5) return r < 0.7 ? 'pine' : 'snowrock';   // mountain half
       return r < 0.55 ? 'palm' : r < 0.8 ? 'umbrella' : 'rockS'; // beach half
     }
+    if (theme === 'west') return r < 0.4 ? 'cactus' : r < 0.6 ? 'rockS' : r < 0.78 ? 'mesa' : r < 0.9 ? 'skull' : 'barrel';
     if (theme === 'meadow') return r < 0.35 ? 'tree' : r < 0.65 ? 'flower' : r < 0.8 ? 'bush' : 'hay';
     if (theme === 'jungle') return r < 0.3 ? 'palm' : r < 0.55 ? 'tree' : r < 0.85 ? 'bush' : 'flower';
     if (theme === 'candy') return r < 0.35 ? 'lollipop' : r < 0.65 ? 'candycane' : 'gumdrop';
@@ -485,6 +690,121 @@
     }
     return best;
   }
+
+  const DECOR = {
+    meadow: ['tree', 'flower', 'bush', 'hay'], treasure: ['palm', 'chest', 'barrel', 'rockS'], snowbeach: ['pine', 'snowrock', 'palm', 'umbrella'],
+    jungle: ['palm', 'tree', 'bush', 'flower'], candy: ['lollipop', 'candycane', 'gumdrop'], spooky: ['deadtree', 'grave', 'pumpkin', 'ghostie'],
+    moon: ['crystal', 'crater', 'moonrock'], volcano: ['lavarock', 'deadtree', 'rockS'], west: ['cactus', 'mesa', 'skull', 'barrel'],
+  };
+  const tracks = TRACK_DEFS.map(buildTrack);
+  const trackById = (id) => tracks.find((t) => t.id === id);
+
+  // ---------- Tracks you build ----------
+  // A drawing is squares on a GW x GH grid (cells, in driving order from the flag), one piece
+  // per road square (extras, by square number) and big things on empty squares (props).
+  const GW = 11, GH = 7, CELL = 260, MIN_CELLS = 8, PER = 9;
+  const blankTrack = () => ({ name: '', theme: 'meadow', cells: [[2, 5]], closed: false, extras: {}, props: {} });
+  const cleanName = (s) => String(s || '').toUpperCase().replace(/[^A-Z0-9 !?.\-]/g, '').slice(0, 16);
+  function goodTrack(m) {
+    const ok = m && Array.isArray(m.cells) && m.cells.length && trackDef(m.theme) &&
+      m.cells.every((c) => Array.isArray(c) && c[0] >= 0 && c[0] < GW && c[1] >= 0 && c[1] < GH);
+    return ok ? { ...blankTrack(), ...m, name: cleanName(m.name), extras: m.extras || {}, props: m.props || {} } : blankTrack();
+  }
+  save.my = [0, 1, 2].map((i) => goodTrack((save.my || [])[i]));
+  const sameCell = (a, b) => a[0] === b[0] && a[1] === b[1];
+  const cellIdx = (m, x, y) => m.cells.findIndex((c) => c[0] === x && c[1] === y);
+  const isCross = (m, i) => m.cells.some((c, j) => j !== i && sameCell(c, m.cells[i]));
+  const isStraight = (m, i) => { const a = m.cells[i - 1], b = m.cells[i + 1]; return !!a && !!b && (a[0] === b[0] || a[1] === b[1]); };
+  const myName = (slot) => save.my[slot].name || 'MY TRACK ' + (slot + 1);
+
+  // the middle of the road through the squares: straight runs and round corners, evened out
+  function roadLine(cells) {
+    const n = cells.length, raw = [];
+    for (let i = 0; i < n; i++) {
+      const p = cells[(i - 1 + n) % n], c = cells[i], q = cells[(i + 1) % n];
+      const a = { x: (p[0] + c[0]) / 2, y: (p[1] + c[1]) / 2 }, b = { x: (c[0] + q[0]) / 2, y: (c[1] + q[1]) / 2 };
+      const straight = p[0] === q[0] || p[1] === q[1], o = { x: a.x + b.x - c[0], y: a.y + b.y - c[1] };
+      for (let k = 0; k < PER; k++) {
+        const f = k / PER, th = f * Math.PI / 2;
+        raw.push(straight ? { x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f }
+          : { x: o.x + (c[0] - b.x) * Math.cos(th) + (c[0] - a.x) * Math.sin(th), y: o.y + (c[1] - b.y) * Math.cos(th) + (c[1] - a.y) * Math.sin(th) });
+      }
+    }
+    let pts = raw;
+    for (let pass = 0; pass < 8; pass++) {
+      pts = pts.map((p, i) => {
+        const a = pts[(i - 1 + pts.length) % pts.length], b = pts[(i + 1) % pts.length];
+        return { x: p.x / 2 + (a.x + b.x) / 4, y: p.y / 2 + (a.y + b.y) / 4 };
+      });
+    }
+    return pts;
+  }
+  // the same line in the world, in even steps, starting on the flag; cellAt[i] = where square i is
+  function customLine(my) {
+    const line = roadLine(my.cells).map((p) => ({ x: p.x * CELL, y: p.y * CELL })), m = line.length, cum = [0];
+    for (let i = 0; i < m; i++) cum.push(cum[i] + Math.hypot(line[(i + 1) % m].x - line[i].x, line[(i + 1) % m].y - line[i].y));
+    const total = cum[m], n = Math.round(total / 29), half = PER >> 1, start = cum[half], center = [];
+    let j = 0;
+    for (let i = 0; i < n; i++) {
+      const d = (start + i * total / n) % total;
+      if (d < cum[j]) j = 0;
+      while (cum[j + 1] < d) j++;
+      const f = (d - cum[j]) / (cum[j + 1] - cum[j] || 1), a = line[j], b = line[(j + 1) % m];
+      center.push({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+    }
+    return { center, cellAt: my.cells.map((_, i) => (cum[i * PER + half] - start) / total * n) };
+  }
+  // the pieces the builder put on the road
+  function placePieces(t, my, cellAt) {
+    const hw = t.width / 2, n = t.n;
+    const out = { ramps: [], pools: [], boosts: [], nitros: [], coins: [], obstacles: [] };
+    const block = (kind, s, lat, r) => {
+      const p = tp(t, s, lat), i = ((Math.round(s) % n) + n) % n;
+      out.obstacles.push({ x: p.x, y: p.y, i, lat, a: t.headingAt(i), r, kind });
+    };
+    t.hazards = [];
+    for (const key of Object.keys(my.extras).sort((a, b) => a - b)) {
+      const i = +key, kind = my.extras[key], c = Math.round(cellAt[i]);
+      if (!canPut(my, kind, i)) continue;
+      if (kind === 'jump') out.ramps.push({ i: c - 1 });
+      else if (kind === 'puddle') out.pools.push({ i: c - 1 });
+      else if (kind === 'boost') out.boosts.push({ i: c - 1, lat: 0, hw: hw * 0.55 });
+      else if (kind === 'nitro') { const p = tp(t, c, 0); out.nitros.push({ i: c, x: p.x, y: p.y, respawn: 0 }); }
+      else if (kind === 'coins') for (let k = -2; k <= 2; k++) { const p = tp(t, c + k * 1.8, Math.sin(k + i) * hw * 0.35); out.coins.push({ x: p.x, y: p.y, z: 0, taken: false }); }
+      else if (kind === 'ice') for (let k = -1; k <= 1; k++) block('ice', c + k * 2.6, k * hw * 0.42, 38);
+      else if (kind === 'block') { block(t.blockKind, c - 2, hw * 0.55, 20); block(t.blockKind, c + 2, -hw * 0.55, 20); }
+      else { const hz = slotHaz(t.theme, kind); if (hz) addHazard(t, hz, c, i); }
+    }
+    return out;
+  }
+  // may this piece go on road square i? (the squares at the start stay clear for the grid)
+  const canPut = (m, kind, i) => i >= 1 && i <= m.cells.length - 2 && !isCross(m, i) && (kind !== 'jump' || isStraight(m, i));
+
+  const myCache = [null, null, null];
+  function customTrack(slot) {
+    const my = save.my[slot];
+    if (!my.closed) return null;
+    const sig = JSON.stringify(my);
+    if (myCache[slot] && myCache[slot].sig === sig) return myCache[slot].t;
+    const base = trackDef(my.theme), line = customLine(my);
+    const def = { ...base, ...line, id: 'my' + slot, order: 20 + slot, name: myName(slot), sub: 'You built this one!', custom: my, width: 150, seed: base.seed + slot };
+    if (my.theme === 'snowbeach') def.rockCols = ['#8fa0b0', '#ffffff'];
+    if (base.volcano) def.volcano = volcanoSpot(line.center, base.volcano.r);
+    const t = buildTrack(def);
+    myCache[slot] = { sig, t };
+    return t;
+  }
+  // the volcano goes in the roomiest gap inside the loop, or behind the far corner
+  function volcanoSpot(center, r) {
+    let best = null, bd = r + 110;
+    for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) {
+      const d = distToCenter(center, x * CELL, y * CELL);
+      if (d > bd) { bd = d; best = { x: x * CELL, y: y * CELL, r }; }
+    }
+    return best || { x: Math.min(...center.map((p) => p.x)) - r - 80, y: Math.min(...center.map((p) => p.y)) - r - 80, r };
+  }
+  // every track you can pick: the built-in ones, then your finished ones
+  const pickList = () => [...tracks, ...[0, 1, 2].map(customTrack).filter(Boolean)];
 
   // ---------- Racers ----------
   // pick any of them in the garage; the other three are your rivals
@@ -528,6 +848,7 @@
   let menuMode = 'race', raceMode = 'race', gp = null;
   // demo: the race behind the menus is running (it never saves, scores or makes a sound)
   let demo = false, muted = false, demoCamT = 0, demoFocus = 0;
+  let raceFrom = 'tracks'; // where RACE was pressed: the track cards or the builder
   let realTrack = null, realMode = 'race'; // the last race you actually drove
   let kart, rivals = [], karts = [], ghost, race, minimap;
   let particles = [], popups = [];
@@ -540,7 +861,7 @@
       x: p.x, y: p.y, z: 0, vz: 0, groundZ: 0, a: t.headingAt(s), speed: 0,
       boost: 0, bump: 0, bumpCd: 0, grip: 1, idx: s, f: 0, lat: 0, onRoad: true, inPool: false,
       lap: 0, cp: [true, true, true], done: false, finishTime: 0, ramp: null, air: 0,
-      nitro: rival ? 0 : 1, capMul: 1, rival, look: rival ? rival.look : null,
+      nitro: rival ? 0 : 1, capMul: 1, spin: 0, twist: null, rival, look: rival ? rival.look : null,
       lane: latF * t.width, laneTimer: 2 + Math.random() * 2, steerCmd: 0, brakeCmd: false,
       pitch: 0, pitchV: 0, roll: 0, rollV: 0, sq: 1, sqV: 0, lean: 0, leanV: 0, side: 0, arms: 0, drop: 0,
     };
@@ -557,6 +878,7 @@
     karts = [...rivals, kart];
     t.coins.forEach((c) => c.taken = false);
     t.nitros.forEach((q) => q.respawn = 0);
+    resetHazards(t);
     race = {
       state: 'countdown', countdown: 3.999, time: 0, coinsGot: 0, order: [],
       bombs: [], bombTimer: 2.5, trail: [], wrongWay: 0, finishT: 0, result: null, lapStart: 0, lapTimes: [],
@@ -587,6 +909,10 @@
 
   // ---------- Input ----------
   window.addEventListener('keydown', (e) => {
+    if (e.target && e.target.tagName === 'INPUT') { // typing a track's name
+      if (['Enter', 'NumpadEnter', 'Escape'].includes(e.code)) { e.preventDefault(); e.target.blur(); grid.focus({ preventScroll: true }); }
+      return;
+    }
     if (['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'Space'].includes(e.code)) e.preventDefault();
     keys[e.code] = true;
     if (howtoOpen) {
@@ -599,7 +925,7 @@
     else if (e.code === 'ArrowUp') menuNav(0, -1);
     else if (e.code === 'ArrowDown') menuNav(0, 1);
     else if (e.code === 'Escape' && !(window.MickleMenu && MickleMenu.isOpen())) menuBack();
-    else if ((e.code === 'Enter' || e.code === 'Space') && document.activeElement && document.activeElement.classList.contains('card')) {
+    else if ((e.code === 'Enter' || e.code === 'Space') && document.activeElement && (document.activeElement.classList.contains('card') || document.activeElement === grid)) {
       ensureAudio();
       document.activeElement.click();
     }
@@ -615,19 +941,22 @@
   pad.show(screen === 'race');
 
   // steering by tapping the left/right half of the canvas itself
-  const canvasTouch = { id: null, side: null };
+  // (or, pointing to go: hold a finger where you want to drive)
+  const canvasTouch = { id: null, side: null, pt: null };
+  const touchPoint = (e) => { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; };
   canvas.addEventListener('pointerdown', (e) => {
     e.preventDefault(); ensureAudio();
     const r = canvas.getBoundingClientRect();
-    canvasTouch.id = e.pointerId;
+    canvasTouch.id = e.pointerId; canvasTouch.pt = touchPoint(e);
     canvasTouch.side = (e.clientX - r.left) < r.width / 2 ? 'left' : 'right';
     touch[canvasTouch.side] = true;
   });
   const endCanvasTouch = (e) => {
     if (canvasTouch.id !== null && e.pointerId !== canvasTouch.id) return;
     if (canvasTouch.side) touch[canvasTouch.side] = false;
-    canvasTouch.id = null; canvasTouch.side = null;
+    canvasTouch.id = null; canvasTouch.side = null; canvasTouch.pt = null;
   };
+  canvas.addEventListener('pointermove', (e) => { if (e.pointerId === canvasTouch.id) canvasTouch.pt = touchPoint(e); });
   canvas.addEventListener('pointerup', endCanvasTouch);
   canvas.addEventListener('pointercancel', endCanvasTouch);
 
@@ -637,15 +966,71 @@
     const right = keys['ArrowRight'] || keys['KeyD'] || touch.right || pad.dx() > 0 || (padReady() && Pad360.dx() > 0);
     return (left ? -1 : 0) + (right ? 1 : 0);
   };
-  const brakeInput = () => keys['ArrowDown'] || keys['KeyS'] || pad.down('brake') ||
+  const brakeInput = () => keys['ShiftLeft'] || keys['ShiftRight'] || (!screenSteering() && (keys['ArrowDown'] || keys['KeyS'])) || pad.down('brake') ||
     (padReady() && (Pad360.down(Pad360.BTN.B) || Pad360.down(Pad360.BTN.LT) || Pad360.down(Pad360.BTN.RT)));
   let boostWasDown = false;
   function nitroPressed() {
-    const down = !!(keys['Space'] || keys['ArrowUp'] || keys['KeyW'] || pad.down('boost') ||
+    const down = !!(keys['Space'] || (!screenSteering() && (keys['ArrowUp'] || keys['KeyW'])) || pad.down('boost') ||
       (padReady() && (Pad360.down(Pad360.BTN.A) || Pad360.down(Pad360.BTN.X) || Pad360.down(Pad360.BTN.RB))));
     const pressed = down && !boostWasDown;
     boostWasDown = down;
     return pressed;
+  }
+
+  // ---- steering ----
+  // 'screen' (the default): point where you want to go on the screen and the kart turns that
+  // way. 'kart': left and right turn the kart, like sitting in it.
+  const screenSteering = () => save.steer !== 'kart';
+  // a direction on the screen (right, down) as a heading on the map (the way back through P)
+  const screenHeading = (sx, sy) => Math.atan2(2 * sy - sx, sx + 2 * sy);
+  // the direction being pointed at right now: { h: heading, digital } or null
+  function steerWish() {
+    const K = (a, b) => (keys[a] || keys[b] ? 1 : 0);
+    let dx = K('ArrowRight', 'KeyD') - K('ArrowLeft', 'KeyA'), dy = K('ArrowDown', 'KeyS') - K('ArrowUp', 'KeyW');
+    if (!dx && !dy) {
+      if (Math.hypot(pad.ax(), pad.ay()) > 0.3) return { h: screenHeading(pad.ax(), pad.ay()), digital: false };
+      if (padReady() && Pad360.connected()) {
+        const gp0 = [...navigator.getGamepads()].find(Boolean), ax = gp0 ? gp0.axes : [];
+        if (Math.hypot(ax[0] || 0, ax[1] || 0) > 0.4) return { h: screenHeading(ax[0], ax[1]), digital: false };
+        dx = Pad360.dx(); dy = Pad360.dy();
+      }
+    }
+    // the eight arrow directions are spread evenly over the map, so they line up with it
+    if (dx || dy) return { h: Math.atan2(dy, dx) - Math.PI / 4, digital: true };
+    if (canvasTouch.pt && !pad.enabled()) {
+      // a finger (or the mouse) held on the track: drive toward it
+      const p = P(kart.x, kart.y, kart.z + 10), sx = canvasTouch.pt.x - p.x, sy = canvasTouch.pt.y - p.y;
+      if (Math.hypot(sx, sy) > 10) return { h: screenHeading(sx, sy), digital: false };
+    }
+    return null;
+  }
+  function screenDrive() {
+    const w = steerWish();
+    if (!w) return { steer: 0, brake: false };
+    let h = w.h;
+    if (kart.onRoad) {
+      // pointing roughly along the road? follow it, so eight directions are plenty for any bend
+      const hw = track.width / 2, p = tp(track, kart.idx + kart.f + 3 + kart.speed / 90, clamp(kart.lat, 18 - hw, hw - 18));
+      const d = angDiff(Math.atan2(p.y - kart.y, p.x - kart.x), h);
+      if (Math.abs(d) < (w.digital ? 0.5 : 0.4)) h += d * (w.digital ? 1 : 0.6);
+    }
+    const diff = angDiff(h, kart.a);
+    // pointing back the other way slows down first, for a tight turn round
+    return { steer: clamp(diff * 3.5, -1, 1), brake: Math.abs(diff) > 1.9 && kart.speed > 110 };
+  }
+  function setSteer(mode) {
+    save.steer = mode; writeSave();
+    renderSteer();
+  }
+  function renderSteer() {
+    const scr = screenSteering();
+    el('btn-steer').textContent = scr ? 'STEERING: POINT TO GO' : 'STEERING: TURN LEFT / RIGHT';
+    el('home-steer-text').textContent = scr ? 'POINT TO GO' : 'TURN LEFT / RIGHT';
+    el('how-steer').textContent = scr ? 'Point where you want to go on the screen. Your kart drives all by itself!' : 'Your kart drives all by itself. You just turn it left and right!';
+    el('how-steer-keys').innerHTML = scr
+      ? '<span>KEYS <kbd>&larr; &uarr; &darr; &rarr;</kbd></span><span>PAD <kbd>STICK</kbd></span><span>TOUCH <kbd>HOLD WHERE TO GO</kbd></span>'
+      : '<span>KEYS <kbd>&larr; &rarr;</kbd></span><span>PAD <kbd>STICK</kbd></span><span>TOUCH <kbd>TAP LEFT / RIGHT</kbd></span>';
+    el('how-brake-key').innerHTML = scr ? 'SHIFT' : '&darr;';
   }
 
   // Menus (Xbox 360 controller or arrow keys): the arrows move to the nearest thing in that
@@ -655,12 +1040,13 @@
   function navTargets() {
     const active = document.querySelector('.screen.active');
     if (!active) return [];
-    return [...active.querySelectorAll('button:not([tabindex="-1"]), a.link, .card[tabindex="0"]')]
+    return [...active.querySelectorAll('button:not([tabindex="-1"]), a.link, .card[tabindex="0"], #build-grid')]
       .filter((f) => !f.disabled && f.offsetParent !== null)
       .filter((f) => { const sh = MickleCarousel.of(f); return !sh || sh.items()[sh.selected()] === f; });
   }
   function menuNav(dx, dy) {
     const cur = document.activeElement;
+    if (cur === grid && screen === 'build') { gridNav(dx, dy); return; }
     const shelf = MickleCarousel.of(cur);
     if (dx && shelf) {
       const before = shelf.selected();
@@ -687,6 +1073,8 @@
     }
   }
   function menuBack() {
+    // off the grid first, onto its buttons
+    if (screen === 'build' && document.activeElement === grid) { document.querySelector('.brush.on').focus({ preventScroll: true }); return; }
     const back = document.querySelector('.screen.active .back');
     if (back) { ensureAudio(); back.click(); }
     else if (screen === 'home') el('back').click();
@@ -699,6 +1087,7 @@
       if (focused && focused.closest && focused.closest('.screen.active')) { ensureAudio(); focused.click(); }
     }
     if (Pad360.pressed(Pad360.BTN.B)) menuBack();
+    if (screen === 'build') { if (Pad360.pressed(Pad360.BTN.LB)) stepBrush(-1); if (Pad360.pressed(Pad360.BTN.RB)) stepBrush(1); }
   }
 
   // ---------- Effects ----------
@@ -714,7 +1103,9 @@
   // ---------- Physics ----------
   function stepKart(k, steer, brake, dt) {
     const t = track, n = t.n, hw = t.width / 2, isMe = k === kart;
-    const loc = locate(t, k.x, k.y);
+    if (k.spin > 0) k.spin -= dt;
+    if (k.twist) { if (k.bumpCd > 0) k.bumpCd -= dt; stepTwist(k, dt); return; }
+    const loc = locate(t, k.x, k.y, t.custom ? k.idx : null);
     k.idx = loc.idx; k.f = loc.f; k.lat = loc.lat;
     k.onRoad = loc.dist < hw + 8;
     if (k.bump > 0) k.bump -= dt;
@@ -816,7 +1207,7 @@
     }
     if (k.speed > cap) k.speed = Math.max(cap, k.speed - (airborne ? 60 : 300) * dt);
 
-    const agility = Math.min(1, k.speed / 90) * k.grip * (airborne ? 0.35 : 1);
+    const agility = Math.min(1, k.speed / 90) * k.grip * (airborne ? 0.35 : 1) * (k.spin > 0 ? 0.4 : 1);
     k.a += steer * TURN_RATE * agility * dt;
     // lost in the grass and not steering? Freddy gently heads back to the road
     if (isMe && !k.onRoad && steer === 0 && !airborne) {
@@ -858,6 +1249,11 @@
       const d = cyc(o.i, k.idx, t.n);
       if (d > 0 && d < 8 && Math.abs(o.lat - target) < 44) target = o.lat > 0 ? o.lat - 50 : o.lat + 50;
     }
+    for (const h of t.hazards) {
+      const d = cyc(h.i, k.idx, t.n), m = h.r + 30;
+      if (d <= 0 || d > 9 || (h.type === 'dropper' && (h.c < 1.4 || h.c > 3.1)) || Math.abs(h.lat - target) > m) continue;
+      target = h.lat > 0 ? h.lat - m : h.lat + m;
+    }
     target = clamp(target, -hw + 18, hw - 18);
     const p = tp(t, k.idx + k.f + 3 + k.speed / 90, target);
     const d = angDiff(Math.atan2(p.y - k.y, p.x - k.x), k.a);
@@ -891,6 +1287,7 @@
 
   function updateRace(dt) {
     if (shake > 0) shake = Math.max(0, shake - dt);
+    moveHazards(track, dt);
     if (race.state === 'countdown') {
       const prev = Math.ceil(race.countdown);
       race.countdown -= dt;
@@ -914,8 +1311,9 @@
     // Freddy: you steer; after the finish line he drives himself
     let steer, brake;
     if (racing && !demo) {
-      steer = steerInput(); brake = brakeInput();
-      if (nitroPressed() && kart.nitro > 0 && kart.boost < 0.3) {
+      if (screenSteering()) { const d = screenDrive(); steer = d.steer; brake = d.brake || brakeInput(); }
+      else { steer = steerInput(); brake = brakeInput(); }
+      if (nitroPressed() && kart.nitro > 0 && kart.boost < 0.3 && !kart.twist) {
         kart.nitro--; kart.boost = 1.6; sfxNitro();
         popup(kart.x, kart.y, 'NITRO!', '#4ff0ff');
       }
@@ -923,12 +1321,13 @@
     for (const r of rivals) aiDrive(r, dt);
     for (const r of rivals) stepKart(r, r.steerCmd, r.brakeCmd, dt);
     stepKart(kart, steer, brake, dt);
+    for (const k of karts) hitHazards(k);
 
     // karts bump each other
     for (let i = 0; i < karts.length; i++) {
       for (let j = i + 1; j < karts.length; j++) {
         const a = karts[i], b = karts[j];
-        if (Math.abs(a.z - b.z) > 14) continue;
+        if (Math.abs(a.z - b.z) > 14 || a.twist || b.twist) continue;
         const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
         if (d > 0.01 && d < 26) {
           const push = (26 - d) / 2;
@@ -1052,7 +1451,7 @@
     writeSave();
     if (window.MickleScores) {
       MickleScores.record('freddy-bear-kart', kart.finishTime, {
-        category: track.name, order: TRACK_DEFS.findIndex((d) => d.id === track.id),
+        category: track.name, order: track.order != null ? track.order : TRACK_DEFS.findIndex((d) => d.id === track.id),
         lowerIsBetter: true, format: 'time',
       });
     }
@@ -1509,12 +1908,14 @@
   function drawRoad() {
     const t = track, hw = t.width / 2;
     const ring = (lat) => t.center.map((c, i) => P(c.x + t.N[i].x * lat, c.y + t.N[i].y * lat, 0));
+    // only the bits you can see (a built track can be very long)
+    const vis = t.center.map((c) => onScreen(P(c.x, c.y), 130));
     const oL = ring(-hw - 16), oR = ring(hw + 16), cL = ring(-hw - 9), cR = ring(hw + 9), rL = ring(-hw), rR = ring(hw);
-    strip(oL, oR, null, t.roadEdge);
-    strip(cL, rL, (i) => i % 2 === 0, t.curb[0]); strip(rR, cR, (i) => i % 2 === 0, t.curb[0]);
-    strip(cL, rL, (i) => i % 2 === 1, t.curb[1]); strip(rR, cR, (i) => i % 2 === 1, t.curb[1]);
-    strip(rL, rR, (i) => (i >> 2) % 2 === 0, t.road);
-    strip(rL, rR, (i) => (i >> 2) % 2 === 1, t.roadAlt);
+    strip(oL, oR, (i) => vis[i], t.roadEdge);
+    strip(cL, rL, (i) => vis[i] && i % 2 === 0, t.curb[0]); strip(rR, cR, (i) => vis[i] && i % 2 === 0, t.curb[0]);
+    strip(cL, rL, (i) => vis[i] && i % 2 === 1, t.curb[1]); strip(rR, cR, (i) => vis[i] && i % 2 === 1, t.curb[1]);
+    strip(rL, rR, (i) => vis[i] && (i >> 2) % 2 === 0, t.road);
+    strip(rL, rR, (i) => vis[i] && (i >> 2) % 2 === 1, t.roadAlt);
 
     // start / finish checkers
     for (let c = 0; c < 8; c++) {
@@ -1614,6 +2015,155 @@
     poly(ctx, [{ x: x - r * 0.55, y: y - r * 0.95 }, { x: x - r * 0.2, y: y - r * 0.95 }, { x: x - r * 0.37, y: y - r * 1.25 }], '#ffe14f');
     poly(ctx, [{ x: x + r * 0.2, y: y - r * 0.95 }, { x: x + r * 0.55, y: y - r * 0.95 }, { x: x + r * 0.37, y: y - r * 1.25 }], '#ffe14f');
     ctx.beginPath(); ctx.ellipse(x, y - r * 0.6, r * 0.5, r * 0.22, 0, 0, Math.PI); ctx.fill();
+  }
+
+  function cactusAt(x, y, u) {
+    ellipse(ctx, x, y, 9 * u, 4.5 * u, 'rgba(0,0,0,.2)');
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    const limbs = () => {
+      ctx.beginPath(); ctx.moveTo(x, y - 3 * u); ctx.lineTo(x, y - 40 * u);
+      ctx.moveTo(x, y - 16 * u); ctx.lineTo(x - 11 * u, y - 16 * u); ctx.lineTo(x - 11 * u, y - 29 * u);
+      ctx.moveTo(x, y - 21 * u); ctx.lineTo(x + 11 * u, y - 21 * u); ctx.lineTo(x + 11 * u, y - 34 * u); ctx.stroke();
+    };
+    ctx.strokeStyle = '#2f6a34'; ctx.lineWidth = 9 * u; limbs();
+    ctx.strokeStyle = '#58a852'; ctx.lineWidth = 5.5 * u; limbs();
+    ellipse(ctx, x, y - 45 * u, 3.4 * u, 2.6 * u, '#ff7ab8');
+  }
+
+  function drawHazard(h) {
+    const H = HAZARDS[h.kind], g = ctx, u = S, r = h.r * S;
+    const p = P(h.x, h.y), now = performance.now() / 1000;
+    if (h.type === 'dropper') {
+      if (h.z < 0) return;
+      const q = P(h.x, h.y, h.z + 14), qx = q.x + h.z * 0.18;
+      for (let i = 5; i > 0; i--) ellipse(g, qx + i * 2.4, q.y - i * 6, (9 - i) * u * 1.5, (9 - i) * u * 1.5, i % 2 ? 'rgba(255,138,46,.5)' : 'rgba(255,225,79,.45)');
+      ellipse(g, qx, q.y, 15 * u, 14 * u, '#ff8a2e');
+      ellipse(g, qx, q.y, 12 * u, 11 * u, '#5a3a2c');
+      ellipse(g, qx - 4 * u, q.y - 3 * u, 3.4 * u, 3 * u, '#3a241a');
+      ellipse(g, qx + 4 * u, q.y + 3 * u, 2.6 * u, 2.2 * u, '#3a241a');
+      return;
+    }
+    if (h.type === 'twister') {
+      ellipse(g, p.x, p.y, r * 1.3, r * 0.65, 'rgba(0,0,0,.2)');
+      for (let i = 0; i < 9; i++) {
+        const w = (7 + i * 3.6) * u, x = p.x + Math.sin(h.t * 3 + i * 0.6) * i * 0.7, y = p.y - (2 + i * 10) * u;
+        g.globalAlpha = 0.5;
+        ellipse(g, x, y, w, w * 0.42, H.cols[i % 2]);
+        g.globalAlpha = 0.95;
+        g.strokeStyle = i % 2 ? '#ffffff' : shade(H.cols[1], 0.8); g.lineWidth = 1.3;
+        const a = h.t * 9 + i * 1.1;
+        g.beginPath(); g.ellipse(x, y, w, w * 0.42, 0, a, a + 2.2); g.stroke();
+      }
+      g.globalAlpha = 1;
+      return;
+    }
+    if (h.kind === 'cactus') { cactusAt(p.x, p.y, u * 1.1); return; }
+    if (h.kind === 'gumdrop') { gumdropAt(p.x, p.y, r * 1.25, CANDY_COLS[h.n % CANDY_COLS.length]); return; }
+    if (h.kind === 'scarecrow') {
+      ellipse(g, p.x, p.y, 10 * u, 5 * u, 'rgba(0,0,0,.2)');
+      g.fillStyle = '#8a5a3a'; g.fillRect(p.x - 1.5 * u, p.y - 34 * u, 3 * u, 34 * u); g.fillRect(p.x - 17 * u, p.y - 32 * u, 34 * u, 2.6 * u);
+      g.fillStyle = '#3a7fd0'; g.fillRect(p.x - 6 * u, p.y - 20 * u, 12 * u, 8 * u);
+      g.fillStyle = '#d0453a'; g.fillRect(p.x - 7 * u, p.y - 35 * u, 14 * u, 16 * u); g.fillRect(p.x - 14 * u, p.y - 34 * u, 28 * u, 6 * u);
+      for (const sd of [-1, 1]) ellipse(g, p.x + sd * 16 * u, p.y - 31 * u, 3 * u, 3 * u, '#f0d060');
+      ellipse(g, p.x, p.y - 42 * u, 7 * u, 7 * u, '#f0dca0');
+      ellipse(g, p.x - 2.6 * u, p.y - 42 * u, 1.1 * u, 1.3 * u, '#222'); ellipse(g, p.x + 2.6 * u, p.y - 42 * u, 1.1 * u, 1.3 * u, '#222');
+      poly(g, [{ x: p.x - u, y: p.y - 40.5 * u }, { x: p.x + u, y: p.y - 40.5 * u }, { x: p.x, y: p.y - 36.5 * u }], '#ff8a1e');
+      ellipse(g, p.x, p.y - 47 * u, 11 * u, 3.4 * u, '#c89a4a');
+      poly(g, [{ x: p.x - 6 * u, y: p.y - 47 * u }, { x: p.x + 6 * u, y: p.y - 47 * u }, { x: p.x, y: p.y - 57 * u }], '#d8b060');
+      return;
+    }
+    if (h.kind === 'sandcastle') {
+      const b = (cx, cy, s, z0, z1, top, a, c) => drawBox(g, P, [{ x: cx - s, y: cy - s }, { x: cx + s, y: cy - s }, { x: cx + s, y: cy + s }, { x: cx - s, y: cy + s }], z0, z1, top, a, c, 'rgba(90,60,20,.35)');
+      groundShadow(h.x, h.y, 0, h.r * 1.4);
+      b(h.x - 13, h.y - 13, 5, 0, 24, '#f6dca4', '#c89a58', '#dcb472');
+      b(h.x, h.y, 14, 0, 14, '#f2d69a', '#c2944f', '#d8ae6a');
+      b(h.x, h.y, 7, 14, 32, '#f6dca4', '#c89a58', '#dcb472');
+      b(h.x + 13, h.y - 13, 5, 0, 24, '#f6dca4', '#c89a58', '#dcb472'); b(h.x - 13, h.y + 13, 5, 0, 24, '#f6dca4', '#c89a58', '#dcb472');
+      b(h.x + 13, h.y + 13, 5, 0, 24, '#f6dca4', '#c89a58', '#dcb472');
+      const f = P(h.x, h.y, 32);
+      g.fillStyle = '#ffffff'; g.fillRect(f.x - 0.5, f.y - 9, 1, 9);
+      poly(g, [{ x: f.x + 0.5, y: f.y - 9 }, { x: f.x + 8, y: f.y - 6.5 + Math.sin(now * 6) }, { x: f.x + 0.5, y: f.y - 4 }], '#ff5c5c');
+      return;
+    }
+    // the rollers: a shadow on the road, then the thing itself, turning as it goes
+    groundShadow(h.x, h.y, 0, h.r * 1.05 / (1 + h.z / 60), 0.25);
+    const c = P(h.x, h.y, h.z + h.r);
+    if (h.kind === 'crab') {
+      const by = c.y + Math.sin(h.t * 16) * 0.8, red = '#e8452c';
+      g.strokeStyle = '#b83018'; g.lineWidth = 1.6; g.lineCap = 'round';
+      for (const sd of [-1, 1]) for (let l = 0; l < 3; l++) {
+        const w = Math.sin(h.t * 16 + l * 2) * 1.5;
+        g.beginPath(); g.moveTo(c.x + sd * r * 0.7, by + 1 + l); g.lineTo(c.x + sd * r * 1.45, by + 1 + l * 2); g.lineTo(c.x + sd * r * (1.5 + w * 0.06), by + r * 0.95 + w * 0.5); g.stroke();
+      }
+      for (const sd of [-1, 1]) {
+        g.strokeStyle = red; g.lineWidth = 2.2; g.beginPath(); g.moveTo(c.x + sd * r * 0.8, by); g.lineTo(c.x + sd * r * 1.45, by - r * 0.6); g.stroke();
+        ellipse(g, c.x + sd * r * 1.5, by - r * 0.9, r * 0.45, r * 0.4, red);
+        poly(g, [{ x: c.x + sd * r * 1.5, y: by - r * 0.9 }, { x: c.x + sd * r * 1.25, y: by - r * 1.5 }, { x: c.x + sd * r * 1.75, y: by - r * 1.5 }], track.road);
+      }
+      ellipse(g, c.x, by, r * 1.15, r * 0.75, red);
+      ellipse(g, c.x, by - r * 0.2, r * 0.8, r * 0.35, '#ff7350');
+      for (const sd of [-1, 1]) {
+        g.strokeStyle = red; g.lineWidth = 1.5; g.beginPath(); g.moveTo(c.x + sd * r * 0.35, by - r * 0.5); g.lineTo(c.x + sd * r * 0.4, by - r * 1.05); g.stroke();
+        ellipse(g, c.x + sd * r * 0.4, by - r * 1.15, 2.2, 2.2, '#fff'); ellipse(g, c.x + sd * r * 0.4, by - r * 1.1, 1.1, 1.1, '#222');
+      }
+      return;
+    }
+    const lump = (n, wob, col) => { const pts = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, q = r * (1 - ((i * 7) % 3) * wob); pts.push({ x: Math.cos(a) * q, y: Math.sin(a) * q }); } poly(g, pts, col, 'rgba(0,0,0,.3)', 1); };
+    g.save();
+    g.translate(c.x, c.y);
+    if (h.kind === 'haybale') ellipse(g, 3.5, -2.5, r, r, '#b08a3a'); // the far end of the bale
+    g.rotate(h.rot);
+    switch (h.kind) {
+      case 'haybale':
+        ellipse(g, 0, 0, r, r, '#f0d070');
+        g.strokeStyle = '#b08a3a'; g.lineWidth = 1.2;
+        g.beginPath(); for (let a = 0; a < 17; a += 0.4) g.lineTo(Math.cos(a) * r * a / 17.5, Math.sin(a) * r * a / 17.5); g.stroke();
+        g.fillStyle = '#c0392b'; g.fillRect(-r, -0.9, r * 2, 1.8);
+        break;
+      case 'snowball':
+        ellipse(g, 0, 0, r, r, '#ffffff'); g.strokeStyle = '#9fc0dc'; g.lineWidth = 1.2; g.stroke();
+        ellipse(g, r * 0.45, r * 0.2, r * 0.25, r * 0.18, '#cfe2f2'); ellipse(g, -r * 0.4, r * 0.4, r * 0.2, r * 0.16, '#cfe2f2'); ellipse(g, -r * 0.1, -r * 0.55, r * 0.26, r * 0.16, '#cfe2f2');
+        break;
+      case 'gumball': {
+        const col = CANDY_COLS[h.n % CANDY_COLS.length];
+        ellipse(g, 0, 0, r, r, col); g.strokeStyle = shade(col, 0.6); g.lineWidth = 1.2; g.stroke();
+        g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 2;
+        for (let i = 0; i < 3; i++) { g.save(); g.rotate(i * 2.09); g.beginPath(); g.arc(r * 0.45, 0, r * 0.45, Math.PI, Math.PI * 1.9); g.stroke(); g.restore(); }
+        break;
+      }
+      case 'asteroid':
+        lump(9, 0.09, '#8a8094');
+        ellipse(g, r * 0.35, -r * 0.2, r * 0.26, r * 0.22, '#5e5470'); ellipse(g, -r * 0.4, r * 0.25, r * 0.2, r * 0.17, '#5e5470'); ellipse(g, -r * 0.15, -r * 0.5, r * 0.14, r * 0.12, '#5e5470');
+        break;
+      case 'tumbleweed':
+        ellipse(g, 0, 0, r, r, 'rgba(74,44,14,.6)');
+        g.lineWidth = 1.5;
+        for (let i = 0; i < 7; i++) { g.strokeStyle = i % 2 ? '#c08a3e' : '#f2cf86'; g.beginPath(); g.ellipse(0, 0, r * (1 - (i % 3) * 0.1), r * (0.3 + (i % 4) * 0.18), i * 0.9, 0, Math.PI * 2); g.stroke(); }
+        break;
+      case 'rollpumpkin': {
+        ellipse(g, 0, 0, r, r * 0.92, '#e0701a'); ellipse(g, 0, 0, r * 0.5, r * 0.92, '#ff8a1f');
+        g.fillStyle = '#3a7a2a'; g.fillRect(-1.2, -r * 1.2, 2.4, r * 0.35);
+        for (const sd of [-1, 1]) poly(g, [{ x: sd * r * 0.55, y: -r * 0.05 }, { x: sd * r * 0.15, y: -r * 0.05 }, { x: sd * r * 0.35, y: -r * 0.42 }], '#ffe14f');
+        g.fillStyle = '#ffe14f'; g.beginPath(); g.ellipse(0, r * 0.25, r * 0.5, r * 0.28, 0, 0, Math.PI); g.fill();
+        break;
+      }
+      default: { // boulder
+        const hot = track.theme === 'volcano';
+        lump(10, 0.07, hot ? '#7a5a4c' : '#8a8a80');
+        ellipse(g, -r * 0.25, -r * 0.3, r * 0.4, r * 0.28, hot ? '#94705e' : '#a8a89c');
+        g.strokeStyle = hot ? '#ff6a2b' : '#5a5a52'; g.lineWidth = 1.4;
+        g.beginPath(); g.moveTo(r * 0.1, -r * 0.7); g.lineTo(r * 0.3, 0); g.lineTo(0, r * 0.3); g.lineTo(r * 0.2, r * 0.7); g.stroke();
+      }
+    }
+    g.restore();
+    if (h.kind === 'gumball' || h.kind === 'snowball') ellipse(g, c.x - r * 0.35, c.y - r * 0.45, r * 0.24, r * 0.17, 'rgba(255,255,255,.85)');
+  }
+  // where a meteor is about to land
+  function drawDropRing(h) {
+    if (h.c < 1.4 || h.c >= 3) return;
+    const p = P(h.x, h.y), pulse = 0.5 + 0.5 * Math.sin(h.t * 14), rx = h.r * S * (1 + pulse * 0.08);
+    ellipse(ctx, p.x, p.y, rx, rx * 0.5, `rgba(255,92,46,${0.18 + pulse * 0.2})`);
+    ctx.strokeStyle = `rgba(255,225,79,${0.55 + pulse * 0.45})`; ctx.lineWidth = 2.2; ctx.stroke();
   }
 
   function drawDecor(d, p) {
@@ -1757,6 +2307,25 @@
         ellipse(ctx, p.x, p.y - 3 * u, 8 * u, 5 * u, '#6a667a');
         ellipse(ctx, p.x - 1.5 * u, p.y - 5 * u, 5 * u, 3 * u, '#8a869a');
         break;
+      case 'cactus':
+        cactusAt(p.x, p.y, u);
+        break;
+      case 'mesa': {
+        // a stripy red rock
+        shadowAt(20);
+        const cols = ['#a8502c', '#c96a3c', '#a8502c', '#d98850'];
+        cols.forEach((c, i) => { const y0 = p.y - i * 9 * u, a = (19 - i * 2.2) * u, b = (17.4 - i * 2.2) * u; poly(ctx, [{ x: p.x - a, y: y0 }, { x: p.x + a, y: y0 }, { x: p.x + b, y: y0 - 9.4 * u }, { x: p.x - b, y: y0 - 9.4 * u }], c); });
+        ellipse(ctx, p.x, p.y - 36 * u, 11 * u, 3.4 * u, '#eaa468');
+        break;
+      }
+      case 'skull':
+        // an old cow skull in the sand
+        shadowAt(8);
+        ctx.strokeStyle = '#e8dcc0'; ctx.lineWidth = 2.4 * u; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(p.x - 12 * u, p.y - 13 * u); ctx.quadraticCurveTo(p.x - 9 * u, p.y - 8 * u, p.x, p.y - 8 * u); ctx.quadraticCurveTo(p.x + 9 * u, p.y - 8 * u, p.x + 12 * u, p.y - 13 * u); ctx.stroke();
+        ellipse(ctx, p.x, p.y - 7 * u, 5 * u, 4.4 * u, '#fff6e0'); ellipse(ctx, p.x, p.y - 2.5 * u, 2.8 * u, 3.4 * u, '#fff6e0');
+        ellipse(ctx, p.x - 2.2 * u, p.y - 7 * u, 1.3 * u, 1.5 * u, '#5a4030'); ellipse(ctx, p.x + 2.2 * u, p.y - 7 * u, 1.3 * u, 1.5 * u, '#5a4030');
+        break;
       case 'grave':
         shadowAt(8);
         ctx.fillStyle = '#8a8698';
@@ -1866,6 +2435,7 @@
     for (const o of t.obstacles) { if (o.kind === 'ice') continue; const p = P(o.x, o.y); if (onScreen(p)) list.push({ d: o.x + o.y, f: () => drawObstacle(o, p) }); }
     for (const c of t.coins) { if (c.taken) continue; const p = P(c.x, c.y, c.z); if (onScreen(p)) list.push({ d: c.x + c.y, f: () => drawCoin(c, p) }); }
     for (const q of t.nitros) { if (q.respawn > 0) continue; const p = P(q.x, q.y); if (onScreen(p)) list.push({ d: q.x + q.y, f: () => drawNitro(q) }); }
+    for (const h of t.hazards) { const p = P(h.x, h.y); if (onScreen(p, h.type === 'dropper' ? 200 : 60)) list.push({ d: h.x + h.y, f: () => drawHazard(h) }); }
     if (t.volcano) list.push({ d: t.volcano.x + t.volcano.y, f: () => drawVolcano(t.volcano) });
     for (const b of race.bombs) {
       if (b.warn <= 0) continue;
@@ -1883,7 +2453,7 @@
       const p = P(k.x, k.y, k.z);
       if (!onScreen(p, 80)) continue;
       const blink = k.bump > 0 && Math.floor(performance.now() / 70) % 2 === 0;
-      list.push({ d: k.x + k.y, f: () => drawIsoKart(ctx, P, k.x, k.y, k.z, k.a, k === kart ? me : k.look, blink ? 0.45 : 1, k) });
+      list.push({ d: k.x + k.y, f: () => drawIsoKart(ctx, P, k.x, k.y, k.z, k.a + (k.spin > 0 ? k.spin / SPIN_T * Math.PI * 2 : 0) + (k.twist ? k.twist.t * 13 : 0), k === kart ? me : k.look, blink ? 0.45 : 1, k) });
     }
     list.sort((a, b) => a.d - b.d);
     for (const s of list) s.f();
@@ -1892,6 +2462,8 @@
   function drawWorld() {
     const t = track;
     drawGround();
+    drawRoad();
+    // (on top of the road: it used to be hidden under it)
     for (const o of t.obstacles) {
       if (o.kind !== 'ice') continue;
       const p = P(o.x, o.y);
@@ -1899,7 +2471,7 @@
       ellipse(ctx, p.x, p.y, o.r * S, o.r * S * 0.5, 'rgba(180,235,255,.7)');
       ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 1; ctx.stroke();
     }
-    drawRoad();
+    for (const h of t.hazards) if (h.type === 'dropper') drawDropRing(h);
     t.boosts.forEach(drawBoostPad);
     t.pools.forEach(drawPool);
     t.ramps.forEach(drawRamp);
@@ -2043,6 +2615,7 @@
     if (race.state === 'countdown') {
       const n = Math.ceil(race.countdown);
       bigText(n > 0 ? String(n) : 'GO!', n > 0 ? '#ffe14f' : '#4fff8f');
+      bigText(screenSteering() ? 'POINT WHERE YOU WANT TO GO!' : 'LEFT AND RIGHT TURN YOUR KART', '#ffffff', H - 28, 13);
     } else if (race.state === 'racing' && race.time < 0.8) {
       bigText('GO!', '#4fff8f');
     } else if (race.state === 'finish' && race.result) {
@@ -2057,7 +2630,7 @@
 
   // ---------- Screens / UI ----------
   const el = (id) => document.getElementById(id);
-  const SCREENS = ['home', 'garage', 'tracks', 'race', 'results'];
+  const SCREENS = ['home', 'garage', 'tracks', 'race', 'results', 'build'];
   function show(name) {
     screen = name;
     pad.show(name === 'race');
@@ -2070,6 +2643,7 @@
     if (name === 'home') renderHome();
     if (name === 'tracks') renderTrackCards();
     if (name === 'garage') renderGarage();
+    if (name === 'build') { renderBuild(); grid.focus({ preventScroll: true }); return; }
     focusFirst();
   }
   function focusFirst() {
@@ -2170,6 +2744,8 @@
     const bests = tracks.filter((t) => save.bestTimes[t.id] != null).length;
     el('time-sub').textContent = bests ? `${bests} OF ${tracks.length} TRACKS TIMED` : 'Just you and your ghost';
   }
+  el('btn-steer').addEventListener('click', () => { ensureAudio(); setSteer(screenSteering() ? 'kart' : 'screen'); });
+  el('btn-home-steer').addEventListener('click', () => { ensureAudio(); setSteer(screenSteering() ? 'kart' : 'screen'); beep(660, 0.07, 'triangle', 0.1); });
   // pick a mode: choose driver, paint and hat (three steps), then the track
   const pickMode = (m) => { ensureAudio(); menuMode = m; garageStep = 0; garageThen = 'tracks'; show('garage'); };
   el('mode-race').addEventListener('click', () => pickMode('race'));
@@ -2294,7 +2870,7 @@
       clearTimeout(previewTimer);
       previewTimer = setTimeout(() => {
         if (screen !== 'tracks') return;
-        const t = menuMode === 'gp' ? (CUPS[i] && trackById(CUPS[i].tracks[0])) : tracks[i];
+        const t = menuMode === 'gp' ? (CUPS[i] && trackById(CUPS[i].tracks[0])) : pickList()[i];
         if (t && t !== track) startDemo(t);
       }, 350);
     },
@@ -2322,6 +2898,7 @@
     return c;
   }
   function startCup(cup) {
+    raceFrom = 'tracks';
     const rivalIds = pickRivals();
     gp = {
       cup, round: 0, done: false, rivalIds,
@@ -2363,13 +2940,344 @@
       trackShelf.refresh(Math.max(0, CUPS.indexOf(gp && gp.cup)));
       return;
     }
-    for (const t of tracks) {
+    const list = pickList();
+    for (const t of list) {
       const best = save.bestTimes[t.id];
       wrap.appendChild(menuCard(trackThumb(t), t.name, t.sub, best != null ? 'BEST  ' + fmtTime(best) : 'NO TIME YET', null,
-        menuMode === 'time' ? 'GO FOR TIME' : 'RACE', () => { ensureAudio(); gp = null; newRace(t, menuMode); show('race'); }));
+        menuMode === 'time' ? 'GO FOR TIME' : 'RACE', () => { ensureAudio(); gp = null; raceFrom = 'tracks'; newRace(t, menuMode); show('race'); }));
     }
     // Open on the track you raced last.
-    trackShelf.refresh(Math.max(0, tracks.indexOf(realTrack)));
+    trackShelf.refresh(Math.max(0, list.indexOf(realTrack)));
+  }
+
+  // ---------- Track builder ----------
+  // The grid is turned the same way as the race, so what you draw is what you'll drive (TIP: a
+  // bit less flat than the race's 0.5, so the squares are big enough for small fingers).
+  const TIP = 0.68;
+  const BRUSHES = ['road', 'erase', 'decor', 'boost', 'nitro', 'coins', 'jump', 'puddle', 'ice', 'block', ...HAZ_SLOTS];
+  const BLOCK_NAMES = { hay: 'HAY', crate: 'CRATES', rock: 'ROCKS', gumdrop: 'GUMDROPS', pumpkin: 'PUMPKINS' };
+  const POOL_NAMES = { water: 'WATER', snow: 'SNOW PILE', lava: 'LAVA', mud: 'MUD', syrup: 'SYRUP', goo: 'SLIME' };
+  const HAZ_DOES = {
+    roller: 'It rolls across the road. Watch and steer round it!', post: 'Two stand in the road. Steer between them!',
+    twister: 'It whirls you up and drops you further on!', dropper: 'A ring shows where it lands. Keep out!',
+  };
+  const blockKindOf = (theme) => theme === 'snowbeach' ? 'rock' : trackDef(theme).obstacle;
+  const ed = { slot: 0, brush: 'road', decor: 0, cx: 2, cy: 5, down: false, last: '', undo: [], clearAt: 0, tip: '', tipAt: 0, sigDrawn: 0 };
+  const edTrack = () => save.my[ed.slot];
+  function brushName(b) {
+    const m = edTrack(), hz = slotHaz(m.theme, b);
+    return hz ? HAZARDS[hz].name : { road: 'ROAD', erase: 'RUB OUT', decor: 'BIG THINGS', boost: 'BOOST', nitro: 'NITRO', coins: 'COINS', jump: 'JUMP',
+      ice: 'ICE', block: BLOCK_NAMES[blockKindOf(m.theme)], puddle: POOL_NAMES[trackDef(m.theme).pool] }[b];
+  }
+  function brushTip() {
+    const m = edTrack(), hz = slotHaz(m.theme, ed.brush);
+    if (hz) return HAZ_DOES[HAZARDS[hz].type];
+    if (ed.brush === 'road') {
+      if (m.closed) return 'Your loop is done! Pick a piece and tap the road.';
+      return m.cells.length < MIN_CELLS ? 'Drag from the flag to draw your road.' : 'Bring the road back to the flag. Go straight over to make a crossroads!';
+    }
+    return { erase: 'Tap a piece to take it away.', decor: 'Tap empty ground. Tap again to change it.', boost: 'ZOOM! A burst of speed.', nitro: 'A can to grab. Press BOOST to use it.',
+      coins: 'A line of coins to grab.', jump: 'Goes on straight road. Put a puddle after it to fly over!', puddle: 'Slows you right down. Splat!',
+      ice: 'Slippy! Hard to turn on.', block: 'Two things to steer round.' }[ed.brush];
+  }
+  const say = (s) => { ed.tip = s; ed.tipAt = performance.now(); el('build-tip').textContent = s; beep(160, 0.12, 'square', 0.08); };
+
+  function snapshot() {
+    const s = JSON.stringify(edTrack());
+    if (ed.undo[ed.undo.length - 1] !== s) { ed.undo.push(s); if (ed.undo.length > 80) ed.undo.shift(); }
+  }
+  function trackChanged() {
+    // a different track now: its old best time and ghost don't count any more
+    delete save.bestTimes['my' + ed.slot]; delete save.isoGhosts['my' + ed.slot];
+    writeSave(); updateBuildText();
+  }
+  // can the road go straight over square `at`, heading dx, dy? that makes a crossroads
+  function canCross(m, at, dx, dy) {
+    const c = m.cells, n = c.length;
+    if (at < 2 || at >= n - 2 || isCross(m, at)) return false;
+    const a = c[at - 1], b = c[at + 1];
+    if (!((a[0] === b[0] && dy === 0) || (a[1] === b[1] && dx === 0))) return false;
+    const nx = c[n - 1][0] + dx * 2, ny = c[n - 1][1] + dy * 2;
+    return nx >= 0 && ny >= 0 && nx < GW && ny < GH && cellIdx(m, nx, ny) === -1;
+  }
+  // try to move the end of the road onto the square next door
+  function tryStep(x, y) {
+    const m = edTrack(), c = m.cells, n = c.length, head = c[n - 1], dx = x - head[0], dy = y - head[1];
+    if (m.closed || x < 0 || y < 0 || x >= GW || y >= GH || Math.abs(dx) + Math.abs(dy) !== 1) return false;
+    const back = n >= 2 && sameCell(c[n - 2], [x, y]);
+    if (!back && n >= 2 && isCross(m, n - 1) && (dx !== head[0] - c[n - 2][0] || dy !== head[1] - c[n - 2][1])) return false; // straight on over a crossroads
+    if (back) {
+      c.pop(); delete m.extras[c.length - 1]; delete m.extras[c.length]; beep(300, 0.05, 'triangle', 0.08);
+    } else if (sameCell(c[0], [x, y])) {
+      if (n < MIN_CELLS) { say('A bit longer! Make a bigger loop.'); return false; }
+      m.closed = true; sfxWin();
+    } else {
+      const at = cellIdx(m, x, y);
+      if (at === -1) { c.push([x, y]); delete m.props[x + ',' + y]; beep(420 + n * 8, 0.05, 'triangle', 0.09); }
+      else if (canCross(m, at, dx, dy)) { delete m.extras[at]; c.push([x, y]); beep(700, 0.1, 'triangle', 0.1); }
+      else return false;
+      // a jump needs straight road, and this may have just made a corner of it
+      if (m.extras[n - 1] === 'jump' && !isStraight(m, n - 1)) delete m.extras[n - 1];
+    }
+    const h = c[c.length - 1];
+    ed.cx = h[0]; ed.cy = h[1];
+    trackChanged();
+    return true;
+  }
+  // head toward a square that may be a few squares away (a fast drag, or a tap)
+  function stepToward(x, y) {
+    for (let i = 0; i < 24; i++) {
+      const m = edTrack(), head = m.cells[m.cells.length - 1], dx = Math.sign(x - head[0]), dy = Math.sign(y - head[1]);
+      if (m.closed || (!dx && !dy)) return;
+      if (!(dx && tryStep(head[0] + dx, head[1])) && !(dy && tryStep(head[0], head[1] + dy))) return;
+    }
+  }
+  // use the brush on a square; `tap` = a fresh tap (taps toggle, drags only paint)
+  function paintCell(x, y, tap) {
+    const m = edTrack(), b = ed.brush, key = x + ',' + y, i = cellIdx(m, x, y);
+    ed.cx = x; ed.cy = y;
+    if (b === 'road') { stepToward(x, y); return; }
+    if (b === 'erase') {
+      if (i >= 0 && m.extras[i]) delete m.extras[i];
+      else if (m.props[key] != null) delete m.props[key];
+      else return;
+      beep(300, 0.08, 'triangle', 0.1);
+    } else if (b === 'decor') {
+      if (i >= 0) { if (tap) say('Big things go on the empty ground.'); return; }
+      const cur = m.props[key], N = DECOR[m.theme].length;
+      if (cur == null) m.props[key] = ed.decor % N;
+      else if (!tap) return;
+      else if (cur % N === N - 1) { delete m.props[key]; ed.decor = 0; }
+      else m.props[key] = ed.decor = cur % N + 1;
+      beep(620, 0.07, 'triangle', 0.1);
+    } else {
+      if (!canPut(m, b, i)) {
+        if (tap) say(i < 0 ? 'That piece goes on the road.' : isCross(m, i) ? 'Keep the crossroads clear.' : i < 1 || i > m.cells.length - 2 ? 'Keep the start and the end of the road clear.' : 'Jumps need straight road.');
+        return;
+      }
+      if (m.extras[i] === b) { if (!tap) return; delete m.extras[i]; beep(300, 0.08, 'triangle', 0.1); }
+      else { m.extras[i] = b; beep(740, 0.08, 'triangle', 0.1); }
+    }
+    trackChanged();
+  }
+
+  // ---- the grid's picture ----
+  const grid = el('build-grid');
+  let gridView = { hx: 30, ox: 0, oy: 0 };
+  const cellPt = (gx, gy) => ({ x: gridView.ox + (gx - gy) * gridView.hx, y: gridView.oy + (gx + gy) * gridView.hx * TIP });
+  // use the race's own drawing at (sx, sy) on another canvas: fn draws round the world's 0, 0
+  function withArt(g, theme, sx, sy, k, fn) {
+    const keep = [ctx, track, camX, camY];
+    const def = trackDef(theme);
+    ctx = g; camX = 0; camY = 0;
+    track = { ...def, rockCols: theme === 'snowbeach' ? ['#8fa0b0', '#ffffff'] : def.rockCols };
+    g.save(); g.translate(sx - W / 2 * k, sy - VIEW_Y * k); g.scale(k, k);
+    try { fn(); } finally { g.restore(); [ctx, track, camX, camY] = keep; }
+  }
+  function drawPiece(g, theme, kind, sx, sy, k, n = 0) {
+    const hz = slotHaz(theme, kind), t = performance.now() / 1000;
+    withArt(g, theme, sx, sy, k, () => {
+      const flat = (pts, fill, stroke, lw) => poly(ctx, pts.map(([x, y]) => P(x, y)), fill, stroke, lw);
+      if (hz) {
+        const H = HAZARDS[hz];
+        const h = { kind: hz, type: H.type, r: H.r, x: 0, y: 0, z: H.float || 0, t: t + n, rot: t * 1.5, n, c: 2.4 };
+        if (H.type === 'dropper') { h.z = 26; h.t = t; drawDropRing(h); }
+        drawHazard(h);
+      } else if (kind === 'boost') {
+        flat([[-42, -42], [42, -42], [42, 42], [-42, 42]], '#14306a', '#4ff0ff', 3);
+        ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        for (const o of [-22, 6]) { const a = P(o, -26), b = P(o + 24, 0), c = P(o, 26); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.stroke(); }
+      } else if (kind === 'nitro') drawNitro({ x: 0, y: 0, i: n });
+      else if (kind === 'coins') for (const [x, y] of [[-22, -8], [0, 0], [22, 8]]) drawCoin({ x, y, z: 0 });
+      else if (kind === 'jump') {
+        const A = P(-36, -34), B = P(-36, 34), c = P(36, 34, 34), d = P(36, -34, 34), e = P(36, 34), f = P(36, -34);
+        poly(ctx, [B, c, e], '#a0521e'); poly(ctx, [f, d, c, e], '#c7652a'); poly(ctx, [A, B, c, d], '#ffd23f', '#6a3410', 1.5);
+      } else if (kind === 'puddle') {
+        const L = POOLS[track.pool], p = P(0, 0);
+        ellipse(ctx, p.x, p.y, 36, 18, L.edge); ellipse(ctx, p.x, p.y, 32, 15, L.fill); ellipse(ctx, p.x - 9, p.y - 3, 9, 3.5, L.blob); ellipse(ctx, p.x + 11, p.y + 4, 6, 2.5, L.blob);
+      } else if (kind === 'ice') { const p = P(0, 0); ellipse(ctx, p.x, p.y, 34, 17, 'rgba(180,235,255,.95)'); ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke(); ellipse(ctx, p.x - 9, p.y - 4, 9, 2.5, '#ffffff'); }
+      else if (kind === 'block') { const o = { x: 0, y: 0, r: 26, a: 0, kind: blockKindOf(theme) }; drawObstacle(o, P(0, 0)); }
+      else drawDecor({ x: 1, y: 1, kind, s: 1 }, P(0, 0));
+    });
+  }
+  // small things are drawn bigger on the map, so you can tell what they are
+  const mapSize = (theme, b) => { const hz = slotHaz(theme, b); return hz ? (HAZARDS[hz].type === 'twister' ? 1.05 : HAZARDS[hz].type === 'dropper' ? 1.1 : 1.7) : b === 'nitro' || b === 'coins' ? 1.7 : 1; };
+  function drawBuild(now) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), cw = grid.clientWidth, ch = grid.clientHeight, m = edTrack(), th = trackDef(m.theme);
+    if (!cw || !ch) return;
+    const w = Math.round(cw * dpr), hh = Math.round(ch * dpr);
+    if (grid.width !== w || grid.height !== hh) { grid.width = w; grid.height = hh; }
+    const g = grid.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, cw, ch);
+    const hx = Math.min((cw - 14) / (GW + GH), (ch - 44) / TIP / (GW + GH));
+    gridView = { hx, ox: cw / 2 + (GH - GW) * hx / 2, oy: (ch - (GW + GH) * hx * TIP) / 2 + 12 };
+    const quad = (x, y, fill, stroke, lw) => poly(g, [cellPt(x, y), cellPt(x + 1, y), cellPt(x + 1, y + 1), cellPt(x, y + 1)], fill, stroke, lw);
+    for (let x = 0; x < GW; x++) for (let y = 0; y < GH; y++) quad(x, y, (x + y) % 2 ? th.ground : th.groundAlt, 'rgba(0,0,0,.12)', 1);
+
+    // the road, drawn flat and tipped over to the grid's slant
+    const n = m.cells.length;
+    const pts = m.closed ? roadLine(m.cells) : m.cells.map((c) => ({ x: c[0], y: c[1] }));
+    const road = (col, lw) => {
+      g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(p.x + 0.5, p.y + 0.5) : g.moveTo(p.x + 0.5, p.y + 0.5)));
+      if (m.closed) g.closePath();
+      g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = 'round'; g.lineCap = 'round'; g.stroke();
+    };
+    g.save();
+    g.transform(hx, hx * TIP, -hx, hx * TIP, gridView.ox, gridView.oy);
+    road(th.roadEdge, 0.72); road(th.curb[0], 0.66); road(th.road, 0.58);
+    g.setLineDash([0.12, 0.16]); road('rgba(255,255,255,.35)', 0.03); g.setLineDash([]);
+    g.restore();
+    // which way round: little arrows between the squares
+    for (let i = 0; i < (m.closed ? n : n - 1); i++) {
+      const a = m.cells[i], b = m.cells[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], cx = (a[0] + b[0]) / 2 + 0.5, cy = (a[1] + b[1]) / 2 + 0.5;
+      poly(g, [cellPt(cx + dx * 0.12, cy + dy * 0.12), cellPt(cx - dx * 0.06 - dy * 0.1, cy - dy * 0.06 - dx * 0.1), cellPt(cx - dx * 0.06 + dy * 0.1, cy - dy * 0.06 + dx * 0.1)], 'rgba(255,255,255,.75)');
+    }
+    // squares this piece can go on light up
+    if (!['road', 'erase', 'decor'].includes(ed.brush)) m.cells.forEach((c, i) => { if (canPut(m, ed.brush, i) && !m.extras[i]) quad(c[0], c[1], null, 'rgba(255,255,255,.55)', 1.5); });
+    if (ed.brush === 'road' && !m.closed) {
+      const c = m.cells[n - 1], p = cellPt(c[0] + 0.5, c[1] + 0.5), pulse = 0.5 + 0.5 * Math.sin(now / 200);
+      g.strokeStyle = `rgba(255,225,79,${0.5 + pulse * 0.5})`; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(p.x, p.y, hx * (0.5 + pulse * 0.14), hx * TIP * (0.5 + pulse * 0.14), 0, 0, Math.PI * 2); g.stroke();
+    }
+    if (document.activeElement === grid) quad(ed.cx, ed.cy, 'rgba(255,255,255,.18)', '#ffffff', 2.5);
+
+    // everything standing up, back to front
+    const list = [], k = hx / 58;
+    for (const key in m.props) { const [x, y] = key.split(',').map(Number); list.push([x + y, () => { const p = cellPt(x + 0.5, y + 0.55); drawPiece(g, m.theme, DECOR[m.theme][m.props[key] % DECOR[m.theme].length], p.x, p.y, k * 2); }]); }
+    m.cells.forEach((c, i) => {
+      if (m.extras[i]) list.push([c[0] + c[1], () => { const p = cellPt(c[0] + 0.5, c[1] + 0.5); drawPiece(g, m.theme, m.extras[i], p.x, p.y, k * mapSize(m.theme, m.extras[i]), i); }]);
+    });
+    const f = m.cells[0];
+    list.push([f[0] + f[1], () => {
+      const p = cellPt(f[0] + 0.5, f[1] + 0.5), s = hx / 30, top = p.y - 26 * s;
+      ellipse(g, p.x, p.y, 5 * s, 2.5 * s, 'rgba(0,0,0,.3)');
+      g.fillStyle = '#ffffff'; g.fillRect(p.x - s, top, 2 * s, 26 * s);
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { g.fillStyle = (i + j) % 2 ? '#222' : '#fff'; g.fillRect(p.x + s + i * 4 * s, top + j * 4 * s, 4 * s, 4 * s); }
+    }]);
+    list.sort((a, b) => a[0] - b[0]).forEach((e) => e[1]());
+  }
+  function gridCell(e) {
+    const r = grid.getBoundingClientRect(), a = (e.clientX - r.left - gridView.ox) / gridView.hx, b = (e.clientY - r.top - gridView.oy) / TIP / gridView.hx;
+    const x = Math.floor((a + b) / 2), y = Math.floor((b - a) / 2);
+    return x >= 0 && y >= 0 && x < GW && y < GH ? [x, y] : null;
+  }
+  grid.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); ensureAudio();
+    const c = gridCell(e);
+    if (!c || ed.down) return;
+    el('build-name').blur();
+    try { grid.setPointerCapture(e.pointerId); } catch {}
+    ed.down = e.pointerId; ed.last = c.join();
+    snapshot(); paintCell(c[0], c[1], true);
+  });
+  grid.addEventListener('pointermove', (e) => {
+    if (ed.down !== e.pointerId) return;
+    const c = gridCell(e);
+    if (!c || c.join() === ed.last) return;
+    ed.last = c.join(); paintCell(c[0], c[1], false);
+  });
+  for (const ev of ['pointerup', 'pointercancel']) grid.addEventListener(ev, (e) => { if (ed.down === e.pointerId) ed.down = false; });
+  // arrows / D-pad on the grid: turned to match its slant (up = up and to the right)
+  function gridNav(dx, dy) {
+    const m = edTrack();
+    if (ed.brush === 'road' && !m.closed) {
+      const h = m.cells[m.cells.length - 1];
+      snapshot(); if (!tryStep(h[0] + dx, h[1] + dy)) beep(160, 0.08, 'square', 0.06);
+    } else { ed.cx = clamp(ed.cx + dx, 0, GW - 1); ed.cy = clamp(ed.cy + dy, 0, GH - 1); }
+  }
+  // Enter / A presses it (a finger or mouse goes through the pointer events instead)
+  grid.addEventListener('click', (e) => { if (e.detail === 0) { snapshot(); paintCell(ed.cx, ed.cy, true); } });
+
+  // ---- the buttons ----
+  const usableBrushes = () => BRUSHES.filter((b) => !HAZ_SLOTS.includes(b) || slotHaz(edTrack().theme, b));
+  function pickBrush(b) { ed.brush = b; ed.tipAt = 0; ensureAudio(); beep(560, 0.05, 'triangle', 0.08); updateBuildText(); }
+  function stepBrush(d) { const l = usableBrushes(); pickBrush(l[(l.indexOf(ed.brush) + d + l.length) % l.length]); }
+  function brushPicture(c, b) {
+    const g = c.getContext('2d'), theme = edTrack().theme, th = trackDef(theme);
+    g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 60, 44);
+    if (b === 'road') { g.lineCap = 'round'; for (const [col, lw] of [[th.roadEdge, 19], [th.curb[0], 16], [th.road, 13]]) { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); g.moveTo(14, 32); g.quadraticCurveTo(26, 12, 46, 14); g.stroke(); } return; }
+    if (b === 'erase') { g.save(); g.translate(30, 23); g.rotate(-0.5); g.fillStyle = '#ff8fb8'; g.fillRect(-16, -8, 20, 16); g.fillStyle = '#4f8fe0'; g.fillRect(4, -8, 12, 16); g.restore(); return; }
+    const hz = slotHaz(theme, b), type = hz && HAZARDS[hz].type;
+    const k = type === 'twister' ? 0.62 : type === 'dropper' ? 0.7 : type === 'post' ? 0.95 : hz ? 1.25 : { nitro: 1.4, coins: 1.15, decor: 1, boost: 0.72, jump: 0.8, puddle: 0.78, ice: 0.8, block: 1.1 }[b];
+    drawPiece(g, theme, b === 'decor' ? DECOR[theme][0] : b, 30, type === 'twister' || type === 'post' || b === 'decor' ? 38 : hz || b === 'nitro' || b === 'block' ? 33 : b === 'coins' ? 29 : 24, k);
+  }
+  function renderBrushes() {
+    const wrap = el('build-brushes');
+    wrap.innerHTML = '';
+    if (!usableBrushes().includes(ed.brush)) ed.brush = 'hazA';
+    for (const b of usableBrushes()) {
+      const t = document.createElement('button'), c = document.createElement('canvas'), s = document.createElement('span');
+      t.className = 'brush' + (HAZ_SLOTS.includes(b) ? ' haz' : ''); t.dataset.brush = b;
+      c.width = 120; c.height = 88; brushPicture(c, b);
+      s.textContent = brushName(b);
+      t.append(c, s); t.addEventListener('click', () => pickBrush(b));
+      wrap.appendChild(t);
+    }
+  }
+  function updateBuildText() {
+    const m = edTrack();
+    document.querySelectorAll('.brush').forEach((b) => b.classList.toggle('on', b.dataset.brush === ed.brush));
+    document.querySelectorAll('.slot').forEach((b, i) => { b.classList.toggle('on', i === ed.slot); b.classList.toggle('done', save.my[i].closed); });
+    if (performance.now() - ed.tipAt > 2500 || !ed.tip) el('build-tip').textContent = brushTip();
+    el('build-world').textContent = WORLD_NAMES[m.theme];
+    el('btn-build-race').classList.toggle('primary', m.closed);
+    el('btn-build-clear').textContent = ed.clearAt ? 'SURE?' : 'CLEAR';
+  }
+  function renderBuild() {
+    const m = edTrack(), h = m.cells[m.cells.length - 1];
+    ed.cx = h[0]; ed.cy = h[1]; ed.clearAt = 0; ed.tipAt = 0;
+    el('build-name').value = m.name; el('build-name').placeholder = 'MY TRACK ' + (ed.slot + 1);
+    renderBrushes(); updateBuildText();
+  }
+  function setWorld(d) {
+    ensureAudio(); snapshot();
+    const l = TRACK_DEFS.map((t) => t.id), m = edTrack();
+    m.theme = l[(l.indexOf(m.theme) + d + l.length) % l.length];
+    beep(660, 0.08, 'triangle', 0.1);
+    trackChanged(); renderBrushes(); updateBuildText();
+  }
+  el('btn-world-prev').addEventListener('click', () => setWorld(-1));
+  el('btn-world-next').addEventListener('click', () => setWorld(1));
+  document.querySelectorAll('.slot').forEach((b, i) => b.addEventListener('click', () => { ensureAudio(); ed.slot = i; ed.undo = []; renderBuild(); }));
+  el('build-name').addEventListener('input', (e) => {
+    const v = cleanName(e.target.value);
+    if (e.target.value !== v) e.target.value = v;
+    edTrack().name = v; writeSave();
+  });
+  el('btn-build-undo').addEventListener('click', () => {
+    ensureAudio();
+    const now = JSON.stringify({ ...edTrack(), name: '' });
+    let s = ed.undo.pop();
+    while (s && JSON.stringify({ ...JSON.parse(s), name: '' }) === now) s = ed.undo.pop();
+    if (!s) { beep(160, 0.12, 'square', 0.08); return; }
+    save.my[ed.slot] = { ...JSON.parse(s), name: edTrack().name };
+    beep(300, 0.08, 'triangle', 0.1);
+    trackChanged(); renderBuild();
+  });
+  el('btn-build-clear').addEventListener('click', () => {
+    ensureAudio();
+    if (!ed.clearAt) { ed.clearAt = performance.now(); updateBuildText(); return; } // needs a second tap
+    snapshot();
+    const old = edTrack();
+    save.my[ed.slot] = { ...blankTrack(), theme: old.theme, name: old.name };
+    ed.brush = 'road';
+    trackChanged(); renderBuild();
+  });
+  el('btn-build-race').addEventListener('click', () => {
+    ensureAudio();
+    const t = customTrack(ed.slot);
+    if (!t) { ed.brush = 'road'; updateBuildText(); say('First bring the road back round to the flag!'); return; }
+    gp = null; raceFrom = 'build';
+    newRace(t, 'race'); show('race');
+  });
+  el('btn-build-back').addEventListener('click', () => show('home'));
+  el('mode-build').addEventListener('click', () => { ensureAudio(); show('build'); });
+  let buildDrawn = 0;
+  function stepBuild(now) {
+    if (ed.clearAt && now - ed.clearAt > 2500) { ed.clearAt = 0; updateBuildText(); }
+    if (ed.tipAt && now - ed.tipAt > 2500) { ed.tipAt = 0; updateBuildText(); }
+    if (now - buildDrawn > (ed.down ? 30 : 80)) { buildDrawn = now; drawBuild(now); }
   }
 
   // ---- results ----
@@ -2399,6 +3307,7 @@
     const body = el('result-body');
     const rows = [];
     let label = { again: 'RACE AGAIN', tracks: 'TRACKS', garage: true };
+    if (raceFrom === 'build') label = { again: 'RACE AGAIN', tracks: 'BACK TO BUILDER', garage: false };
     let kicker = realTrack.name;
     const order = raceMode === 'time' ? null
       : [...race.order, ...karts.filter((k) => !race.order.includes(k)).sort((a, b) => prog(b) - prog(a))];
@@ -2472,6 +3381,7 @@
 
   el('btn-results-garage').addEventListener('click', () => { gp = null; garageStep = 0; garageThen = 'tracks'; menuMode = realMode; show('garage'); });
   el('btn-tracks').addEventListener('click', () => {
+    if (raceFrom === 'build') { show('build'); return; }
     if (gp && !gp.done) gp = null;
     menuMode = realMode;
     show('tracks');
@@ -2497,6 +3407,7 @@
     }
     if (howtoOpen) { requestAnimationFrame(loop); return; } // everything waits while you read
     if (screen === 'race') { updateRace(dt); if (screen === 'race') render(); }
+    else if (screen === 'build') stepBuild(t); // (the race behind it waits, so drawing stays quick)
     else if (demo) {
       muted = true; updateRace(dt); muted = false;
       renderDemo();
@@ -2506,5 +3417,6 @@
   }
   requestAnimationFrame(loop);
 
+  renderSteer();
   show('home');
 })();

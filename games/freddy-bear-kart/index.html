@@ -146,7 +146,7 @@
   .driver-chip small { display: block; color: var(--muted); font-size: .7em; font-weight: 800; letter-spacing: .1em; }
   .driver-chip b { font-size: 1.05em; font-weight: 900; font-style: italic; }
 
-  .modes { margin-top: auto; display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: .8em; }
+  .modes { margin-top: auto; display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr 1fr; gap: .8em; }
   .mode-tile {
     position: relative; overflow: hidden; text-align: left;
     min-height: 9em; padding: 1em 1.1em; border-radius: 1.2em;
@@ -163,7 +163,8 @@
   .mode-tile.primary svg { color: #fff; width: 3.2em; height: 3.2em; }
   .mode-tile.primary b { font-size: 2em; }
   .mode-tile.primary small { color: rgba(255, 255, 255, .9); }
-  .t-gp { --accent: var(--gold); } .t-time { --accent: var(--cyan); } .t-garage { --accent: #7fff6a; }
+  .t-gp { --accent: var(--gold); } .t-time { --accent: var(--cyan); } .t-garage { --accent: #7fff6a; } .t-build { --accent: #ff9d3f; }
+  #btn-home-steer svg { width: 1.5em; height: 1.5em; }
 
   /* ---- garage (DRIVER -> PAINT -> HAT) ---- */
   .stepper { display: flex; gap: .4em; list-style: none; margin: 0; padding: 0; }
@@ -228,6 +229,34 @@
     border-radius: .5em; background: rgba(255, 255, 255, .14); font: inherit; color: #fff;
   }
 
+  /* ---- track builder ---- */
+  .build { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.95fr 1fr; gap: .8em; }
+  .build-map { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  #build-grid { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; border-radius: 1.2em; cursor: pointer; outline: none; }
+  .build-side { display: flex; flex-direction: column; gap: .55em; padding: .7em; min-height: 0; }
+  .world { display: flex; align-items: center; gap: .4em; }
+  .world .btn { padding: .4em .8em; }
+  .world div { flex: 1; text-align: center; line-height: 1.1; }
+  .world small { display: block; color: var(--muted); font-size: .65em; font-weight: 800; letter-spacing: .1em; }
+  .world b { font-weight: 900; font-style: italic; font-size: 1.1em; }
+  .brushes { flex: 1; min-height: 0; overflow: hidden auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35em; align-content: start; padding: .2em; scrollbar-width: thin; }
+  .brush { min-width: 0; display: flex; flex-direction: column; align-items: center; padding: .15em .1em .35em; background: rgba(255, 255, 255, .08); border: 1px solid var(--line); border-radius: .7em; }
+  .brush canvas { width: 100%; height: auto; display: block; }
+  .brush span { width: 100%; overflow: hidden; letter-spacing: -.02em; font-size: .6em; font-weight: 900; text-align: center; line-height: 1.05; }
+  .brush.haz { border-color: rgba(255, 138, 92, .8); background: rgba(255, 138, 92, .14); }
+  .brush.on { background: rgba(255, 210, 63, .3); border-color: var(--gold); box-shadow: 0 0 0 .1em var(--gold); }
+  #build-tip { min-height: 2.5em; display: flex; align-items: center; justify-content: center; text-align: center; font-size: .8em; font-weight: 800; line-height: 1.25; color: #ffe9a0; }
+  .build-side .actions { justify-content: stretch; }
+  .build-side .actions .btn { flex: 1; padding: .7em .2em; font-size: .9em; }
+  .build-side .actions #btn-build-race { flex: 1.5; }
+  .slot { width: 2.4em; height: 2.4em; border-radius: .7em; font-weight: 900; background: rgba(255, 255, 255, .1); border: 1px solid var(--line); }
+  .slot.done { color: #4fff8f; } .slot.on { background: var(--hot); color: #fff; }
+  #build-name {
+    flex: 1; min-width: 0; padding: .3em .6em; border-radius: .6em; border: 1px solid var(--line); background: rgba(0, 0, 0, .35); color: #fff;
+    font: italic 900 1.3em var(--font); -webkit-user-select: text; user-select: text; outline: none;
+  }
+  #build-name:focus { border-color: var(--cyan); } #build-name::placeholder { color: rgba(255, 255, 255, .55); }
+
   /* ---- results ---- */
   #screen-results { align-items: center; justify-content: center; }
   .results { display: grid; grid-template-columns: 1fr 1.15fr; gap: .4em 2em; padding: 1.3em 1.8em 1.4em; width: min(100%, 58em); }
@@ -264,9 +293,9 @@
     animation: fade-in .2s ease-out;
   }
   .howto[hidden] { display: none; }
-  .howto-panel { width: min(100%, 62em); max-height: 100%; overflow: auto; padding: 1.4em 1.8em 1.5em; display: flex; flex-direction: column; gap: 1em; }
+  .howto-panel { width: min(100%, 70em); max-height: 100%; overflow: auto; padding: 1.4em 1.8em 1.5em; display: flex; flex-direction: column; gap: 1em; }
   .howto-panel h1 { margin: 0; text-align: center; font-size: 2.4em; font-weight: 900; font-style: italic; }
-  .howto-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8em; }
+  .howto-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8em; }
   .how {
     display: grid; grid-template-columns: 3.4em 1fr; grid-template-rows: auto auto 1fr; column-gap: .8em; row-gap: .25em;
     padding: .9em 1em; border-radius: 1em; background: rgba(255, 255, 255, .07); border: 1px solid var(--line);
@@ -288,6 +317,21 @@
   .btn .q { display: inline-grid; place-items: center; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--hot); font-style: normal; font-weight: 900; color: #fff; }
   .help-btn { width: 2.9em; height: 2.9em; border-radius: 50%; font-size: 1em; font-weight: 900; padding: 0; justify-content: center; }
 
+  /* ---- held upright: the tiles go in two rows, the builder's map sits above its pieces ---- */
+  @media (orientation: portrait) {
+    .modes { grid-template-columns: repeat(3, 1fr); }
+    .mode-tile { min-height: 9.5em; }
+    .mode-tile:not(.primary) b { font-size: 1.25em; line-height: 1.05; }
+    .mode-tile.primary { grid-column: span 2; }
+    #screen-build { aspect-ratio: auto; }
+    .build { flex: none; grid-template-columns: 1fr; }
+    .build-map { aspect-ratio: 1.36; }
+    .brushes { flex: none; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+    .brush span { font-size: .75em; }
+  }
+  /* a phone: these two are in the menu as well */
+  @media (max-width: 560px) { #btn-home-steer, #btn-home-howto { display: none; } }
+
   /* ---- race ---- */
   #screen-race { flex-direction: column; align-items: center; }
   #game {
@@ -304,12 +348,13 @@
 
   <!-- both move into the shared menu -->
   <a id="back" class="link" href="../../launcher/index.html">&larr; BACK TO MICKLECADE</a>
-  <div id="topbar"><button id="btn-howto" class="howto-link" type="button">HOW TO PLAY</button></div>
+  <div id="topbar"><button id="btn-howto" class="howto-link" type="button">HOW TO PLAY</button><button id="btn-steer" type="button">STEERING</button></div>
 
   <!-- HOME: the karts race around behind it -->
   <div id="screen-home" class="screen menu active">
     <div class="topbar">
       <div style="flex:1"></div>
+      <button id="btn-home-steer" class="pill glass btn" aria-label="Change the steering"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/><path d="M3 12h7M14 12h7M12 14v7"/></svg><span id="home-steer-text">POINT TO GO</span></button>
       <button id="btn-home-howto" class="pill glass btn" aria-label="How to play"><i class="q">?</i>HOW TO PLAY</button>
       <button id="btn-driver" class="driver-chip glass">
         <canvas id="driver-chip-cv" width="240" height="192"></canvas>
@@ -322,7 +367,7 @@
       <span class="l2">KART</span>
       <div class="speed"><i></i><i></i><i></i></div>
     </div>
-    <div class="tagline">8 TRACKS &nbsp;&middot;&nbsp; 9 DRIVERS &nbsp;&middot;&nbsp; JUMPS, BOOSTS &amp; NITRO</div>
+    <div class="tagline">9 TRACKS &nbsp;&middot;&nbsp; 9 DRIVERS &nbsp;&middot;&nbsp; BUILD YOUR OWN</div>
     <div class="modes">
       <button id="mode-race" class="mode-tile glass primary">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h13l-2.5 4.5L18 13H5" fill="currentColor" fill-opacity=".35"/><path d="M9 4v9M13 4v9M5 8.5h13" stroke-width="1.2"/></svg>
@@ -335,6 +380,10 @@
       <button id="mode-time" class="mode-tile glass t-time">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="13.5" r="7.5" fill="currentColor" fill-opacity=".25"/><path d="M12 13.5V9.5M10 2.5h4M12 2.5V6M18.5 6.5l1.5-1.5"/></svg>
         <b>BEST TIME</b><small id="time-sub">Just you and your ghost</small>
+      </button>
+      <button id="mode-build" class="mode-tile glass t-build">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20l1-4L16.5 4.5l3 3L8 19z" fill="currentColor" fill-opacity=".35"/><path d="M14 7l3 3M13 20h7"/></svg>
+        <b>BUILD</b><small>Draw your own track</small>
       </button>
       <button id="btn-garage" class="mode-tile glass t-garage">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="13" height="6" rx="1.5" fill="currentColor" fill-opacity=".35"/><path d="M16 7h2.5a1.5 1.5 0 0 1 1.5 1.5V11a1.5 1.5 0 0 1-1.5 1.5H11v2.5"/><rect x="9.5" y="15" width="3" height="6" rx="1"/></svg>
@@ -381,6 +430,34 @@
     <div class="legend"><span><kbd>&#9664; &#9654;</kbd>CHOOSE</span><span><kbd>A</kbd>GO</span><span><kbd>B</kbd>BACK</span></div>
   </div>
 
+  <!-- TRACK BUILDER -->
+  <div id="screen-build" class="screen menu">
+    <div class="topbar">
+      <button id="btn-build-back" class="btn back">BACK</button>
+      <input id="build-name" type="text" maxlength="16" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Track name">
+      <button class="slot" aria-label="Track 1">1</button>
+      <button class="slot" aria-label="Track 2">2</button>
+      <button class="slot" aria-label="Track 3">3</button>
+    </div>
+    <div class="build">
+      <div class="build-map glass"><canvas id="build-grid" tabindex="0" aria-label="Track drawing"></canvas></div>
+      <div class="build-side glass">
+        <div class="world">
+          <button id="btn-world-prev" class="btn" aria-label="World before">&#9664;</button>
+          <div><small>WORLD</small><b id="build-world">MEADOW</b></div>
+          <button id="btn-world-next" class="btn" aria-label="Next world">&#9654;</button>
+        </div>
+        <div id="build-brushes" class="brushes"></div>
+        <div id="build-tip"></div>
+        <div class="actions">
+          <button id="btn-build-clear" class="btn">CLEAR</button>
+          <button id="btn-build-undo" class="btn">UNDO</button>
+          <button id="btn-build-race" class="btn">RACE IT!</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- RACE -->
   <div id="screen-race" class="screen">
     <canvas id="game" width="480" height="270"></canvas>
@@ -411,13 +488,13 @@
     <div class="howto-grid">
       <div class="how">
         <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="17" stroke="#4ff0ff" stroke-width="4"/><circle cx="24" cy="24" r="4" fill="#4ff0ff"/><path d="M7 24h13M28 24h13M24 28v13" stroke="#4ff0ff" stroke-width="4"/></svg>
-        <b>STEER</b><p>Your kart drives all by itself. You just steer!</p>
-        <div class="keys"><span>KEYS <kbd>&larr; &rarr;</kbd></span><span>PAD <kbd>STICK</kbd></span><span>TOUCH <kbd>TAP LEFT / RIGHT</kbd></span></div>
+        <b>STEER</b><p id="how-steer"></p>
+        <div class="keys" id="how-steer-keys"></div>
       </div>
       <div class="how">
         <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6h14l11 11v14L31 42H17L6 31V17z" fill="#ff4f6d" stroke="#fff" stroke-width="2.5"/><path d="M15 24h18" stroke="#fff" stroke-width="5"/></svg>
         <b>SLOW DOWN</b><p>Brake for the really tight corners.</p>
-        <div class="keys"><span>KEYS <kbd>&darr;</kbd></span><span>PAD <kbd>B</kbd></span><span>TOUCH <kbd>BRAKE</kbd></span></div>
+        <div class="keys"><span>KEYS <kbd id="how-brake-key"></kbd></span><span>PAD <kbd>B</kbd></span><span>TOUCH <kbd>BRAKE</kbd></span></div>
       </div>
       <div class="how">
         <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="10" width="36" height="28" rx="5" fill="#14306a" stroke="#4ff0ff" stroke-width="3"/><path d="M14 30l6-6-6-6M24 30l6-6-6-6" stroke="#fff" stroke-width="4"/></svg>
@@ -435,6 +512,14 @@
       <div class="how">
         <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="16" fill="#ffd23f" stroke="#a86800" stroke-width="4"/><circle cx="18" cy="20" r="2.5" fill="#a86800"/><circle cx="30" cy="20" r="2.5" fill="#a86800"/><circle cx="24" cy="28" r="3" fill="#a86800"/></svg>
         <b>COINS</b><p>Collect coins to buy new paint and hats in the garage.</p>
+      </div>
+      <div class="how">
+        <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M24 6l19 34H5z" fill="#ffd23f" stroke="#c0392b" stroke-width="4"/><path d="M24 18v10" stroke="#222" stroke-width="5"/><circle cx="24" cy="34.5" r="2.6" fill="#222"/></svg>
+        <b>WATCH OUT!</b><p>Dodge what rolls, whirls or drops onto the road, or you'll spin!</p>
+      </div>
+      <div class="how">
+        <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="M8 40l3-10L32 9l7 7-21 21z" fill="#ff9d3f" stroke="#fff" stroke-width="2.5"/><path d="M27 14l7 7" stroke="#fff" stroke-width="2.5"/></svg>
+        <b>BUILD</b><p>Draw a road back to the flag, add pieces, then race it!</p>
       </div>
     </div>
     <div class="howto-modes">
@@ -455,6 +540,6 @@
 <script src="../../shared/carousel.js"></script>
 <script src="../../shared/touchpad.js"></script>
 <script src="../../shared/menu.js" data-frame="#game, #app" data-at="0.48,0|0,0"></script>
-<script src="game.js"></script>
+<script src="game.js?v=2"></script>
 </body>
 </html>
