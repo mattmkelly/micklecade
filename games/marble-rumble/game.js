@@ -13,7 +13,13 @@
 
   const W = 480, H = 270;
   // HUD draws in 480x270 coordinates; HiRes keeps it sharp.
-  const hctx = HiRes.setup(hud, W, H, (c) => { c.textBaseline = 'middle'; });
+  // tablets and phones get the lighter settings: a cheaper shadow filter, no glass blur, and a picture
+  // that softens a little when the frame rate drops (see tuneQuality). index.html#lite forces it on.
+  const LITE = /Android|Silk|KF[A-Z]{2,}|iPad|iPhone|Mobile/i.test(navigator.userAgent) || /lite/.test(location.hash) ||
+    (navigator.maxTouchPoints > 1 && !(window.matchMedia && matchMedia('(pointer: fine)').matches));
+  document.body.classList.toggle('lite', LITE);
+  const textPix = new Map();     // the HUD's words, ready drawn (see text())
+  const hctx = HiRes.setup(hud, W, H, (c) => { c.textBaseline = 'middle'; textPix.clear(); }, { maxScale: LITE ? 3 : 4 });
 
   // ---------- Track sizes (world units) ----------
   const S = 8;            // one grid cell
@@ -323,26 +329,48 @@
   const sfxFinish = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.18, 'square', 0.09, i * 0.11));
 
   // ---------- three.js setup ----------
-  // logarithmic depth: the kid's room is huge (a bed, walls and blocks hundreds of units away) and
-  // with ordinary depth, faces close together far off flickered through each other (z-fighting),
-  // worst on tablets
-  const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, logarithmicDepthBuffer: true });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  // The kid's room is huge (walls and blocks hundreds of units away), so depth needs to be precise or
+  // faces far off flicker through each other. A 24-bit depth buffer with the near plane at 0.6 is plenty.
+  // Logarithmic depth is only the fallback for a coarse 16-bit buffer: it makes every pixel work out its own
+  // depth, so a tablet can't skip the pixels hidden behind others, which is very slow.
+  const glOpts = { alpha: true, depth: true, stencil: true, antialias: true, powerPreference: 'high-performance' };
+  const gl = view.getContext('webgl2', glOpts) || undefined;
+  const renderer = new THREE.WebGLRenderer(Object.assign({ canvas: view, context: gl,
+    logarithmicDepthBuffer: !gl || gl.getParameter(gl.DEPTH_BITS) < 24 }, glOpts));
+  const FULL_RATIO = Math.min(window.devicePixelRatio || 1, 1.5);
+  renderer.setPixelRatio(FULL_RATIO);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Tablets: a smaller shadow map and a smooth 3x3 blend (9 lookups a pixel instead of about 25). The weights
+  // slide with the pixel's place in the shadow map's grid, so slanting edges come out smooth, not saw-toothed.
+  let SHADOW_N = 2048;
+  if (LITE) {
+    const hard = 'shadow = texture2DCompare( shadowMap, shadowCoord.xy, shadowCoord.z );', chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+    if (chunk.includes(hard)) {
+      THREE.ShaderChunk.shadowmap_pars_fragment = chunk.replace(hard, `
+        vec2 st = shadowCoord.xy * shadowMapSize, c0 = floor( st ), f = st - c0, d1 = 1.0 / shadowMapSize;
+        c0 = ( c0 + 0.5 ) * d1;
+        vec3 wx = vec3( 0.5 * ( 1.0 - f.x ) * ( 1.0 - f.x ), 0.5 + f.x - f.x * f.x, 0.5 * f.x * f.x );
+        vec3 wy = vec3( 0.5 * ( 1.0 - f.y ) * ( 1.0 - f.y ), 0.5 + f.y - f.y * f.y, 0.5 * f.y * f.y );
+        #define SHADOW_ROW( y ) dot( wx, vec3( texture2DCompare( shadowMap, c0 + vec2( - d1.x, y ), shadowCoord.z ), texture2DCompare( shadowMap, c0 + vec2( 0.0, y ), shadowCoord.z ), texture2DCompare( shadowMap, c0 + vec2( d1.x, y ), shadowCoord.z ) ) )
+        shadow = dot( wy, vec3( SHADOW_ROW( - d1.y ), SHADOW_ROW( 0.0 ), SHADOW_ROW( d1.y ) ) );`);
+      renderer.shadowMap.type = THREE.BasicShadowMap;
+      SHADOW_N = 1536;
+    }
+  }
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x8fd8ff);
   scene.fog = new THREE.Fog(0x8fd8ff, 90, 260);
 
-  // near plane 0.3, not 0.1: depth precision is much better far away, so flat things laid on others don't flicker
-  const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.3, 900);
+  // near plane 0.6: depth precision is much better far away, so flat things laid on others don't flicker
+  const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.6, 900);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x5a7a3a, 1.7);
   scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.set(SHADOW_N, SHADOW_N);
   sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
   sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
   sun.shadow.camera.near = 20; sun.shadow.camera.far = 110;   // sun sits ~57 away: a tight depth range keeps precision
@@ -353,7 +381,7 @@
   scene.add(sun);
   scene.add(sun.target);
   // the sun follows the camera; snapping it to whole shadow-map texels stops shadows shimmering
-  const SUN_TEXEL = 80 / 2048;
+  const SUN_TEXEL = 80 / SHADOW_N;
   function placeSun(at) {
     const sx = Math.round(at.x / SUN_TEXEL) * SUN_TEXEL, sy = Math.round(at.y / SUN_TEXEL) * SUN_TEXEL, sz = Math.round(at.z / SUN_TEXEL) * SUN_TEXEL;
     sun.position.set(sx + 20, sy + 50, sz + 14);
@@ -382,7 +410,7 @@
   };
   repeatTex(groundTex, 150, true);
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(1200, 1200),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+    new THREE.MeshLambertMaterial({ map: groundTex }));
   ground.rotation.x = -Math.PI / 2;
   ground.position.y = GROUND_Y;
   ground.receiveShadow = true;
@@ -416,8 +444,10 @@
   beltTex.repeat.set(2, 3);
 
   const MAT = {
+    // forceSinglePass: three.js otherwise draws a two-sided see-through mesh twice and re-checks its whole
+    // material both times, every frame -- by far the slowest thing on a tablet
     wall: new THREE.MeshStandardMaterial({ color: 0xcff6ff, transparent: true, opacity: 0.3,
-      roughness: 0.1, side: THREE.DoubleSide, depthWrite: false }),
+      roughness: 0.1, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
     rail: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, side: THREE.DoubleSide }),
     pillar: new THREE.MeshStandardMaterial({ color: 0x9aa7c0, roughness: 0.7 }),
     red: new THREE.MeshStandardMaterial({ color: 0xff4a4a, roughness: 0.4 }),
@@ -428,9 +458,9 @@
     star: new THREE.MeshStandardMaterial({ color: 0xffd400, emissive: 0x996600, roughness: 0.3, metalness: 0.3 }),
     checker: new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.6 }),
     ghostOk: new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.45,
-      side: THREE.DoubleSide, depthWrite: false }),
+      side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
     ghostBad: new THREE.MeshBasicMaterial({ color: 0xff5050, transparent: true, opacity: 0.45,
-      side: THREE.DoubleSide, depthWrite: false }),
+      side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
   };
   Object.assign(MAT, {
     blocks: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }),
@@ -443,7 +473,7 @@
     wind: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false }),
     // the tube is always see-through, whatever the world's walls are made of
     glass: new THREE.MeshStandardMaterial({ color: 0xcff6ff, transparent: true, opacity: 0.28,
-      roughness: 0.1, side: THREE.DoubleSide, depthWrite: false }),
+      roughness: 0.1, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
     tramp: new THREE.MeshStandardMaterial({ color: 0x23232e, roughness: 0.9 }),
     black: new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.4 }),
     cactus: new THREE.MeshStandardMaterial({ color: 0x4f8a3a, roughness: 0.8 }),
@@ -641,32 +671,105 @@
       return g;
     })(),
     sphere: new THREE.SphereGeometry(1, 20, 14),
+    bead: new THREE.SphereGeometry(1, 10, 6),                    // for tiny or far-off round things
+    ball: new THREE.SphereGeometry(1, 14, 9),
+    rod: new THREE.CylinderGeometry(1, 1, 1, 6, 1, true),
+    pole: new THREE.CylinderGeometry(1, 1, 1, 14, 1, true),      // no ends: they're buried in the track and the ground
     torus: new THREE.TorusGeometry(1, 0.06, 8, 32),
     arch: new THREE.TorusGeometry(1, 0.1, 10, 32, Math.PI),
     halfDisc: new THREE.CircleGeometry(1, 32, 0, Math.PI),
     cone: new THREE.ConeGeometry(1, 1, 16),
   };
 
+  // ---------- Joining still things together ----------
+  // Every mesh is a separate order to the graphics chip, and a tablet can only take a couple of hundred a
+  // frame. So whatever never moves is baked into a few big meshes: one per material (and per `chunkOf`
+  // group, so parts out of view can still be skipped).
+  const sharedGeo = new Set(Object.values(GEO));
+  const still = (...ms) => { for (const m of ms) m.userData.still = true; return ms[0]; };
+  function joinMeshes(list, chunkOf) {
+    const bins = new Map(), nm = new THREE.Matrix3(), v = new THREE.Vector3();
+    for (const m of list) {
+      const key = [m.material.uuid, m.castShadow, m.receiveShadow, chunkOf(m)].join('|');
+      if (!bins.has(key)) bins.set(key, []);
+      bins.get(key).push(m);
+    }
+    const out = [];
+    for (const ms of bins.values()) {
+      const mat = ms[0].material;
+      let nv = 0, ni = 0;
+      for (const { geometry: g } of ms) { nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+      if (!nv) continue;
+      const pos = new Float32Array(nv * 3), nrm = new Float32Array(nv * 3), idx = new (nv > 65535 ? Uint32Array : Uint16Array)(ni);
+      const uv = mat.map || mat.emissiveMap ? new Float32Array(nv * 2) : null, col = mat.vertexColors ? new Float32Array(nv * 3) : null;
+      let o = 0, k = 0;
+      for (const m of ms) {
+        const g = m.geometry, P = g.attributes.position, N = g.attributes.normal;
+        nm.getNormalMatrix(m.matrixWorld);
+        for (let i = 0; i < P.count; i++) {
+          v.fromBufferAttribute(P, i).applyMatrix4(m.matrixWorld).toArray(pos, (o + i) * 3);
+          v.fromBufferAttribute(N, i).applyMatrix3(nm).normalize().toArray(nrm, (o + i) * 3);
+        }
+        if (uv && g.attributes.uv) uv.set(g.attributes.uv.array, o * 2);
+        if (col) col.set(g.attributes.color.array, o * 3);
+        if (g.index) for (let i = 0; i < g.index.count; i++) idx[k++] = o + g.index.array[i];
+        else for (let i = 0; i < P.count; i++) idx[k++] = o + i;
+        o += P.count;
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+      if (uv) g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+      if (col) g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      const big = new THREE.Mesh(g, mat);
+      big.castShadow = ms[0].castShadow; big.receiveShadow = ms[0].receiveShadow;
+      big.matrixAutoUpdate = false;
+      out.push(big);
+    }
+    return out;
+  }
+  // bake a freshly built track: six pieces in a row to a chunk
+  function joinTrack(group, starts) {
+    const list = [], chunk = new Map();
+    group.updateMatrixWorld(true);
+    group.children.forEach((c, i) => {
+      let n = 0;
+      while (n + 1 < starts.length && starts[n + 1] <= i) n++;
+      if (c.userData.still) { list.push(c); chunk.set(c, n / 6 | 0); }
+    });
+    const joined = joinMeshes(list, (m) => chunk.get(m));
+    group.remove(...list);
+    for (const m of list) if (!sharedGeo.has(m.geometry) && !m.userData.round) m.geometry.dispose();
+    if (joined.length) group.add(...joined);
+  }
+
   // ---------- Scenery round the track, per world ----------
   let decorGroup = null;
   let decorProps = [];      // { obj, r } -- hidden when it would poke through the track
   let decorAnim = [];       // things that move (tumbleweeds, the sky in space)
+  let decorSrc = null, decorJoined = [], decorKey = null;   // the still scenery's own pieces, and the baked meshes on show
   function disposeTree(g) {
     g.traverse((o) => {
-      if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose();
+      if (o.geometry && !sharedGeo.has(o.geometry)) o.geometry.dispose();
       if (o.material && o.material.userData.decor) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); }
     });
   }
   function buildDecor() {
-    if (decorGroup) { scene.remove(decorGroup); disposeTree(decorGroup); }
-    decorGroup = new THREE.Group();
+    if (decorGroup) { scene.remove(decorGroup); disposeTree(decorGroup); disposeTree(decorSrc); }
+    decorGroup = new THREE.Group(); decorSrc = new THREE.Group();
+    decorJoined = []; decorKey = null;
     decorProps = []; decorAnim = [];
     const rng = mulberry32(99 + world.id.charCodeAt(0) * 31);
-    if (DECOR[world.id]) DECOR[world.id](decorGroup, rng);
+    if (DECOR[world.id]) DECOR[world.id](decorSrc, rng);
+    decorSrc.children.filter((o) => o.userData.moves).forEach((o) => decorGroup.add(o));
     scene.add(decorGroup);
   }
   const dmat = (opts) => {
-    const m = new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.7 }, opts));
+    // fully matte things use the simpler material: they have no shine to lose
+    const matte = opts.roughness >= 0.9, o = Object.assign({ roughness: 0.7 }, opts);
+    if (matte) delete o.roughness;
+    const m = matte ? new THREE.MeshLambertMaterial(o) : new THREE.MeshStandardMaterial(o);
     m.userData.decor = true;
     return m;
   };
@@ -698,6 +801,16 @@
       const cx = Math.round(p.obj.position.x / S), cz = Math.round(p.obj.position.z / S);
       p.obj.visible = !cells.some(([x, z]) => Math.abs(x - cx) <= p.r && Math.abs(z - cz) <= p.r);
     }
+    // bake what's left (again only when something different is hidden)
+    const key = decorProps.map((p) => +p.obj.visible).join('');
+    if (key === decorKey) return;
+    decorKey = key;
+    for (const m of decorJoined) { decorGroup.remove(m); m.geometry.dispose(); }
+    decorSrc.updateMatrixWorld(true);
+    const list = [];
+    decorSrc.traverseVisible((o) => { if (o.isMesh) list.push(o); });
+    decorJoined = joinMeshes(list, (m) => Math.floor(m.matrixWorld.elements[12] / 220) + ',' + Math.floor(m.matrixWorld.elements[14] / 220));
+    if (decorJoined.length) decorGroup.add(...decorJoined);
   }
 
   const DECOR = {
@@ -707,13 +820,13 @@
       for (let i = 0; i < 45; i++) {
         const c = new THREE.Group(), h = 3 + rng() * 5, r = 0.5 + rng() * 0.3;
         c.add(mesh(trunkGeo, MAT.cactus, 0, G0 + h / 2, 0, r, h, r));
-        c.add(mesh(GEO.sphere, MAT.cactus, 0, G0 + h, 0, r));
+        c.add(mesh(GEO.ball, MAT.cactus, 0, G0 + h, 0, r));
         for (const s of [-1, 1]) {
           if (rng() < 0.25) continue;
           const ay = G0 + h * (0.35 + rng() * 0.3), al = 1 + rng() * 1.5;
           c.add(mesh(trunkGeo, MAT.cactus, s * (r + 0.45), ay, 0, r * 0.6, 0.9, r * 0.6).rotateZ(Math.PI / 2));
           c.add(mesh(trunkGeo, MAT.cactus, s * (r + 0.9), ay + al / 2, 0, r * 0.6, al, r * 0.6));
-          c.add(mesh(GEO.sphere, MAT.cactus, s * (r + 0.9), ay + al, 0, r * 0.6));
+          c.add(mesh(GEO.ball, MAT.cactus, s * (r + 0.9), ay + al, 0, r * 0.6));
         }
         c.rotation.y = rng() * 6;
         const [x, z] = spot(rng);
@@ -732,6 +845,7 @@
       for (let i = 0; i < 9; i++) {
         const r = 0.8 + rng() * 0.5, sp = 3 + rng() * 4, z = (rng() * 2 - 1) * 200;
         const w = mesh(weedGeo, weedMat, (rng() * 2 - 1) * 230, G0 + r, z, r);
+        w.userData.moves = true;
         g.add(w);
         decorAnim.push((dt, t) => {
           w.position.x += sp * dt;
@@ -883,7 +997,7 @@
       });
       const planet = new THREE.Group();
       planet.add(mesh(GEO.sphere, dbasic({ map: planetTex, fog: false }), 0, 0, 0, 70));
-      const ring = new THREE.Mesh(new THREE.RingGeometry(95, 130, 48), dbasic({ color: 0xe8d0a0, side: THREE.DoubleSide, transparent: true, opacity: 0.7, fog: false }));
+      const ring = new THREE.Mesh(new THREE.RingGeometry(95, 130, 48), dbasic({ color: 0xe8d0a0, side: THREE.DoubleSide, transparent: true, opacity: 0.7, fog: false, forceSinglePass: true }));
       ring.rotation.x = Math.PI / 2 - 0.35;
       planet.add(ring);
       planet.position.set(-420, 260, -520);
@@ -895,6 +1009,7 @@
         c.fillStyle = '#ffffff'; c.fillRect(0, 0, 64, 3); c.fillRect(0, 29, 64, 3);
       }) }), 520, 180, 380, 28);
       sky.add(earth);
+      sky.userData.moves = true;
       g.add(sky);
       decorAnim.push(() => { sky.position.copy(camera.position); });
       // craters, moon rocks, glowing crystals and little moon-base domes
@@ -1304,6 +1419,22 @@
     arr.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z,
       p0.x, p0.y, p0.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
   }
+  // blends the light across a curved floor, so it looks smooth instead of cut into triangles. Each stretch
+  // (one sweep, starting at the numbers in `starts`) is done by itself, and real corners stay sharp.
+  function smoothFloor(geo, starts) {
+    const P = geo.attributes.position.array, N = geo.attributes.normal.array, flat = N.slice();
+    starts.forEach((from, k) => {
+      const to = k + 1 < starts.length ? starts[k + 1] : P.length, at = new Map();
+      const key = (i) => Math.round(P[i] * 200) + ',' + Math.round(P[i + 1] * 200) + ',' + Math.round(P[i + 2] * 200);
+      for (let i = from; i < to; i += 3) { const q = key(i); if (!at.has(q)) at.set(q, []); at.get(q).push(i); }
+      for (const is of at.values()) for (const i of is) {
+        let x = 0, y = 0, z = 0;
+        for (const j of is) if (flat[i] * flat[j] + flat[i + 1] * flat[j + 1] + flat[i + 2] * flat[j + 2] > 0.8) { x += flat[j]; y += flat[j + 1]; z += flat[j + 2]; }
+        const l = Math.hypot(x, y, z) || 1;
+        N[i] = x / l; N[i + 1] = y / l; N[i + 2] = z / l;
+      }
+    });
+  }
   // a strip with its own normals: smooth (curved, like a cushion) when normals are given, else flat facets
   const tmpE1 = new THREE.Vector3(), tmpE2 = new THREE.Vector3();
   function pushQuadN(S2, p0, p1, p2, p3, n0, n1, n2, n3) {
@@ -1322,14 +1453,14 @@
     if (shadows) { m.receiveShadow = true; m.castShadow = true; }
     return m;
   }
-  // Park and the kid's room are soft and squishy: pillow edges, fat round cushion rails
+  // Park and the kid's room are soft and squishy: squashy obstacles, fat round cushion rails
   const softWorld = () => world.id === 'park' || world.id === 'toys';
   const softMats = {};
   function softMat(type) {
     const key = world.id + ':' + type;
     if (!softMats[key]) {
       const o = world.floor(PIECES[type].color), c = new THREE.Color(o.color || PIECES[type].color);
-      softMats[key] = new THREE.MeshStandardMaterial({ color: c.multiplyScalar(0.86), roughness: 0.92, side: THREE.DoubleSide });
+      softMats[key] = new THREE.MeshLambertMaterial({ color: c.multiplyScalar(0.86), side: THREE.DoubleSide });
     }
     return softMats[key];
   }
@@ -1337,45 +1468,75 @@
     const t1 = new THREE.Triangle(p0.clone(), p1.clone(), p2.clone());
     const t2 = new THREE.Triangle(p0.clone(), p2.clone(), p3.clone());
     t1.piece = t2.piece = piece;
+    // the box a marble's centre has to be in to touch it (most triangles are ruled out right here)
+    for (const t of [t1, t2]) {
+      t.x0 = Math.min(t.a.x, t.b.x, t.c.x) - R; t.x1 = Math.max(t.a.x, t.b.x, t.c.x) + R;
+      t.y0 = Math.min(t.a.y, t.b.y, t.c.y) - R; t.y1 = Math.max(t.a.y, t.b.y, t.c.y) + R;
+      t.z0 = Math.min(t.a.z, t.b.z, t.c.z) - R; t.z1 = Math.max(t.a.z, t.b.z, t.c.z) + R;
+    }
     list.push(t1, t2);
   }
   // Boxes are symmetric, so the third axis is worked out here (keeps the basis right-handed).
   const tmpZ = new THREE.Vector3();
-  // Cushion shapes for the soft worlds: a unit box / cylinder whose edges are rounded as if it were
-  // really sx by sy by sz (the mesh keeps its scale, so moving parts that rescale still work)
+  // Cushion shapes for the soft worlds: a unit box / cylinder with its edges cut off (one chamfer) as if it
+  // were really sx by sy by sz (the mesh keeps its scale, so moving parts that rescale still work). The
+  // light is blended across each chamfer, so they look round and squishy but take only 44 triangles a box.
   const roundCache = {};
-  function roundUnitBox(sx, sy, sz) {
-    const key = 'b' + [sx, sy, sz].map((v) => Math.round(v * 20)).join(',');
-    if (roundCache[key]) return roundCache[key];
-    const r = Math.min(0.24, Math.min(sx, sy, sz) * 0.42), g = new THREE.BoxGeometry(sx, sy, sz, 6, 6, 6);
-    const P2 = g.attributes.position, N2 = g.attributes.normal, h = [sx / 2, sy / 2, sz / 2], v = [0, 0, 0];
-    for (let i = 0; i < P2.count; i++) {
-      v[0] = P2.getX(i); v[1] = P2.getY(i); v[2] = P2.getZ(i);
-      // move the grid lines out toward the edges, so the rounding has room for a few steps
-      for (let k = 0; k < 3; k++) {
-        const t = Math.abs(v[k]) / h[k], sg = Math.sign(v[k]);
-        v[k] = t <= 1 / 3 + 1e-6 ? sg * t * 3 * (h[k] - r) : sg * (h[k] - r + r * (t - 1 / 3) * 1.5);
-      }
-      const c = v.map((x, k) => Math.max(-(h[k] - r), Math.min(h[k] - r, x)));
-      let dx = v[0] - c[0], dy = v[1] - c[1], dz = v[2] - c[2];
-      const len = Math.hypot(dx, dy, dz) || 1;
-      dx /= len; dy /= len; dz /= len;
-      P2.setXYZ(i, (c[0] + dx * r) / sx, (c[1] + dy * r) / sy, (c[2] + dz * r) / sz);
-      N2.setXYZ(i, dx, dy, dz);
+  function cushionGeo(key, pos, nrm, uv, tris) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    // the shape bulges outward everywhere, so each triangle can be turned to face away from the middle
+    const A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3(), idx = [];
+    for (const [i, j, k] of tris) {
+      A.fromArray(pos, i * 3); B.fromArray(pos, j * 3); C.fromArray(pos, k * 3);
+      const out = B.clone().sub(A).cross(C.clone().sub(A)).dot(A.add(B).add(C)) > 0;
+      idx.push(i, out ? j : k, out ? k : j);
     }
+    g.setIndex(idx);
     return (roundCache[key] = g);
+  }
+  function roundUnitBox(sx, sy, sz) {
+    const key = 'b' + Math.round(sx * 20) + ',' + Math.round(sy * 20) + ',' + Math.round(sz * 20);
+    if (roundCache[key]) return roundCache[key];
+    const cut = Math.min(0.24, Math.min(sx, sy, sz) * 0.42) * 0.7, size = [sx, sy, sz];
+    const pos = [], nrm = [], uv = [], tris = [], quad = (a, b, c, d) => tris.push([a, b, c], [a, c, d]);
+    // every corner has three points, one on each face it touches: number (axis * 8 + corner)
+    for (let ax = 0; ax < 3; ax++) for (let c = 0; c < 8; c++) {
+      const sg = [0, 1, 2].map((k) => (c >> k) & 1 ? 1 : -1);
+      const p = sg.map((q, k) => q * (k === ax ? 0.5 : 0.5 - cut / size[k]));
+      pos.push(...p); nrm.push(...sg.map((q, k) => k === ax ? q : 0));
+      if (ax === 0) uv.push(0.5 - sg[0] * p[2], 0.5 + p[1]);
+      else if (ax === 1) uv.push(0.5 + p[0], 0.5 - sg[1] * p[2]);
+      else uv.push(0.5 + sg[2] * p[0], 0.5 + p[1]);
+    }
+    for (let ax = 0; ax < 3; ax++) {
+      const u = 1 << ((ax + 1) % 3), w = 1 << ((ax + 2) % 3), A = ax * 8, U = (ax + 1) % 3 * 8, V = (ax + 2) % 3 * 8;
+      for (const c of [0, 1 << ax]) quad(A + c, A + c + u, A + c + u + w, A + c + w);                       // faces
+      for (const c of [0, u, w, u + w]) quad(U + c, U + c + (1 << ax), V + c + (1 << ax), V + c);           // edges along ax
+    }
+    for (let c = 0; c < 8; c++) tris.push([c, 8 + c, 16 + c]);                                              // corners
+    return cushionGeo(key, pos, nrm, uv, tris);
   }
   function roundUnitCyl(rad, ht) {
     const key = 'c' + Math.round(rad * 20) + ',' + Math.round(ht * 20);
     if (roundCache[key]) return roundCache[key];
-    const r = Math.min(0.26, rad * 0.45, ht * 0.45), hh = ht / 2, pts = [new THREE.Vector2(0, -hh)];
-    for (let k = 0; k <= 4; k++) { const t = -Math.PI / 2 + k / 4 * Math.PI / 2; pts.push(new THREE.Vector2(rad - r + Math.cos(t) * r, -hh + r + Math.sin(t) * r)); }
-    for (let k = 0; k <= 4; k++) { const t = k / 4 * Math.PI / 2; pts.push(new THREE.Vector2(rad - r + Math.cos(t) * r, hh - r + Math.sin(t) * r)); }
-    pts.push(new THREE.Vector2(0, hh));
-    const g = new THREE.LatheGeometry(pts, 20);
-    g.scale(1 / rad, 1 / ht, 1 / rad);
-    g.computeVertexNormals();
-    return (roundCache[key] = g);
+    const cut = Math.min(0.26, rad * 0.45, ht * 0.45) * 0.7, y = 0.5 - cut / ht, q = 1 - cut / rad, N = rad < 0.15 ? 8 : 20;
+    const pos = [], nrm = [], uv = [], tris = [];
+    // rings from the bottom up: [radius, height, does its light point outward?]
+    const rings = [[0, -0.5, 0], [q, -0.5, 0], [1, -y, 1], [1, y, 1], [q, 0.5, 0], [0, 0.5, 0]];
+    rings.forEach(([r, h, side], k) => {
+      for (let i = 0; i <= N; i++) {
+        const t = i / N * Math.PI * 2, sn = Math.sin(t), cs = Math.cos(t);
+        pos.push(sn * r, h, cs * r); nrm.push(side ? sn : 0, side ? 0 : Math.sign(h), side ? cs : 0); uv.push(i / N, h + 0.5);
+        if (!k || i === N) continue;
+        const a = (k - 1) * (N + 1) + i, b = a + N + 1;
+        if (k > 1) tris.push([a, a + 1, b]);
+        if (k < 5) tris.push([a + 1, b + 1, b]);
+      }
+    });
+    return cushionGeo(key, pos, nrm, uv, tris);
   }
   // swap every plain box and cylinder in a group for its cushion version
   function cushionUp(group) {
@@ -1386,11 +1547,12 @@
       else if (o.geometry === GEO.cyl) { o.geometry = roundUnitCyl(Math.abs(sc.x), Math.abs(sc.y)); o.userData.round = 'cyl'; }
     });
   }
+  const tmpM = new THREE.Matrix4();
   function placeBox(mesh, center, ax, ay, az, sx, sy, sz) {
-    if (mesh.userData.round === 'box') mesh.geometry = roundUnitBox(sx, sy, sz);
+    if (mesh.userData.round === 'box' && (mesh.scale.x !== sx || mesh.scale.y !== sy || mesh.scale.z !== sz)) mesh.geometry = roundUnitBox(sx, sy, sz);
     mesh.position.copy(center);
     tmpZ.crossVectors(ax, ay).normalize();
-    mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, tmpZ));
+    mesh.quaternion.setFromRotationMatrix(tmpM.makeBasis(ax, ay, tmpZ));
     mesh.scale.set(sx, sy, sz);
   }
   const UP = new THREE.Vector3(0, 1, 0);
@@ -1441,26 +1603,10 @@
       return toW(B, f.a + f.la * s + f.na * up, f.y + (f.ly || 0) * s + f.ny * up, f.b + f.lb * s + f.nb * up);
     };
     const soft = !ghostMat && softWorld();
-    const EDGE_R = soft ? 0.16 : 0.07, RAIL_R = soft ? 0.19 : 0.085, RAIL_N = 8;
-    const edgeS = { pos: [], nrm: [] }, railS = { pos: [], nrm: [] };
+    const RAIL_R = soft ? 0.19 : 0.085, RAIL_N = 8;
+    const railS = { pos: [], nrm: [] };
     const Nw = (f) => vecW(B, f.na, f.ny, f.nb).normalize();
     const Lw = (f, side) => vecW(B, f.la * side, (f.ly || 0) * side, f.lb * side).normalize();
-    // the slab's outside edge, top to bottom: round over (soft) or a single chamfer, down the side,
-    // then a small chamfer onto the bottom
-    function edgeProfile(f, side, up) {
-      const E = P(f, side, up, 0), N = Nw(f), L = Lw(f, side), out = [];
-      const C = E.clone().addScaledVector(N, -EDGE_R);
-      const segs = soft ? 4 : 1;
-      for (let k = 0; k <= segs; k++) {
-        const t = k / segs * Math.PI / 2;
-        out.push({ p: C.clone().addScaledVector(N, EDGE_R * Math.cos(t)).addScaledVector(L, EDGE_R * Math.sin(t)),
-          n: soft ? N.clone().multiplyScalar(Math.cos(t)).addScaledVector(L, Math.sin(t)) : null });
-      }
-      const depth = 0.3 + up;
-      out.push({ p: E.clone().addScaledVector(L, EDGE_R).addScaledVector(N, -(depth - 0.05)), n: soft ? L.clone() : null });
-      out.push({ p: E.clone().addScaledVector(L, EDGE_R - 0.05).addScaledVector(N, -depth), n: soft ? L.clone().sub(N).normalize() : null });
-      return out;
-    }
     function railTube(f0, f1, side, h0, h1) {
       const W0 = P(f0, side, h0, 0), W1 = P(f1, side, h1, 0);
       const N0 = Nw(f0), N1 = Nw(f1), L0 = Lw(f0, side), L1 = Lw(f1, side);
@@ -1476,7 +1622,9 @@
       }
     }
     let first = null, last = null;
+    const floorStarts = [];
     for (const sw of shape.sweeps) {
+      if (floorStarts[floorStarts.length - 1] !== floor.length) floorStarts.push(floor.length);
       const fs = [];
       for (let i = 0; i <= sw.n; i++) fs.push(sw.at(i / sw.n));
       if (!first) first = fs[0];
@@ -1498,8 +1646,9 @@
           const b1 = P(f1, pr1[j + 1][0], pr1[j + 1][1], 0), b0 = P(f0, pr0[j + 1][0], pr0[j + 1][1], 0);
           const u0 = (pr0[j][0] + 1) / 2, u1 = (pr0[j + 1][0] + 1) / 2;
           if (!sw.hideFloor) {   // hideFloor: solid but not drawn -- the piece draws its own
-            pushQuad(floor, a0, a1, b1, b0);
-            floorUV.push(u0, v0, u0, v1, u1, v1, u0, v0, u1, v1, u1, v0);
+            // corners in this order so the floor faces UP: facing down, it sat in its own shadow
+            pushQuad(floor, a0, b0, b1, a1);
+            floorUV.push(u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1);
           }
           quadTris(piece.tris, a0, a1, b1, b0, piece);
         }
@@ -1521,20 +1670,17 @@
             }
           }
         }
-        // slab underneath. Its top edges round over like a pillow in the soft worlds, and get a neat
-        // chamfer everywhere else; the bottom edges are chamfered too.
+        // slab underneath, with plain square sides (the rails and obstacles are the chamfered bits)
         if (!sw.noFloor) {
-          const ul0 = P(f0, -1, -0.3, EDGE_R - 0.05), ul1 = P(f1, -1, -0.3, EDGE_R - 0.05);
-          const ur0 = P(f0, 1, -0.3, EDGE_R - 0.05), ur1 = P(f1, 1, -0.3, EDGE_R - 0.05);
-          if (!sw.hideFloor) pushQuad(under, ul0, ur0, ur1, ul1);
+          // it sticks out a little past the walls: a floor ending right at the shadow's edge got a jagged bright rim
+          const LIP = 0.12;
+          if (!sw.hideFloor) pushQuad(under, P(f0, -1, -0.3, LIP), P(f0, 1, -0.3, LIP), P(f1, 1, -0.3, LIP), P(f1, -1, -0.3, LIP));
           for (const side of [-1, 1]) {
-            const e0s = side < 0 ? e0 : pr0[pr0.length - 1][1], e1s = side < 0 ? e1 : pr1[pr1.length - 1][1];
-            const prof0 = edgeProfile(f0, side, e0s), prof1 = edgeProfile(f1, side, e1s);
-            for (let k = 0; k < prof0.length - 1; k++) {
-              const a0 = prof0[k], a1 = prof1[k], b0 = prof0[k + 1], b1 = prof1[k + 1];
-              if (side < 0) pushQuadN(edgeS, a0.p, a1.p, b1.p, b0.p, a0.n, a1.n, b1.n, b0.n);
-              else pushQuadN(edgeS, a0.p, b0.p, b1.p, a1.p, a0.n, b0.n, b1.n, a1.n);
-            }
+            const u0 = side < 0 ? e0 : pr0[pr0.length - 1][1], u1 = side < 0 ? e1 : pr1[pr1.length - 1][1];
+            const p0 = P(f0, side, u0, 0), p1 = P(f1, side, u1, 0);
+            const a0 = P(f0, side, u0, LIP), a1 = P(f1, side, u1, LIP), b0 = P(f0, side, -0.3, LIP), b1 = P(f1, side, -0.3, LIP);
+            if (side < 0) { pushQuad(under, a0, p0, p1, a1); pushQuad(under, a0, a1, b1, b0); }
+            else { pushQuad(under, p0, a0, a1, p1); pushQuad(under, a0, b0, b1, a1); }
           }
         }
         if (!sw.noWalls) for (const side of [-1, 1]) {
@@ -1560,24 +1706,24 @@
 
     const floorMesh = meshFrom(floor, ghostMat || floorMat(pl.type), !ghostMat);
     floorMesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(floorUV, 2));
-    group.add(floorMesh);
-    group.add(meshFrom(walls, ghostMat || MAT.wall));
-    if (glass.length) group.add(meshFrom(glass, ghostMat || MAT.glass));
+    if (!ghostMat && floor.length) smoothFloor(floorMesh.geometry, floorStarts);
+    group.add(still(floorMesh));
+    group.add(still(meshFrom(walls, ghostMat || MAT.wall)));
+    if (glass.length) group.add(still(meshFrom(glass, ghostMat || MAT.glass)));
     if (!ghostMat) {
-      group.add(meshFrom(rails, MAT.rail, true));
-      if (railS.pos.length) group.add(meshFromN(railS, MAT.rail, true));
-      group.add(meshFrom(under, soft ? softMat(pl.type) : MAT.dark, true));
-      if (edgeS.pos.length) group.add(meshFromN(edgeS, soft ? softMat(pl.type) : MAT.dark, true));
+      group.add(still(meshFrom(rails, MAT.rail, true)));
+      if (railS.pos.length) group.add(still(meshFromN(railS, MAT.rail, true)));
+      group.add(still(meshFrom(under, soft ? softMat(pl.type) : MAT.dark, true)));
       // support pillars down to the ground
       const tops = shape.pillars.map((f) => toW(B, f.a, f.y - 0.25, f.b)).filter((t) => t.y - GROUND_Y >= 0.2);
-      if (world.pillar === 'blocks') group.add(blockPillars(tops, idx));
+      if (world.pillar === 'blocks') group.add(still(blockPillars(tops, idx)));
       else for (const top of tops) {
         const ph = top.y - GROUND_Y;
-        const pillar = new THREE.Mesh(GEO.cyl, MAT.pillar);
+        const pillar = new THREE.Mesh(GEO.pole, MAT.pillar);
         pillar.scale.set(world.pillar[1], ph, world.pillar[1]);
         pillar.position.set(top.x, GROUND_Y + ph / 2, top.z);
         pillar.castShadow = true;
-        group.add(pillar);
+        group.add(still(pillar));
       }
     }
 
@@ -1595,7 +1741,7 @@
       const along = vecW(B, 0, rise, run).normalize();
       plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vecW(B, 1, 0, 0), along,
         vecW(B, 0, run, -rise).normalize()));   // faces up off the floor, like flatOn
-      group.add(plane);
+      group.add(still(plane));
     }
 
     // the path the computer marbles follow, plus frames for progress and the camera.
@@ -1943,7 +2089,7 @@
       const cap = new THREE.Mesh(GEO.sphere, ghostMat || MAT.yellow);
       cap.scale.setScalar(0.75);
       cap.position.copy(top);
-      group.add(post, cap);
+      group.add(still(post, cap), cap);
     },
 
     trampoline(piece, group, ghostMat) {
@@ -1959,7 +2105,7 @@
         rim.quaternion.copy(q);
         rim.scale.set(sa, 0.2, sb);
         rim.castShadow = !ghostMat;
-        group.add(rim);
+        group.add(still(rim));
       }
       piece.boing = 0;
       piece.obstacles.push({
@@ -2005,7 +2151,7 @@
         const hub = new THREE.Mesh(GEO.cyl, ghostMat || MAT.yellow);
         hub.position.copy(wheel.position); hub.quaternion.copy(wheel.quaternion);
         hub.scale.set(0.22, 0.3, 0.22);
-        group.add(wheel, hub);
+        group.add(still(wheel, hub), hub);
       }
       tube.castShadow = back.castShadow = !ghostMat;
       piece.cannon = { dir, recoil: 0 };
@@ -2025,14 +2171,14 @@
       const post = new THREE.Mesh(GEO.cyl, ghostMat || MAT.dark);
       post.scale.set(0.08, 2.2, 0.08);
       post.position.copy(toW(B, -0.05, 1.1, -0.2));
-      group.add(post);
+      group.add(still(post));
       for (const [sa, txt, col] of [[-1, 'SAFE', '#5dff8a'], [1, 'FAST!', '#ff6b2c']]) {
         const sign = new THREE.Mesh(GEO.box, ghostMat || signMat(txt, col));
         sign.position.copy(toW(B, -0.05 + sa * 0.55, 2.0, -0.2));
         sign.quaternion.copy(quatOf(B));
         sign.rotateY(Math.PI);
         sign.scale.set(1.05, 0.42, 0.06);
-        group.add(sign);
+        group.add(still(sign));
       }
     },
 
@@ -2050,7 +2196,7 @@
           vel: (p, o) => o.set(0, 0, 0), update() {} });
         const bar = new THREE.Mesh(GEO.box, ghostMat || MAT.red);
         bar.castShadow = !ghostMat;
-        group.add(knob, bar);
+        group.add(still(knob), bar);
         const phase = (sa > 0 ? 0 : 0.8) + piece.idx * 0.37;
         piece.obstacles.push({
           kind: 'box', c: new THREE.Vector3(), ax: [new THREE.Vector3(), UP.clone(), new THREE.Vector3()], h: [FL / 2, 0.22, 0.16],
@@ -2143,7 +2289,7 @@
         stand.position.copy(toW(B, sa * (HW - 0.2), (PY - 0.3) / 2, 0));
         stand.scale.set(0.25, PY + 0.3, 0.5);
         stand.quaternion.copy(quatOf(B));   // thin across the track whichever way the piece faces
-        group.add(stand);
+        group.add(still(stand));
       }
       const axle = new THREE.Mesh(GEO.cyl, ghostMat || MAT.dark);
       axle.position.copy(pivot);
@@ -2151,7 +2297,7 @@
       axle.scale.set(0.16, HW * 2 - 0.2, 0.16);
       const plank = new THREE.Mesh(GEO.box, ghostMat || MAT.seesaw);
       plank.castShadow = !ghostMat;
-      group.add(axle, plank);
+      group.add(still(axle), plank);
       let ang = TH, rate = 0;
       const omega = new THREE.Vector3(), rel = new THREE.Vector3();
       piece.obstacles.push({
@@ -2184,7 +2330,7 @@
         ghostMat || MAT.glass);
       const top = wpY(WP_HOLE), bot = -2 * LH + 0.3;
       neck.position.copy(toW(B, 0, (top + bot) / 2, WP_B));
-      group.add(neck);
+      group.add(still(neck));
     },
 
     // A lift, like a real one: the car hangs from a rope that runs up over a pulley wheel and
@@ -2202,13 +2348,13 @@
       // the tower: four posts round the shaft up to the wheel, and a beam the wheel hangs from
       for (const sb of [EL_B0 - 0.25, EL_B1 + 0.25]) {
         for (const sa of [-HW - 0.25, WA + 0.55]) {
-          const post = add(GEO.box, MAT.dark);
+          const post = still(add(GEO.box, MAT.dark));
           placeBox(post, toW(B, sa, (WHEEL_Y + 0.6) / 2 - 0.3, sb), right, UP, null, 0.22, WHEEL_Y + 0.6, 0.22);
         }
-        const beam = add(GEO.box, MAT.dark);
+        const beam = still(add(GEO.box, MAT.dark));
         placeBox(beam, toW(B, (WA + 0.55 - HW - 0.25) / 2, WHEEL_Y + 0.3, sb), right, UP, null, WA + HW + 1.0, 0.22, 0.22);
       }
-      const axle = add(GEO.box, MAT.dark);
+      const axle = still(add(GEO.box, MAT.dark));
       placeBox(axle, toW(B, WHEEL_A, WHEEL_Y, CB), right, UP, null, 0.16, 0.16, EL_B1 - EL_B0 + 0.6);
       // the pulley wheel (turns as the rope runs over it), with spokes so you can see it go round
       const wheel = new THREE.Group();
@@ -2238,10 +2384,10 @@
       group.add(ropeCar, ropeW);
       // the gate across the way in, and the back wall above it (so nobody rolls out of the car)
       const gateMesh = add(GEO.box, MAT.red);
-      const back = add(GEO.box, MAT.glass);   // see-through, so the camera behind you can still see
+      const back = still(add(GEO.box, MAT.glass));   // see-through, so the camera behind you can still see
       placeBox(back, toW(B, 0, (1.7 + EL_TOP + 1.6) / 2, EL_B0 - 0.15), right, UP, null, HW * 2, EL_TOP - 0.1, 0.3);
       // under the deck: the shaft's front wall, flush with the deck, so you can only roll out at the top
-      const front = add(GEO.box, MAT.glass);
+      const front = still(add(GEO.box, MAT.glass));
       placeBox(front, toW(B, 0, EL_TOP / 2 - 0.05, EL_B1 + 0.15), right, UP, null, HW * 2, EL_TOP - 0.1, 0.3);
 
       let y = 0, vy = 0, st = 'bottom', t = 0, gate = 0;
@@ -2352,17 +2498,17 @@
         const deck = new THREE.Mesh(dg, ghostMat || floorMat('drums'));
         deck.quaternion.copy(q); deck.position.copy(c);
         deck.receiveShadow = !ghostMat;
-        group.add(deck);
+        group.add(still(deck));
         const skin = new THREE.Mesh(GEO.cyl, ghostMat || MAT.drumSkins[k]);
         skin.scale.set(r, 0.06, r); skin.quaternion.copy(q);
         skin.position.copy(c).addScaledVector(up, -0.05);
         skin.receiveShadow = !ghostMat;
         skin.userData.round = 'keep';   // keeps the cap's picture (the star) the right way round
         group.add(skin); skins.push(skin);
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.1, 10, 48), ghostMat || MAT.drumHoop);
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.1, 8, 40), ghostMat || MAT.drumHoop);
         hoop.quaternion.copy(q).multiply(flat);
         hoop.position.copy(c).addScaledVector(up, -0.03);
-        group.add(hoop);
+        group.add(still(hoop));
         if (ghostMat) return;
         const shell = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 40, 1, true), MAT.drumShells[k]);
         shell.material.side = THREE.DoubleSide;
@@ -2370,30 +2516,30 @@
         shell.position.copy(c).addScaledVector(up, -0.05 - depth / 2);
         shell.castShadow = true;
         shell.userData.round = 'keep';
-        group.add(shell);
+        group.add(still(shell));
         const bottom = new THREE.Mesh(new THREE.CircleGeometry(r, 40), MAT.drumShells[k]);
         bottom.quaternion.copy(q).multiply(flat);
         bottom.position.copy(c).addScaledVector(up, -0.05 - depth);
-        group.add(bottom);
-        const low = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.09, 10, 48), MAT.drumHoop);
+        group.add(still(bottom));
+        const low = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.09, 6, 32), MAT.drumHoop);
         low.quaternion.copy(hoop.quaternion); low.position.copy(c).addScaledVector(up, -0.05 - depth);
-        group.add(low);
+        group.add(still(low));
         // chrome lugs round the shell, with a tension rod up to the top hoop and down to the bottom one
         const NL = 8;
         for (let z = 0; z < NL; z++) {
           const an = (z + 0.5) / NL * Math.PI * 2, ca = Math.cos(an), sa = Math.sin(an);
-          const lug = new THREE.Mesh(GEO.sphere, MAT.drumLug);
+          const lug = new THREE.Mesh(GEO.bead, MAT.drumLug);
           lug.scale.set(0.14, 0.32, 0.14);
           lug.position.copy(toW(B, ca * (r + 0.08), -0.05 - depth / 2, b + sa * (r + 0.08)));
           lug.userData.round = 'keep';
-          group.add(lug);
+          group.add(still(lug));
           for (const [y0, y1] of [[-0.12, -0.05 - depth / 2 + 0.25], [-0.05 - depth / 2 - 0.25, -depth + 0.02]]) {
-            const rod = new THREE.Mesh(GEO.cyl, MAT.drumLug);
+            const rod = new THREE.Mesh(GEO.rod, MAT.drumLug);
             rod.scale.set(0.035, y1 - y0, 0.035);
             rod.quaternion.copy(q);
             rod.position.copy(toW(B, ca * (r + 0.1), (y0 + y1) / 2, b + sa * (r + 0.1)));
             rod.userData.round = 'keep';
-            group.add(rod);
+            group.add(still(rod));
           }
         }
       });
@@ -2421,7 +2567,7 @@
         rail.quaternion.copy(q);
         rail.position.copy(toW(B, sa * (HW - 0.7), -0.42, -S / 2 + S));
         rail.scale.set(0.35, 0.3, 2 * S);
-        group.add(rail);
+        group.add(still(rail));
       }
       // which bar is right under a marble's middle; a bar rings when a marble moves onto it
       // (rolling back onto the one before only rings after a moment, so a marble sitting on a seam doesn't chatter)
@@ -2451,7 +2597,7 @@
           const peg = new THREE.Mesh(GEO.cyl, ghostMat || MAT.white);
           peg.scale.set(0.09, 0.12, 0.09);
           peg.position.copy(toW(B, sa * (HW - 0.7), 0.04, b));
-          group.add(peg);
+          group.add(still(peg));
         }
         piece.obstacles.push({
           kind: 'box', floor: true, c: toW(B, 0, -0.15, b), ax: [vecW(B, 1, 0, 0), UP.clone(), vecW(B, 0, 0, 1)],
@@ -2533,15 +2679,15 @@
         const post = new THREE.Mesh(GEO.cyl, ghostMat || MAT.dark);
         post.scale.set(0.12, PIV + 0.3, 0.12);
         post.position.copy(toW(B, sa * (HW + 0.3), (PIV + 0.3) / 2, sb * 1.4));
-        group.add(post);
+        group.add(still(post));
       }
       const axle = new THREE.Mesh(GEO.box, ghostMat || MAT.dark);
       placeBox(axle, toW(B, 0, PIV, 0), vecW(B, 1, 0, 0), UP, null, 0.18, 0.18, 2.9);
-      group.add(axle);
+      group.add(still(axle));
       for (const sb of [-1, 1]) {
         const beam = new THREE.Mesh(GEO.box, ghostMat || MAT.dark);
         placeBox(beam, toW(B, 0, PIV + 0.3, sb * 1.4), vecW(B, 1, 0, 0), UP, null, HW * 2 + 0.8, 0.16, 0.16);
-        group.add(beam);
+        group.add(still(beam));
       }
       const arm = new THREE.Mesh(GEO.box, ghostMat || MAT.white);
       const head = new THREE.Mesh(GEO.cyl, ghostMat || MAT.yellow);
@@ -2586,7 +2732,7 @@
 
   const portalMat = (c, op) => ({
     ring: new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.6, roughness: 0.3 }),
-    door: new THREE.MeshBasicMaterial({ map: TEX.portal, color: c, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false }),
+    door: new THREE.MeshBasicMaterial({ map: TEX.portal, color: c, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
   });
   const PORTAL_LOOK = { in: portalMat(0xa070ff, 0.85), out: portalMat(0xff9a30, 0.85), idle: portalMat(0x8a8aa0, 0.3) };
   // Portals pair up in order: 1st -> 2nd, 3rd -> 4th. A last one on its own stays grey.
@@ -2654,7 +2800,7 @@
     if (!g) return;
     scene.remove(g);
     g.traverse((o) => {
-      if (o.geometry && !Object.values(GEO).includes(o.geometry)) o.geometry.dispose();
+      if (o.geometry && !sharedGeo.has(o.geometry)) o.geometry.dispose();
     });
   }
 
@@ -2675,7 +2821,9 @@
     shownLay = useLay || lay;
     const pls = shownLay.pieces.slice();
     if (withFinish) pls.push(Object.assign({ type: 'finish' }, shownLay.next));
-    pieces = pls.map((pl, i) => buildPiece(pl, i, trackGroup));
+    const starts = [];
+    pieces = pls.map((pl, i) => { starts.push(trackGroup.children.length); return buildPiece(pl, i, trackGroup); });
+    joinTrack(trackGroup, starts);
     portals = pairPortals(pieces);
     cannons = pieces.filter((pc) => pc.cannon);
     hideDecorOnTrack(pls.concat([Object.assign({ type: 'finish' }, shownLay.next)]));
@@ -2770,7 +2918,8 @@
   const CONTACT_GEO = new THREE.PlaneGeometry(R * 2.6, R * 2.6).rotateX(-Math.PI / 2);
   const marbles = RACERS.map((rc, i) => {
     const mesh = new THREE.Mesh(GEO.marble, new THREE.MeshStandardMaterial({
-      map: marbleTex(rc), roughness: 0.12, metalness: 0.1 }));
+      map: marbleTex(rc), roughness: 0.12, metalness: 0.1,
+      shadowSide: THREE.FrontSide }));   // cast from the sunny side: from the underside, light leaked in a ring round the bottom
     mesh.castShadow = true;
     mesh.visible = false;
     scene.add(mesh);
@@ -2834,7 +2983,9 @@
   }
 
   function collideStatic(m, piece) {
+    const at = m.pos;
     for (const tri of piece.tris) {
+      if (at.x < tri.x0 || at.x > tri.x1 || at.y < tri.y0 || at.y > tri.y1 || at.z < tri.z0 || at.z > tri.z1) continue;
       tri.closestPointToPoint(m.pos, tmpQ);
       tmpN.subVectors(m.pos, tmpQ);
       const d2 = tmpN.lengthSq();
@@ -4235,8 +4386,7 @@
 
   // a tablet (Fire / Android / iPad, or any touch screen without a mouse) starts with the stick
   // and JUMP button showing, unless someone has already picked ON or OFF (same check as Kart 3D)
-  const looksLikeTablet = /Android|Silk|KF[A-Z]{2,}|iPad|iPhone|Mobile/i.test(navigator.userAgent) ||
-    (navigator.maxTouchPoints > 1 && !(window.matchMedia && matchMedia('(pointer: fine)').matches));
+  const looksLikeTablet = LITE;
   let touchShown = true;
   const touch = MickleTouch.create({
     defaultOn: looksLikeTablet,
@@ -4452,17 +4602,33 @@
     for (let i = 0; i < name.length; i++) if (name[i] === ' ' && (cut < 0 || Math.abs(i - mid) < Math.abs(cut - mid))) cut = i;
     return cut > 0 ? [name.slice(0, cut), name.slice(cut + 1)] : [name.slice(0, Math.ceil(mid)), name.slice(Math.ceil(mid))];
   }
+  // Outlined, glowing letters are slow to draw, so each bit of text is drawn once and kept as a little
+  // picture, then stamped every frame after that. (textPix is emptied when the HUD changes size.)
   function text(str, x, y, px, color, align = 'left', glow) {
-    hctx.font = font(px);
-    hctx.textAlign = align;
-    hctx.lineWidth = 2.5;
-    hctx.lineJoin = 'round';
-    hctx.strokeStyle = 'rgba(6,8,30,0.75)';
-    hctx.strokeText(str, x, y);
-    if (glow) { hctx.shadowColor = glow; hctx.shadowBlur = 8; }
-    hctx.fillStyle = color;
-    hctx.fillText(str, x, y);
-    hctx.shadowBlur = 0;
+    str = String(str);
+    const s = hud.width / W, key = str + '|' + px + '|' + color + '|' + (glow || '');
+    let pic = textPix.get(key);
+    if (!pic) {
+      hctx.font = font(px);
+      const pad = Math.ceil((glow ? 12 : 3) + px * 0.25), w = hctx.measureText(str).width;
+      const c = document.createElement('canvas');
+      c.width = Math.ceil((w + pad * 2) * s); c.height = Math.ceil((px * 1.4 + pad * 2) * s);
+      const g = c.getContext('2d');
+      g.scale(s, s);
+      g.textBaseline = 'middle'; g.font = font(px);
+      g.lineWidth = 2.5; g.lineJoin = 'round'; g.strokeStyle = 'rgba(6,8,30,0.75)';
+      const my = c.height / s / 2;
+      g.strokeText(str, pad, my);
+      if (glow) { g.shadowColor = glow; g.shadowBlur = 8 * s; }
+      g.fillStyle = color;
+      g.fillText(str, pad, my);
+      pic = { c, w, pad };
+      if (textPix.size > 300) textPix.delete(textPix.keys().next().value);
+    } else textPix.delete(key);
+    textPix.set(key, pic);      // newest last, so the oldest unused one is dropped first
+    const left = x - (align === 'center' ? pic.w / 2 : align === 'right' ? pic.w : 0) - pic.pad;
+    // on whole screen pixels, so it stays sharp
+    hctx.drawImage(pic.c, Math.round(left * s) / s, Math.round(y * s - pic.c.height / 2) / s, pic.c.width / s, pic.c.height / s);
   }
   // text() that steps its size down until it fits in maxW (never below 6px)
   function fitText(str, x, y, px, color, maxW) {
@@ -4908,7 +5074,14 @@
     }
   }
 
-  function drawHud() {
+  let hudAt = 0, hudMode = null;
+  function drawHud(now) {
+    // the menus are HTML, so the HUD's see-through layer is switched off under them; the builder's
+    // cards only wiggle a little, so 30 times a second is plenty for them
+    const on = mode === 'build' || mode === 'race';
+    if (mode !== hudMode) { hudMode = mode; hudAt = 0; hud.style.visibility = on ? '' : 'hidden'; }
+    else if (!on || (mode === 'build' && LITE && now - hudAt < 30)) return;
+    hudAt = now;
     hctx.clearRect(0, 0, W, H);
     hudButtons = [];
     if (mode === 'build') drawBuildHud();
@@ -4948,9 +5121,43 @@
   resize();
 
   // ---------- Main loop ----------
+  // Tablets aim for 60 frames a second: when frames run late the 3D picture is drawn with a few less
+  // pixels (never below about two thirds each way), and sharpens up again when there's time to spare.
+  // The HUD and menus always stay sharp.
+  const SHARP = [1, 0.88, 0.77, 0.68];
+  const tune = { lvl: 0, n: 0, ms: 0, skip: 60, late: 0, easy: 0, was: 0, wait: 8 };
+  function setSharp(lvl) {
+    tune.lvl = lvl; tune.skip = 20; tune.late = tune.easy = 0;
+    renderer.setPixelRatio(FULL_RATIO * SHARP[lvl]);
+  }
+  function tuneQuality(ms) {
+    if (ms > 200) { tune.skip = 30; tune.n = tune.ms = 0; return; }   // back from another tab, or building a track
+    if (tune.skip > 0) { tune.skip--; tune.n = tune.ms = 0; return; }
+    tune.ms += ms;
+    if (++tune.n < 45) return;
+    const avg = tune.ms / tune.n;
+    tune.n = tune.ms = 0;
+    if (tune.was) {           // did the last step down help? If not, pixels aren't the problem: put them back
+      const was = tune.was;
+      tune.was = 0;
+      if (avg > was * 0.94) { setSharp(tune.lvl - 1); tune.late = -40; return; }
+    }
+    if (avg > 18.5) {
+      tune.easy = 0;
+      if (++tune.late >= 2 && tune.lvl < SHARP.length - 1) {
+        if (tune.up) { tune.up = false; tune.wait = Math.min(80, tune.wait * 2); }   // sharpening was too much: wait longer before trying again
+        setSharp(tune.lvl + 1); tune.was = avg;
+      }
+    } else {
+      tune.late = Math.min(0, tune.late);
+      if (++tune.easy >= tune.wait && tune.lvl > 0) { setSharp(tune.lvl - 1); tune.up = true; }
+    }
+  }
+
   let lastT = performance.now();
   function loop(now) {
     const dt = Math.min(0.05, (now - lastT) / 1000);
+    if (LITE) tuneQuality(now - lastT);
     lastT = now;
     frame(dt, now);
     requestAnimationFrame(loop);
@@ -4981,7 +5188,7 @@
     updateCamera(dt);
     for (const fn of decorAnim) fn(dt, obstacleTime);
     renderer.render(scene, camera);
-    drawHud();
+    drawHud(now);
   }
 
   // index.html#debug: test hooks for checking pieces by script
@@ -4993,7 +5200,7 @@
     frame(dt) { frame(dt, performance.now()); },
     world(id) { debugWorld = id; rebuildTrack(true, lay); },
     shot(px, py, pz, lx, ly, lz, fov) { if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } debugCam = px === undefined ? null : [new THREE.Vector3(px, py, pz), new THREE.Vector3(lx, ly, lz)]; if (debugCam) { camera.position.copy(debugCam[0]); camera.lookAt(debugCam[1]); } renderer.render(scene, camera); },
-    get scene() { return scene; }, THREE, get path() { return path; }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
+    get scene() { return scene; }, THREE, renderer, tune, tuneQuality, LITE, get path() { return path; }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
   };
   uiReady = true;
   setMode('menu');

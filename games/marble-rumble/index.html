@@ -121,6 +121,8 @@
     backdrop-filter: blur(12px);
     box-shadow: 0 1em 2.4em rgba(0, 0, 0, .35);
   }
+  /* tablets: blurring a moving 3D picture is very slow, so the panels are just a bit more solid */
+  .lite .glass { background: rgba(12, 16, 48, .8); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .medal {
     display: inline-block; width: 1.1em; height: 1.1em; border-radius: 50%; flex: none;
     background: radial-gradient(circle at 35% 30%, #fff6d0, var(--m, #ffb300) 60%, rgba(0, 0, 0, .4));
@@ -565,6 +567,6 @@
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js?v=54"></script>
+  <script src="game.js?v=56"></script>
 </body>
 </html>
