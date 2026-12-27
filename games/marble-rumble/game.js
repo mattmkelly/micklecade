@@ -961,6 +961,7 @@
   // whirlpool: a round bowl (centre WP_B, rim radius WP_R) that slopes down to a hole in the
   // middle. The way in is a narrow chute that runs out OVER the rim, so a marble going round
   // passes underneath it; through the hole you drop onto the way out, two levels down.
+  const WP_WALL = 4.2;   // the whirlpool's rim wall: taller than any jump
   const WP_B = 6.4, WP_R = 3.8, WP_HOLE = 1.05, WP_RIM = -1.8, WP_DEEP = 2.0, WP_IN = -2.9, WP_INW = 0.85;
   const wpY = (r) => { const k = Math.max(0, Math.min(1, (WP_R - r) / (WP_R - WP_HOLE))); return WP_RIM - WP_DEEP * k * k; };
   // fork: how wide it opens, the safe lane and the shortcut (centre, half width)
@@ -1119,11 +1120,16 @@
           return fr(rc * c, (wpY(r0) + wpY(r1)) / 2, WP_B + rc * sn, -sn, c, w, { la: c, lb: sn, ly });
         } });
       }
-      // a glass wall all round the rim (the chute runs in over the top of it)
-      sweeps.push({ n: 56, noFloor: true, glass: true, at: (u) => {
-        const th = u * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
-        return fr((WP_R + 0.02) * c, WP_RIM, WP_B + (WP_R + 0.02) * sn, -sn, c, 0.02, { la: c, lb: sn });
-      } });
+      // a tall glass wall all round the rim, so you can't jump out -- except a low bit right under the
+      // chute, which runs in over the top of it (th from PI to PI + 1.0 is where the chute crosses the rim)
+      const rim = (t0, t1, wallH) => sweeps.push({ n: Math.max(4, Math.round(56 * (t1 - t0) / (Math.PI * 2))), noFloor: true, glass: true, wallH,
+        at: (u) => {
+          const th = t0 + (t1 - t0) * u, c = Math.cos(th), sn = Math.sin(th);
+          return fr((WP_R + 0.02) * c, WP_RIM, WP_B + (WP_R + 0.02) * sn, -sn, c, 0.02, { la: c, lb: sn });
+        } });
+      const LOW0 = Math.PI - 0.12, LOW1 = Math.PI + 1.12;
+      rim(LOW0, LOW1, WALL);
+      rim(LOW1, LOW0 + Math.PI * 2, WP_WALL);
       // the way out, underneath: a backstop behind where you land, then roll on out
       const exit = (u) => fr(0, -2 * LH + 0.5 * (1 - u), WP_B - 1.4 + (12 - WP_B + 1.4) * u, 0, 1, HW);
       // the computer marbles: in, round two and a half times getting closer to the middle, drop, out
