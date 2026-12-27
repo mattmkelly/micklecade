@@ -21,6 +21,10 @@
 // its frame. It never takes taps, so play carries on underneath.
 // Taps on the button and panel never reach the game, so "tap anywhere" games are safe.
 // Esc closes the panel. window.MickleMenu.open() / close() / isOpen() for games that want them.
+// The panel is made for small hands: a big KEEP PLAYING button, big picture tiles, START OVER
+// (back to the game's own first screen -- tap it twice, so it never happens by accident) and
+// BACK TO MICKLECADE. START OVER reloads the page unless the game hands over its own way with
+// MickleMenu.setHome(fn) (fn takes you to its title / menu screen without reloading).
 (function (global) {
   var script = document.currentScript;
   var frameSel = (script && script.getAttribute('data-frame')) || '#stage, #game, #app';
@@ -39,22 +43,62 @@
     '.mc-menu-btn:hover, .mc-menu-btn:focus-visible { outline: none; border-color: #ffe14f; color: #ffe14f; }',
     '.mc-menu-btn.nudge { animation: mc-menu-nudge .6s ease-in-out 4; }',
     '@keyframes mc-menu-nudge { 50% { border-color: #ffe14f; color: #ffe14f; box-shadow: 0 0 16px #ffe14f; } }',
-    '.mc-menu-back { position: fixed; inset: 0; z-index: 80; background: rgba(5,3,15,.6);',
-    '  display: flex; align-items: center; justify-content: center; padding: 12px; }',
+    '.mc-menu-back { position: fixed; inset: 0; z-index: 80; background: rgba(5,3,15,.66);',
+    '  display: flex; align-items: center; justify-content: center; padding: 10px; }',
     '.mc-menu-back[hidden] { display: none; }',
-    '.mc-menu-panel { width: min(360px, 100%); max-height: 100%; overflow: auto; padding: 16px 18px;',
-    '  border-radius: 14px; border: 3px solid #ff4fd8; background: #150c30; box-shadow: 0 0 30px rgba(255,79,216,.5);',
-    '  font-family: "Courier New", Courier, monospace; color: #fff; text-align: center; }',
-    '.mc-menu-panel h2 { margin: 0 0 12px; font-size: 1.1rem; letter-spacing: 3px; color: #ffe14f; text-shadow: 0 0 8px #ffe14f; }',
-    '.mc-menu-panel h3 { margin: 14px 0 6px; font-size: .8rem; letter-spacing: 2px; color: #4ff0ff; }',
-    '.mc-menu-items { display: flex; flex-direction: column; gap: 8px; }',
-    '.mc-menu-items > * { display: block; width: 100%; margin: 0; box-sizing: border-box; text-align: center;',
-    '  position: static !important; align-self: stretch !important; }',
-    '.mc-menu-items > a { padding: 9px 10px; border-radius: 999px; border: 2px solid currentColor;',
-    '  font: bold .8rem "Courier New", Courier, monospace; letter-spacing: 1px; text-decoration: none; }',
-    '.mc-menu-items > button { padding: 9px 10px; font-size: .8rem; }',
-    '.mc-menu-help { font-size: .78rem; line-height: 1.5; letter-spacing: 1px; color: #ffe14f; }',
+    '.mc-menu-panel { position: relative; width: min(440px, 100%); max-height: 100%; overflow: auto; padding: 16px;',
+    '  border-radius: 22px; border: 4px solid #ff4fd8; background: linear-gradient(#22124a, #150c30);',
+    '  box-shadow: 0 0 34px rgba(255,79,216,.5); box-sizing: border-box;',
+    '  font-family: \'Trebuchet MS\', \'Arial Rounded MT Bold\', Verdana, sans-serif; color: #fff; text-align: center; }',
+    '.mc-menu-panel h2 { margin: 2px 48px 14px; font-size: 1.35rem; letter-spacing: 2px; line-height: 1.15; color: #ffe14f; text-shadow: 0 0 10px rgba(255,225,79,.7); }',
+    '.mc-menu-x { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,.8);',
+    '  background: rgba(255,255,255,.12) center / 22px no-repeat; cursor: pointer; padding: 0; }',
+    '.mc-menu-panel .mc-tile { display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 58px;',
+    '  margin: 0 !important; padding: 8px 14px 8px 10px !important; box-sizing: border-box; position: static !important;',
+    '  border-radius: 16px !important; border: none !important; border-bottom: 5px solid rgba(0,0,0,.28) !important;',
+    '  background: #3d7fe0; color: #fff !important; text-align: left; text-decoration: none; text-shadow: 0 2px 0 rgba(0,0,0,.25);',
+    '  font: bold 1rem/1.15 \'Trebuchet MS\', \'Arial Rounded MT Bold\', Verdana, sans-serif !important; letter-spacing: .5px !important;',
+    '  cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; transition: transform .08s, filter .15s; }',
+    '.mc-menu-panel .mc-tile::before { content: \'\'; flex: none; width: 34px; height: 34px; border-radius: 10px;',
+    '  background: rgba(0,0,0,.18) center / 24px no-repeat; background-image: var(--ico); }',
+    '.mc-menu-panel .mc-tile:hover, .mc-menu-panel .mc-tile:focus-visible { outline: none; filter: brightness(1.15); box-shadow: 0 0 0 3px #ffe14f; }',
+    '.mc-menu-panel .mc-tile:active { transform: translateY(3px); border-bottom-width: 2px !important; }',
+    '.mc-menu-panel .mc-tile[hidden] { display: none !important; }',
+    '.mc-menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }',
+    '.mc-menu-grid .mc-tile { font-size: .9rem !important; }',
+    '.mc-menu-grid .mc-tile.mc-wide { grid-column: 1 / -1; }',
+    '@media (max-width: 360px) { .mc-menu-grid { grid-template-columns: 1fr; } }',
+    '.mc-menu-panel .mc-tile.mc-play { min-height: 70px; justify-content: center; font-size: 1.35rem !important; background: #2fb84a; }',
+    '.mc-menu-panel .mc-tile.mc-play::before { width: 42px; height: 42px; background-size: 30px; }',
+    '.mc-c-restart { background: #ff8a24 !important; }',
+    '.mc-c-restart.mc-sure { background: #e0403a !important; animation: mc-sure .5s ease-in-out infinite alternate; }',
+    '@keyframes mc-sure { to { filter: brightness(1.25); } }',
+    '.mc-c-full { background: #3d7fe0 !important; }',
+    '.mc-c-touch { background: #9a5fd6 !important; }',
+    '.mc-c-help { background: #e0a400 !important; }',
+    '.mc-c-game { background: #1fa39a !important; }',
+    '.mc-c-home { background: #e0408f !important; margin-top: 10px !important; }',
+    '.mc-menu-how { margin-top: 12px; border-radius: 16px; background: rgba(255,255,255,.07); text-align: center; }',
+    '.mc-menu-how > summary { list-style: none; cursor: pointer; padding: 12px; font-weight: bold; font-size: 1rem; color: #ffe14f; letter-spacing: 1px; }',
+    '.mc-menu-how > summary::-webkit-details-marker { display: none; }',
+    '.mc-menu-how > summary::after { content: \' ▾\'; }',
+    '.mc-menu-how[open] > summary::after { content: \' ▴\'; }',
+    '.mc-menu-help { padding: 0 14px 14px; font-size: .95rem; line-height: 1.55; color: #fff; }',
     '.mc-menu-help > * { display: block !important; margin: 0 !important; text-align: center; }',
+    '.mc-menu-help, .mc-menu-help * { font: bold .95rem/1.5 \'Trebuchet MS\', Verdana, sans-serif !important; letter-spacing: .3px !important; color: #fff !important; text-shadow: none !important; }',
+    '.mc-i-play { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M8 5l11 7-11 7z\' fill=\'white\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-restart { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12a8 8 0 1 0 2.6-5.9\'/%3E%3Cpath d=\'M4 4v5h5\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-home { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M3 11l9-7 9 7\'/%3E%3Cpath d=\'M5 10v10h5v-6h4v6h5V10\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-full { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-touch { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'8\' cy=\'15\' r=\'4.5\'/%3E%3Ccircle cx=\'18\' cy=\'9\' r=\'3\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-help { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'9\'/%3E%3Cpath d=\'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7\'/%3E%3Ccircle cx=\'12\' cy=\'17\' r=\'.6\' fill=\'white\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-sound { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 10h4l5-4v12l-5-4H4z\' fill=\'white\'/%3E%3Cpath d=\'M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-music { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M9 18V6l10-2v12\'/%3E%3Ccircle cx=\'6.5\' cy=\'18\' r=\'2.5\' fill=\'white\'/%3E%3Ccircle cx=\'16.5\' cy=\'16\' r=\'2.5\' fill=\'white\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-voice { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M5 15c0-6 3-10 7-10s7 4 7 8-3 6-6 6H9\'/%3E%3Cpath d=\'M9 12h6\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-gear { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'3.2\'/%3E%3Cpath d=\'M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-star { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z\' fill=\'white\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-close { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M6 6l12 12M18 6L6 18\'/%3E%3C/svg%3E\"); }',
+    '.mc-menu-x { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M6 6l12 12M18 6L6 18\'/%3E%3C/svg%3E\"); }',
     '.mc-turn { position: fixed; z-index: 65; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px;',
     '  max-width: calc(100vw - 32px); padding: 8px 16px; border-radius: 999px; border: 2px solid rgba(255,255,255,.3);',
     '  background: rgba(10,6,24,.5); color: #fff; font: bold .78rem/1.3 "Courier New", Courier, monospace; letter-spacing: 1px;',
@@ -62,8 +106,6 @@
     '.mc-turn[hidden] { display: none; }',
     '.mc-turn svg { width: 26px; height: 26px; flex: none; animation: mc-turn 2.6s ease-in-out 4; }',
     '@keyframes mc-turn { 0%, 25% { transform: rotate(0); } 55%, 100% { transform: rotate(-90deg); } }',
-    '.mc-menu-close { margin-top: 14px; padding: 8px 22px; border-radius: 999px; border: 2px solid #b9b0e0;',
-    '  background: transparent; color: #fff; font: bold .8rem "Courier New", Courier, monospace; letter-spacing: 2px; cursor: pointer; }',
   ].join('\n');
 
   // keep taps on the menu away from games that treat the whole page as their jump button
@@ -73,8 +115,22 @@
     });
   }
 
+  var homeFn = null;
+  function setHome(fn) { homeFn = typeof fn === 'function' ? fn : null; }
+  // START OVER: back to the game's own first screen (its own way if it gave one, else reload)
+  function goHome() {
+    close();
+    if (homeFn) { homeFn(); return; }
+    global.location.reload();
+  }
+
   function isOpen() { return !!panel && !panel.hidden; }
-  function open() { if (!panel) return; panel.hidden = false; btn.classList.remove('nudge'); }
+  function open() {
+    if (!panel) return;
+    panel.hidden = false; btn.classList.remove('nudge');
+    var play = panel.querySelector('.mc-play');
+    if (play) play.focus({ preventScroll: true });
+  }
   function close() { if (!panel) return; panel.hidden = true; btn.blur(); }
 
   // Back to the arcade: inside the launcher's game frame, ask it to close the game (so full
@@ -133,47 +189,109 @@
     box.className = 'mc-menu-panel';
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'Menu');
+    // the game's name for the title ("Snowbell: The Quest..." -> "SNOWBELL")
+    var name = (document.title || 'MENU').split(/\s[-–—|]\s|:/)[0].trim().toUpperCase() || 'MENU';
     var title = document.createElement('h2');
-    title.textContent = 'MENU';
-    var items = document.createElement('div');
-    items.className = 'mc-menu-items';
+    title.textContent = name;
+    var x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'mc-menu-x';
+    x.setAttribute('aria-label', 'Close');
+    x.addEventListener('click', close);
+    box.appendChild(x);
     box.appendChild(title);
-    box.appendChild(items);
 
-    // everything that used to sit outside the frame moves in here
+    var tile = function (el, kind, icon) {
+      Array.prototype.slice.call(el.classList).forEach(function (c) { if (/^mc-[ci]-/.test(c)) el.classList.remove(c); });
+      el.classList.add('mc-tile', 'mc-c-' + kind, 'mc-i-' + icon);
+      el.classList.remove('link', 'btn', 'corner', 'left', 'right');
+      return el;
+    };
+    var make = function (label, kind, icon, fn) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', fn);
+      return tile(b, kind, icon);
+    };
+
+    // 1. the big one: back to the game
+    var play = make('KEEP PLAYING', 'play', 'play', close);
+    play.classList.add('mc-play');
+    box.appendChild(play);
+
+    // 2. picture tiles: the game's own settings, then START OVER, FULL SCREEN, TOUCH CONTROLS
+    var items = document.createElement('div');
+    items.className = 'mc-menu-items mc-menu-grid';
+    box.appendChild(items);
+    var iconFor = function (t) {
+      t = t.toUpperCase();
+      if (/HOW TO PLAY|HELP/.test(t)) return ['help', 'help'];
+      if (/MUSIC/.test(t)) return ['game', 'music'];
+      if (/SOUND/.test(t)) return ['game', 'sound'];
+      if (/VOICE|READ ALOUD|TALK/.test(t)) return ['game', 'sound'];
+      if (/SETTING/.test(t)) return ['game', 'gear'];
+      return ['game', 'star'];
+    };
     var back = document.getElementById('back');
-    if (back) {
-      items.appendChild(back);
-      back.addEventListener('click', function (e) { e.preventDefault(); backToArcade(); });
-    }
     var bar = document.getElementById('topbar');
     if (bar) {
       while (bar.firstChild) {
         var c = bar.firstChild;
-        if (c.nodeType === 1) items.appendChild(c); else bar.removeChild(c);
+        if (c.nodeType === 1 && c !== back) {
+          if (c.matches('button, a, select') && !c.matches('.mc-full-btn, .mt-toggle')) { var ic = iconFor(c.textContent); tile(c, ic[0], ic[1]); }
+          items.appendChild(c);
+        } else bar.removeChild(c);
       }
       bar.parentNode.removeChild(bar);
     }
-    Array.prototype.forEach.call(document.querySelectorAll('.mc-full-btn, .mt-toggle'), function (el) {
-      el.classList.remove('corner', 'left', 'right');
+    // START OVER: tap once and it asks "SURE?", tap again within a few seconds and it goes
+    var sureT = 0;
+    var restart = make('START OVER', 'restart', 'restart', function () {
+      if (restart.classList.contains('mc-sure')) { goHome(); return; }
+      restart.classList.add('mc-sure');
+      restart.textContent = 'TAP AGAIN TO START OVER';
+      clearTimeout(sureT);
+      sureT = setTimeout(resetRestart, 3500);
+    });
+    function resetRestart() { restart.classList.remove('mc-sure'); restart.textContent = 'START OVER'; }
+    items.appendChild(restart);
+    // (the ones that were in the top bar are already in `items`, which isn't on the page yet)
+    var extras = Array.prototype.slice.call(items.querySelectorAll('.mc-full-btn, .mt-toggle'))
+      .concat(Array.prototype.slice.call(document.querySelectorAll('.mc-full-btn, .mt-toggle')));
+    extras.forEach(function (el) {
+      tile(el, el.classList.contains('mt-toggle') ? 'touch' : 'full', el.classList.contains('mt-toggle') ? 'touch' : 'full');
       items.appendChild(el);
     });
+
+    // 3. how to play, folded away until someone wants it
     var hint = document.getElementById('hint');
     if (hint) {
-      var h3 = document.createElement('h3');
-      h3.textContent = 'HOW TO PLAY';
+      var how = document.createElement('details');
+      how.className = 'mc-menu-how';
+      var sum = document.createElement('summary');
+      sum.textContent = 'HOW TO PLAY';
       var help = document.createElement('div');
       help.className = 'mc-menu-help';
       help.appendChild(hint);
-      box.appendChild(h3);
-      box.appendChild(help);
+      how.appendChild(sum);
+      how.appendChild(help);
+      box.appendChild(how);
     }
-    var x = document.createElement('button');
-    x.type = 'button';
-    x.className = 'mc-menu-close';
-    x.textContent = 'CLOSE';
-    x.addEventListener('click', close);
-    box.appendChild(x);
+
+    // 4. last, on its own: leave for the arcade
+    if (back) {
+      back.textContent = 'BACK TO MICKLECADE';
+      tile(back, 'home', 'home');
+      back.classList.add('mc-wide');
+      box.appendChild(back);
+      back.addEventListener('click', function (e) { e.preventDefault(); backToArcade(); });
+    }
+    // an odd tile out at the end of the grid stretches across the row
+    var shown = Array.prototype.filter.call(items.children, function (el) { return !el.hidden; });
+    if (shown.length % 2) shown[shown.length - 1].classList.add('mc-wide');
+    var closeOld = close;
+    close = function () { resetRestart(); closeOld(); };
     panel.appendChild(box);
     shield(panel);
     // tapping the dark area around the panel closes it too
@@ -217,5 +335,8 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setup);
   else setup();
 
-  global.MickleMenu = { open: open, close: close, isOpen: isOpen, backToArcade: backToArcade };
+  global.MickleMenu = {
+    open: function () { open(); }, close: function () { close(); }, isOpen: isOpen,
+    backToArcade: backToArcade, setHome: setHome, startOver: goHome,
+  };
 })(window);

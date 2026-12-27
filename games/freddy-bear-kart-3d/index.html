@@ -322,7 +322,7 @@
   .set.grown { opacity: .85; }
   /* the ☰ menu keeps just BACK, HOW TO PLAY, SETTINGS and FULL SCREEN: TOUCH CONTROLS lives on the
      Settings page, and when touchpad.js wants to point at it (a tap with them off) SETTINGS glows */
-  .mc-menu-items > .mt-toggle { display: none !important; }
+  .mc-menu-panel .mc-menu-items > .mt-toggle { display: none !important; }
   .mc-menu-items:has(.mt-toggle.nudge) #btn-settings { animation: set-nudge .6s ease-in-out 4; }
   @keyframes set-nudge { 50% { box-shadow: 0 0 16px #ffe14f; background: rgba(255, 225, 79, .25); } }
 </style>

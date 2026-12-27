@@ -86,7 +86,7 @@
     if (!btn) return;
     btn.hidden = !canSwitch();
     btn.classList.toggle('on', ownFull());
-    btn.textContent = ownFull() ? 'EXIT FULL SCREEN' : '⛶ FULL SCREEN';
+    btn.textContent = ownFull() ? 'EXIT FULL SCREEN' : 'FULL SCREEN';
     // games that size their canvas on resize get a nudge once the screen has changed size
     global.dispatchEvent(new Event('resize'));
   }
