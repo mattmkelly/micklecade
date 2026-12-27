@@ -139,6 +139,7 @@
     beach:  { bpm: 116, root: 62, chords: [0, 5, 0, 7], scale: [0, 2, 4, 7, 9], wave: 'square', seed: 37 },
     night:  { bpm: 132, root: 57, chords: [0, 8, 3, 10], scale: [0, 3, 5, 7, 10], wave: 'square', seed: 51 },
     space:  { bpm: 120, root: 64, chords: [0, 7, 9, 5], scale: [0, 2, 4, 7, 9, 11], wave: 'triangle', seed: 77 },
+    west:   { bpm: 110, root: 57, chords: [0, 5, 7, 0], scale: [0, 2, 4, 7, 9], wave: 'triangle', seed: 91 },
   };
   let song = null, songKey = '', nextNote = 0, step = 0, musicTempo = 1;
   function setSong(key) {
@@ -430,6 +431,9 @@
     // out in space: a rainbow road with nothing under it, rails only round the banked bends
     space:  { name: 'SPACE', sky: 0x070418, ground: '#120b2e', groundA: '#1b1244', groundB: '#0c0822', fence: ['#4ff0ff', '#ffffff'],
               dust: [0xffffff, 0x9fd8ff], tree: 'none', crown: [0xffffff], trunk: 0xffffff, hill: 0x3a2a6a, light: 1, space: true },
+    // the wild west: dusty orange sand, red rock mesas far off, cactus everywhere
+    west:   { name: 'WILD WEST', sky: 0xffd39a, ground: '#d9a066', groundA: '#cc9358', groundB: '#e6b47e', fence: ['#8a5a3a', '#c98a50'],
+              dust: [0xdcaa70, 0xc08a58], tree: 'cactus', crown: [0x4f9a4a, 0x5aa852, 0x3f8a40], trunk: 0x4f9a4a, hill: 0xc0623a, light: 1 },
   };
   const THEME_KEYS = Object.keys(THEMES);
   const hex = (n) => '#' + n.toString(16).padStart(6, '0');
@@ -529,6 +533,26 @@
     parent.add(o);
     return o;
   }
+  // several shapes glued into one geometry (positions and normals only): [geometry, x, y, z, sx, sy, sz, turnZ]
+  function mergeShapes(list) {
+    const pos = [], nor = [], m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+    for (const [geo, x, y, z, sx, sy, sz, rz] of list) {
+      m.compose(new THREE.Vector3(x, y, z), q.setFromEuler(e.set(0, 0, rz || 0)), new THREE.Vector3(sx, sy, sz));
+      const g = geo.clone().applyMatrix4(m), n = g.index ? g.toNonIndexed() : g;
+      pos.push(...n.attributes.position.array); nor.push(...n.attributes.normal.array);
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    return out;
+  }
+  // a tall cactus with two arms, about 5.6 high (the scenery, the finish arch and the road hazard)
+  const cactusGeo = (() => {
+    const c = new THREE.CylinderGeometry(1, 1, 1, 10), b = new THREE.SphereGeometry(1, 10, 6);
+    return mergeShapes([[c, 0, 2.5, 0, 0.7, 5, 0.7], [b, 0, 5, 0, 0.7, 0.7, 0.7],
+      [c, 1.05, 2.2, 0, 0.45, 1.3, 0.45, PI / 2], [c, 1.6, 3.0, 0, 0.45, 1.7, 0.45], [b, 1.6, 3.85, 0, 0.45, 0.45, 0.45],
+      [c, -0.95, 3.0, 0, 0.4, 1.1, 0.4, PI / 2], [c, -1.4, 3.6, 0, 0.4, 1.3, 0.4], [b, -1.4, 4.25, 0, 0.4, 0.4, 0.4]]);
+  })();
 
   // Glue a group's still parts into a few meshes so a racer costs ~10 draws instead of ~40 --
   // the big win on tablets. Plain colours go into one mesh coloured per corner; parts whose
@@ -960,23 +984,33 @@
     { name: 'KOALA CIRCUIT', theme: 'meadow', hills: 1, closed: true,
       cells: loopFrom(4, 6, 'RRRRR UUUU LLL D LL U LLL DDDD RRR'),
       extras: { 3: 'boost', 7: 'items', 8: 'tunnel', 11: 'items', 18: 'coins', 20: 'mud', 22: 'jump' },
-      props: { '7,4': 'house', '3,4': 'carrot', '11,5': 'carrot', '5,0': 'house' } },
+      props: { '7,4': 'house', '3,4': 'carrot', '11,5': 'carrot', '5,0': 'house' },
+      hazards: ['haybale', 'scarecrow', 'haybale'] },
     { name: "BOWIE'S BEACH", theme: 'beach', hills: 1, closed: true,
       cells: loopFrom(3, 6, 'RRRRR UU RR UUU LLLL D LLL U LL DDDDD RR'),
       extras: { 2: 'coins', 4: 'boost', 10: 'tunnel', 12: 'items', 14: 'boost', 19: 'items', 26: 'jump' },
-      props: { '5,4': 'umbrella', '3,4': 'umbrella', '11,6': 'house', '6,4': 'carrot' } },
+      props: { '5,4': 'umbrella', '3,4': 'umbrella', '11,6': 'house', '6,4': 'carrot' },
+      hazards: ['crab', 'sandcastle', 'crab', 'sandcastle'] },
     { name: 'SNOWBELL SLOPES', theme: 'snow', hills: 2, closed: true,
       cells: loopFrom(3, 7, 'RRRRRRR UUU LLL UU RRR UU LLLLLLLLL DDDDDDD RR'),
       extras: { 2: 'boost', 5: 'items', 9: 'coins', 12: 'items', 22: 'items', 25: 'ice', 28: 'tunnel', 31: 'boost', 33: 'jump' },
-      props: { '4,4': 'snowman', '5,5': 'snowman', '8,6': 'house', '3,2': 'snowman' } },
+      props: { '4,4': 'snowman', '5,5': 'snowman', '8,6': 'house', '3,2': 'snowman' },
+      hazards: ['snowball', 'blizzard', 'snowball', 'snowball'] },
     { name: 'CANDY CROSSING', theme: 'night', hills: 1, closed: true,
       cells: loopFrom(3, 4, 'RRRRRR UUU LLL DDDDD LLLL UU R'),
       extras: { 5: 'boost', 8: 'items', 11: 'coins', 19: 'ice', 20: 'items', 22: 'jump' },
-      props: { '4,2': 'lolly', '8,6': 'lolly', '10,2': 'lolly', '4,5': 'house' } },
+      props: { '4,2': 'lolly', '8,6': 'lolly', '10,2': 'lolly', '4,5': 'house' },
+      hazards: ['gumball', 'gumdrop', 'gumball'] },
     { name: 'RAINBOW GALAXY', theme: 'space', hills: 1, closed: true,
       cells: loopFrom(1, 6, 'RRRRRRRRRR UUUUU LLL DD LLL UU LLLL DDDDD'),
       extras: { 3: 'coins', 5: 'jump', 8: 'items', 13: 'boost', 17: 'items', 22: 'coins', 27: 'boost', 31: 'items' },
-      props: {} },
+      props: {}, hazards: ['meteor', 'asteroid', 'meteor', 'asteroid'] },
+    // out west: tumbleweeds blow across the road, cactus stand in it, and tornadoes pick you up
+    { name: 'DUSTY GULCH', theme: 'west', hills: 1, closed: true,
+      cells: loopFrom(1, 6, 'RRRRRRRRR UUUU LLL DD LLL UUU LLL DDDDD'),
+      extras: { 2: 'boost', 4: 'items', 11: 'jump', 15: 'items', 18: 'coins', 20: 'mud', 23: 'tunnel', 26: 'items', 30: 'boost' },
+      props: { '6,1': 'house', '9,4': 'house' },
+      hazards: ['tumbleweed', 'cactus', 'tornado', 'cactus', 'tumbleweed', 'tornado'] },
   ];
 
   const cellX = (c) => (c[0] - (GW - 1) / 2) * CELL;
@@ -1021,6 +1055,7 @@
     beach:  { banner: ['#ff7a4a', '#fff6d8', '#7a2a10'], post: ['palm'], top: 'beachball' },
     night:  { banner: ['#3a1f6e', '#ff9ad6', '#ffffff'], post: ['stripe', '#ffffff', '#ff4fa8'], top: 'lolly', glow: true },
     space:  { banner: ['#0c0822', '#4ff0ff', '#ff4fe0'], post: ['neon'], top: 'ring', glow: true },
+    west:   { banner: ['#8a4a22', '#ffe6b0', '#3a1a08'], post: ['stripe', '#f4e2c0', '#8a5a3a'], top: 'cactus' },
   };
   const finishAnims = [];
   const finishMatCache = {};
@@ -1136,6 +1171,8 @@
         at(M.white, GEO.cyl, lat, ty + 0.6, 0.12, 2);
         const disc = place(shared(new THREE.Mesh(new THREE.CircleGeometry(1.5, 32), M.lolly)), 0, lat, ty + 2.6);
         finishAnims.push((t) => { disc.rotation.z = t * 1.5 * s; });
+      } else if (st.top === 'cactus') {
+        at(M.green, cactusGeo, lat, ty - 0.6, 0.55, 0.55);
       } else if (st.top === 'ring') {
         const orb = at(M.pink, GEO.sphere, lat, ty + 1.1, 0.55);
         const ring = place(new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.12, 8, 32), M.cyan), 0, lat, ty + 1.1);
@@ -1229,6 +1266,7 @@
       snow:   { wall: lamC(0xdfeefa), deck: lamC(0xa8cfe8), trim: lamC(0xffffff), pillar: new THREE.MeshLambertMaterial({ color: 0xbfe8ff, emissive: 0x1a3a5a }), cap: lamC(0xffffff), round: true },
       beach:  { wall: new THREE.MeshLambertMaterial({ map: brickTex, color: 0xf0c890 }), deck: lamC(0x9a7040), trim: lamC(0xc98a50), pillar: lamC(0x9a7040), round: true },
       night:  { wall: lamC(0x6b3a1e), deck: lamC(0x5a2f16), trim: new THREE.MeshLambertMaterial({ map: lollyTex }), pillar: new THREE.MeshLambertMaterial({ map: lollyTex }), cap: lamC(0xff7ac0), round: true },
+      west:   { wall: new THREE.MeshLambertMaterial({ map: brickTex, color: 0xd99060 }), deck: lamC(0x8a5a3a), trim: lamC(0x6b4626), pillar: lamC(0x8a5a3a), cap: lamC(0xc98a50) },
       space:  { wall: stoneMat, deck: stoneMat, trim: new THREE.MeshBasicMaterial({ color: 0x4ff0ff, side: THREE.DoubleSide }), pillar: stoneMat },
     }[theme] || null;
     return (bridgeCache[theme] = S || bridgeStyle('meadow'));
@@ -1269,6 +1307,13 @@
           const c = [0xff7ac0, 0x4ff0ff, 0xffe14f, 0x8cff6a][q % 4];
           const m = new THREE.Mesh(GEO.sphere, lamC(c)); m.scale.set(1, 0.8, 1); m.position.set(p[0], p[1] + 0.3, p[2]);
           m.userData.shared = true; trackGroup.add(m);
+        } };
+    } else if (theme === 'west') {
+      st = { inner: new THREE.MeshLambertMaterial({ map: brickTex, color: 0xc07a4a, side: THREE.DoubleSide }),
+        outer: dbl(0xc0703a), face: dbl(0xd98a50), arch: lamC(0x8a5a3a), lamp: glow(0xffc070),
+        decor: (p, q) => {   // red rocks, and a little cactus now and then
+          if (q % 3 === 1) { const c = new THREE.Mesh(cactusGeo, lamC(0x4f9a4a)); c.scale.setScalar(0.55); c.position.set(p[0], p[1], p[2]); c.userData.shared = true; trackGroup.add(c); }
+          else bush([lamC(0xb0583a), lamC(0xc8703f)])(p, q);
         } };
     } else if (theme === 'space') {
       st = { inner: new THREE.MeshBasicMaterial({ color: 0x2a1a5a, side: THREE.DoubleSide, transparent: true, opacity: 0.55 }),
@@ -1373,6 +1418,132 @@
       part(g, GEO.box, lamC(0x7fd0ff), 2, 3.8, 3.55, 1.4, 1.4, 0.2);
     }
     g.traverse((o) => { if (o.isMesh && o.userData.shared !== false) o.userData.shared = true; });
+    return g;
+  }
+
+  // ---------- Hazards: each world's own things in the road (on the built-in tracks) ----------
+  // post: stands still, a pair a little apart, one each side (steer through the middle)
+  // roller: rolls (or scuttles) from one side of the road to the other and back -- HOP over it!
+  // twister: wanders from side to side; drive into it and it lifts you up and drops you a bit on
+  // dropper: a glowing ring on the road shows where a meteor is about to land
+  // Anything you hit spins you out, like a bonk from an item (a shield saves you).
+  const HAZARDS = {
+    haybale:    { type: 'roller', r: 1.6, speed: 6, name: 'HAY BALE' },
+    scarecrow:  { type: 'post', r: 0.9, name: 'SCARECROW' },
+    crab:       { type: 'roller', r: 1.3, speed: 5, name: 'CRAB' },
+    sandcastle: { type: 'post', r: 2.0, name: 'SANDCASTLE' },
+    snowball:   { type: 'roller', r: 2.0, speed: 6.5, name: 'SNOWBALL' },
+    blizzard:   { type: 'twister', r: 2.6, colors: [0xffffff, 0xd6ecff], dust: [0xffffff, 0xdcefff], name: 'BLIZZARD' },
+    gumball:    { type: 'roller', r: 1.5, speed: 7, name: 'GUMBALL' },
+    gumdrop:    { type: 'post', r: 1.7, name: 'GUMDROP' },
+    meteor:     { type: 'dropper', r: 3.4, name: 'METEOR' },
+    asteroid:   { type: 'roller', r: 1.9, speed: 4.5, float: 1.6, name: 'ASTEROID' },
+    tumbleweed: { type: 'roller', r: 1.5, speed: 7.5, name: 'TUMBLEWEED' },
+    cactus:     { type: 'post', r: 1.0, name: 'CACTUS' },
+    tornado:    { type: 'twister', r: 2.6, colors: [0xc8aa86, 0xa88a6c], dust: [0xdcaa70, 0xc08a58], name: 'TORNADO' },
+  };
+  const GUM_COLS = [0xff5c8f, 0x4ff0ff, 0xffe14f, 0x8cff6a, 0xb48cff, 0xff9a2e];
+  const tumbleGeo = (() => {
+    const t = new THREE.TorusGeometry(1, 0.07, 4, 18), list = [];
+    for (let i = 0; i < 7; i++) {
+      const g = t.clone().rotateX(i * 0.9).rotateY(i * 1.7);
+      list.push([g, 0, 0, 0, 1 - (i % 3) * 0.12, 1 - (i % 3) * 0.12, 1 - (i % 3) * 0.12]);
+    }
+    return mergeShapes(list);
+  })();
+  const twistBands = [];   // one open cone band per height, made once and shared
+  for (let i = 0; i < 7; i++) {
+    const rb = 0.8 + i * 0.75;
+    twistBands.push(new THREE.CylinderGeometry(rb + 0.75, rb, 2.3, 16, 1, true));
+  }
+  const ringGeo = new THREE.RingGeometry(2.5, 3.4, 28).rotateX(-PI / 2);
+  // a hazard's look. Moving ones put what rolls or spins in userData.spin (round its middle).
+  function makeHazard(kind, n) {
+    const g = new THREE.Group(), H = HAZARDS[kind];
+    if (kind === 'cactus') {
+      part(g, cactusGeo, lamC(0x4f9a4a), 0, 0, 0, 0.8, 0.8, 0.8);
+      part(g, GEO.sphere, lamC(0xff7ab8), 0, 4.55, 0, 0.42);
+    } else if (kind === 'scarecrow') {
+      part(g, GEO.cyl, lamC(0x8a5a3a), 0, 2.6, 0, 0.16, 5.2, 0.16);
+      part(g, GEO.box, lamC(0x8a5a3a), 0, 3.7, 0, 3.6, 0.2, 0.2);
+      part(g, GEO.box, lamC(0xd0453a), 0, 3.2, 0, 1.5, 1.7, 0.7);
+      part(g, GEO.box, lamC(0x3a7fd0), 0, 2.0, 0, 1.3, 0.8, 0.6);
+      [-1.9, 1.9].forEach((x) => part(g, GEO.sphere, lamC(0xf0d060), x, 3.7, 0, 0.32));   // straw hands
+      part(g, GEO.sphere, lamC(0xf0dca0), 0, 4.6, 0, 0.65);
+      [-0.24, 0.24].forEach((x) => part(g, GEO.sphere, MAT.eye, x, 4.72, -0.58, 0.1));
+      part(g, GEO.cone, lamC(0xff8a1e), 0, 4.55, -0.75, 0.1, 0.35, 0.1).rotation.x = -PI / 2;
+      part(g, GEO.cyl, lamC(0xd8b060), 0, 5.12, 0, 1.15, 0.08, 1.15);
+      part(g, GEO.cone, lamC(0xd8b060), 0, 5.5, 0, 0.7, 0.8, 0.7);
+    } else if (kind === 'sandcastle') {
+      const sand = lamC(0xe8c88a), dark = lamC(0xd2ad6c);
+      part(g, GEO.box, sand, 0, 0.8, 0, 3.4, 1.6, 3.4);
+      [[-1.5, -1.5], [1.5, -1.5], [-1.5, 1.5], [1.5, 1.5]].forEach(([x, z]) => {
+        part(g, GEO.cyl, dark, x, 1.3, z, 0.6, 2.6, 0.6);
+        part(g, GEO.cone, sand, x, 2.95, z, 0.75, 0.7, 0.75);
+      });
+      part(g, GEO.cyl, sand, 0, 2.2, 0, 0.9, 2.4, 0.9);
+      part(g, GEO.cone, dark, 0, 3.8, 0, 1.05, 0.9, 1.05);
+      part(g, GEO.cyl, lamC(0xffffff), 0, 4.7, 0, 0.05, 1.2, 0.05);
+      part(g, GEO.box, lamC(0xff5c5c), 0.35, 5.0, 0, 0.7, 0.4, 0.05);
+    } else if (kind === 'gumdrop') {
+      const c = GUM_COLS[n % GUM_COLS.length];
+      part(g, GEO.dome, new THREE.MeshLambertMaterial({ color: c, emissive: c, emissiveIntensity: 0.25 }), 0, 0, 0, 1.8, 2.4, 1.8);
+      for (let i = 0; i < 9; i++) {
+        const a = i * 2.4, up = 0.4 + (i % 3) * 0.25;
+        part(g, GEO.box, lamC(0xffffff), Math.sin(a) * 1.8 * Math.cos(up), 2.4 * Math.sin(up), Math.cos(a) * 1.8 * Math.cos(up), 0.14, 0.14, 0.14);
+      }
+    } else if (H.type === 'twister') {
+      const spin = new THREE.Group();
+      twistBands.forEach((geo, i) => {
+        const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: H.colors[i % 2], transparent: true, opacity: 0.62, side: THREE.DoubleSide, depthWrite: false }));
+        m.position.y = 1.15 + i * 2.1;
+        m.userData.shared = true;
+        spin.add(m);
+      });
+      g.add(spin); g.userData.spin = spin;
+    } else if (kind === 'meteor') {
+      const spin = new THREE.Group();
+      part(spin, GEO.sphere, lamC(0x6a4a3a), 0, 0, 0, 1.6);
+      part(spin, GEO.sphere, lamC(0x4a3428), 0.9, 0.6, 0.6, 0.6);
+      part(spin, GEO.sphere, new THREE.MeshBasicMaterial({ color: 0xff8a2e, transparent: true, opacity: 0.45, depthWrite: false }), 0, 0, 0, 2.3);
+      g.add(spin); g.userData.spin = spin;
+    } else {
+      // the rollers: built round a middle that turns, sitting r above the road
+      const spin = new THREE.Group();
+      spin.position.y = H.r + (H.float || 0);
+      if (kind === 'haybale') {
+        part(spin, GEO.cyl, lamC(0xe8c860), 0, 0, 0, 1.6, 2.6, 1.6).rotation.x = PI / 2;
+        [-0.7, 0.7].forEach((z) => { part(spin, GEO.cyl, lamC(0xb08a3a), 0, 0, z, 1.63, 0.18, 1.63).rotation.x = PI / 2; });
+        part(spin, GEO.cyl, lamC(0xf4dc8a), 0, 0, 0, 1.0, 2.64, 1.0).rotation.x = PI / 2;
+      } else if (kind === 'snowball') {
+        part(spin, GEO.sphere, lamC(0xffffff), 0, 0, 0, 2);
+        [[1.2, 0.8, 1.2], [-1.3, -0.6, 1.1], [0.3, 1.6, -1.0], [-0.6, 0.4, -1.8]].forEach(([x, y, z]) => part(spin, GEO.sphere, lamC(0xdce8f4), x, y, z, 0.6));
+      } else if (kind === 'gumball') {
+        const c = GUM_COLS[n % GUM_COLS.length];
+        part(spin, GEO.sphere, new THREE.MeshPhongMaterial({ color: c, shininess: 80 }), 0, 0, 0, 1.5);
+        part(spin, GEO.sphere, lamC(0xffffff), 0.6, 0.7, 0.6, 0.3);
+      } else if (kind === 'asteroid') {
+        part(spin, GEO.sphere, lamC(0x8a8094), 0, 0, 0, 1.9, 1.6, 1.8);
+        [[1.1, 0.6, 0.8, 0.8], [-1.0, 0.7, -0.6, 0.7], [0.2, -0.9, 1.2, 0.6]].forEach(([x, y, z, s]) => part(spin, GEO.sphere, lamC(0x6a6074), x, y, z, s));
+      } else if (kind === 'tumbleweed') {
+        part(spin, tumbleGeo, lamC(0xb08850), 0, 0, 0, 1.5);
+        part(spin, tumbleGeo, lamC(0x8a6a3a), 0, 0, 0, 1.05).rotation.set(1, 2, 0.5);
+      } else if (kind === 'crab') {
+        const red = lamC(0xe8452c);
+        part(spin, GEO.sphere, red, 0, 0, 0, 1.3, 0.65, 1.0);
+        [-0.4, 0.4].forEach((x) => {
+          part(spin, GEO.cyl, red, x, 0.75, -0.55, 0.08, 0.7, 0.08);
+          part(spin, GEO.sphere, lamC(0xffffff), x, 1.15, -0.55, 0.2);
+          part(spin, GEO.sphere, MAT.eye, x, 1.17, -0.72, 0.09);
+        });
+        [-1, 1].forEach((s) => {
+          part(spin, GEO.sphere, red, s * 1.45, 0.2, -0.75, 0.5, 0.35, 0.4);
+          for (let l = 0; l < 3; l++) part(spin, GEO.box, red, s * 1.25, -0.45, -0.4 + l * 0.45, 0.9, 0.12, 0.12).rotation.z = s * 0.6;
+        });
+      }
+      g.add(spin); g.userData.spin = spin;
+    }
+    g.traverse((o) => { if (o.isMesh) o.userData.shared = true; });
     return g;
   }
 
@@ -1512,7 +1683,7 @@
                 curv: f32(), bank: f32(), hy: f32(), rail: new Uint8Array(N), guard: new Uint8Array(N), open: false,
                 fenceL: f32().fill(1e9), fenceR: f32().fill(1e9), wall: f32().fill(1e9),
                 surf: (i, lat) => height(px[i] + nx[i] * lat, pz[i] + nz[i] * lat), groundY,
-                pads: [], boxes: [], zones: [], coins: [], coinMesh: null, startAt: 0,
+                pads: [], boxes: [], zones: [], coins: [], coinMesh: null, startAt: 0, hazards: [],
                 arena: { R, shape: def.shape, blocks, height, rimD, pieces, ramps: pieces.filter((q) => q.kind === 'ramp') } };
 
     // floor
@@ -1630,7 +1801,8 @@
     const TREES = FAST ? 60 : 170;
     const kind = th.tree;
     const trunkGeo = new THREE.CylinderGeometry(0.35, 0.5, 1, 6).translate(0, 0.5, 0);
-    const crownGeo = kind === 'pine' ? new THREE.ConeGeometry(1, 2.4, 7).translate(0, 1.2, 0)
+    const crownGeo = kind === 'cactus' ? cactusGeo
+      : kind === 'pine' ? new THREE.ConeGeometry(1, 2.4, 7).translate(0, 1.2, 0)
       : kind === 'palm' ? new THREE.SphereGeometry(1, 8, 5).scale(1.5, 0.35, 1.5)
       : new THREE.SphereGeometry(1, 8, 6).translate(0, 0.6, 0);
     const trunks = new THREE.InstancedMesh(trunkGeo, lam(th.trunk), TREES);
@@ -1640,10 +1812,11 @@
       const x = rand(-spanX, spanX), z = rand(-spanZ, spanZ);
       if (blocked(x, z)) continue;
       const y = groundY(x, z) - 0.2;
-      const s = rand(2, 3.8), tall = kind === 'palm' ? rand(6, 9) : kind === 'lolly' ? rand(4, 6) : rand(2, 3.6);
+      const s = rand(2, 3.8), tall = kind === 'palm' ? rand(6, 9) : kind === 'lolly' ? rand(4, 6) : kind === 'cactus' ? 0.0001 : rand(2, 3.6);
       dummy.position.set(x, y, z); dummy.rotation.set(0, rand(0, TAU), 0); dummy.scale.set(kind === 'palm' ? 0.7 : 1, tall, kind === 'palm' ? 0.7 : 1);
       dummy.updateMatrix(); trunks.setMatrixAt(made, dummy.matrix);
-      dummy.position.set(x, y + tall, z); dummy.scale.setScalar(kind === 'lolly' ? s * 0.6 : s);
+      // (a cactus is all one shape, standing on the ground: no trunk)
+      dummy.position.set(x, kind === 'cactus' ? y : y + tall, z); dummy.scale.setScalar(kind === 'lolly' ? s * 0.6 : kind === 'cactus' ? s * 0.45 : s);
       dummy.updateMatrix(); crowns.setMatrixAt(made, dummy.matrix);
       crowns.setColorAt(made, tint.setHex(th.crown[made % th.crown.length]));
       made++;
@@ -2369,6 +2542,55 @@
       trackGroup.add(p);
     });
 
+    // hazards: this world's own things in the road, spread round the lap and kept away from the
+    // start, bridges, tunnels, half-pipes, jumps, cannons, portals and the other extras
+    T.hazards = [];
+    const hzList = (def.hazards || []).filter((kd) => HAZARDS[kd]);
+    if (hzList.length) {
+      const spots = extras.map((e) => e.spot), U = (d) => Math.round(d / SP);
+      const clear = (j) => !rail[j] && !tilt[j] && wall[j] > 1e8;
+      const free = (j, H) => {
+        if (j < U(60) || j > N - U(45)) return false;
+        for (let o = -U(12); o <= U(H.type === 'twister' ? 48 : 22); o += 2) if (!clear(mod(j + o, N))) return false;
+        return !bridges.some((b) => near(j, b.over) < b.nb + U(14) || near(j, b.under) < U(30)) &&
+          !ramps.some((r) => near(j, r) < U(34)) && !spots.some((s) => near(j, s) < U(20)) &&
+          !T.cannons.some((c) => near(j, c.idx) < U(24) || near(j, c.to) < U(24)) &&
+          !T.portals.some((p) => near(j, p.idx) < U(14) || near(j, p.to) < U(14)) &&
+          !T.hazards.some((h) => near(j, h.j) < U(46));
+      };
+      hzList.forEach((kind, i) => {
+        const H = HAZARDS[kind], want = Math.round(N * (i + 0.5) / hzList.length);
+        let j = -1;
+        for (let o = 0; o < N / hzList.length && j < 0; o++) {
+          if (free(mod(want + o, N), H)) j = mod(want + o, N);
+          else if (free(mod(want - o, N), H)) j = mod(want - o, N);
+        }
+        if (j < 0) return;
+        const add = (jj, lat, phase, n) => {
+          jj = mod(jj, N);
+          const mesh = makeHazard(kind, i * 2 + n);
+          const h = { kind, type: H.type, r: H.r, j: jj, lat, phase, t: 0, mesh, head: headingAt(jj),
+            tall: H.type === 'post' ? 5 : H.type === 'twister' ? 15 : 2 * H.r + (H.float || 0) + 0.8, x: 0, y: 0, z: 0 };
+          if (H.type === 'post') {
+            place(mesh, jj, lat, 0);
+            h.x = mesh.position.x; h.y = mesh.position.y; h.z = mesh.position.z;
+          } else trackGroup.add(mesh);
+          if (H.type === 'dropper') {
+            h.ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: 0xff5c2e, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false }));
+            h.ring.userData.shared = true; h.ring.visible = false; mesh.visible = false;
+            trackGroup.add(h.ring);
+          }
+          T.hazards.push(h);
+        };
+        const side = i % 2 ? 1 : -1;
+        if (H.type === 'post') { add(j - U(6), side * 5.2, 0, 0); add(j + U(6), -side * 5.2, 0, 1); }
+        else if (H.type === 'roller') { add(j, 0, 0, 0); add(j + U(14), 0, PI, 1); }
+        else if (H.type === 'dropper') { add(j, 0, 0, 0); add(j + U(18), 0, 1.8, 1); }
+        else add(j, 0, i * 1.3, 0);
+      });
+      placeHazards(T, 0);
+    }
+
     // trees, kept clear of the road and the big things
     const propSpots = Object.keys(def.props || {}).map((k) => k.split(',').map(Number)).map((c) => [cellX(c), cellZ(c)]);
     addScenery(th, def.theme, groundY, GW / 2 * CELL + 110, GH / 2 * CELL + 110, (x, z) => {
@@ -2769,6 +2991,7 @@
     if (world) {
       world.boxes.forEach((b) => { b.t = 0; b.mesh.visible = true; });
       world.coins.forEach((c) => { c.t = 0; });
+      (world.hazards || []).forEach((h) => { h.t = 0; h.c = null; h.boom = false; });
     }
     if (engine) engine.gain.gain.value = 0;
   }
@@ -2994,6 +3217,12 @@
     for (const z of T.zones) {
       if (z.kind === 'mud' && mod(ahead - z.from, T.N) <= z.span + 12) k.laneGoal = z.a < -5 ? 6 : -6;   // round the mud
     }
+    // round the cactus (and the like), and out of a tornado's way when it's close (not always in time)
+    for (const h of T.hazards || []) {
+      if (h.type !== 'post' && h.type !== 'twister') continue;
+      const d = mod(h.j - k.idx, T.N);
+      if (d > 0 && d < 32 / T.SP && Math.abs(k.laneGoal - h.lat) < h.r + 3.2) k.laneGoal = clamp(h.lat + (h.lat > 0 ? -1 : 1) * (h.r + 4.6), -7.5, 7.5);
+    }
     let goal = k.laneGoal;
     if (T.rail[ahead] || T.rail[k.idx]) goal = clamp(goal, -5, 5);                                     // middle of a bridge
     k.lane += (goal - k.lane) * Math.min(1, dt * 0.8);
@@ -3190,7 +3419,7 @@
   }
   function stepFly(k, dt) {
     const T = world, f = k.fly, lapBefore = k.lap;
-    f.t = Math.min(1, f.t + dt / FLY_T);
+    f.t = Math.min(1, f.t + dt / (f.twist ? 1.5 : FLY_T));
     const u = f.t, s = f.a + (f.b - f.a) * u, j = Math.floor(s), fr = s - j;
     const i0 = mod(j, T.N), i1 = mod(j + 1, T.N), lat = f.lat * (1 - u);
     if (i0 < k.idx - T.N / 2) k.lap++;
@@ -3199,7 +3428,7 @@
     k.z = T.pz[i0] + (T.pz[i1] - T.pz[i0]) * fr + T.nz[i0] * lat;
     k.h = k.md = Math.atan2(T.tx[i0], T.tz[i0]);
     k.gy = T.surf(i0, lat, true);
-    k.ay = f.y0 + (T.surf(mod(Math.round(f.b), T.N), 0, true) - f.y0) * u + 4 * FLY_H * u * (1 - u);
+    k.ay = f.y0 + (T.surf(mod(Math.round(f.b), T.N), 0, true) - f.y0) * u + 4 * (f.twist ? 10 : FLY_H) * u * (1 - u);
     k.prog = k.lap * T.N + k.idx;
     k.safe = Math.max(k.safe, 0.4);
     k.boost = Math.max(0, k.boost - dt);
@@ -3207,8 +3436,14 @@
       k.fly = null;
       locate(k);
       k.ay = k.gy; k.air = false; k.vy = 0; k.airT = 0;
-      k.boost = Math.max(k.boost, 0.9);
-      if (k.pi != null) { queued[k.pi].hop = false; sfxMini(true); }
+      if (f.twist) {
+        // dropped by the tornado: land in a spin, slowed right down
+        k.spin = SPIN_T; k.v *= 0.35; k.safe = Math.max(k.safe, 1.4);
+        if (k.pi != null) { queued[k.pi].hop = false; sfxSpin(); }
+      } else {
+        k.boost = Math.max(k.boost, 0.9);
+        if (k.pi != null) { queued[k.pi].hop = false; sfxMini(true); }
+      }
       if (nearView(k)) burst(k.x, k.ay + 0.3, k.z, (THEMES[T.def.theme] || THEMES.meadow).dust, 12, { spread: 6, up: 3, life: 0.5, size: 0.5 });
     }
     lapAndFinish(k, lapBefore);
@@ -3527,7 +3762,7 @@
       if (Math.abs(k.lat) > ROAD + 1.2) emit(bx, y, bz, th.dust[Math.random() < 0.5 ? 0 : 1], { spread: 1.5, up: 3, life: 0.5, size: 0.45 });
       if (k.zone === 'mud') emit(bx, y, bz, Math.random() < 0.5 ? 0x6b4626 : 0x835a33, { spread: 2.5, up: 5, life: 0.5, size: 0.4 });
       if (k.zone === 'ice' && Math.random() < 0.5) emit(bx, y + 0.3, bz, 0xe8f8ff, { spread: 1, up: 1, life: 0.4, size: 0.25, grav: 0 });
-      if ((world.def.theme === 'snow' || world.def.theme === 'beach') && k.v > 25 && Math.random() < 0.35) {
+      if ((world.def.theme === 'snow' || world.def.theme === 'beach' || world.def.theme === 'west') && k.v > 25 && Math.random() < 0.35) {
         emit(bx, y, bz, th.dust[0], { spread: 1.2, up: 2.5, life: 0.4, size: 0.3 });
       }
     }
@@ -3629,6 +3864,119 @@
     if (k.pi != null || (by && by.pi != null)) sfxSpin();
     if (k.pi != null && !race.demo && !race.coinMode) say(k, 'WHOA!', 0.9);
     return true;
+  }
+
+  // ---------- Hazards moving about (karts = null: just the look, in the menus) ----------
+  const HZ_SWEEP = EDGE + 4;          // how far out to the side a roller goes
+  const DROP_T = 3.8;                 // a meteor: rest, the ring shows, it falls, BOOM, rest
+  function placeHazards(T, dt, karts) {
+    for (const h of T.hazards || []) {
+      h.t += dt;
+      const H = HAZARDS[h.kind], m = h.mesh, sp = m.userData.spin;
+      if (h.type === 'post') continue;
+      if (h.type === 'dropper') {
+        const c = (h.t + h.phase) % DROP_T, was = h.c == null ? c : h.c;
+        h.c = c;
+        if (c >= 1.4 && (was < 1.4 || was > c)) h.lat = rand(-7, 7);       // where the next one lands
+        const j = h.j, x = T.px[j] + T.nx[j] * h.lat, z = T.pz[j] + T.nz[j] * h.lat, y = T.surf(j, h.lat, true);
+        h.x = x; h.y = y; h.z = z;
+        h.ring.visible = c >= 1.4 && c < 3.0;
+        if (h.ring.visible) {
+          h.ring.position.set(x, y + 0.15, z);
+          h.ring.scale.setScalar(1 + Math.sin(h.t * 14) * 0.08);
+          h.ring.material.opacity = 0.45 + 0.4 * Math.abs(Math.sin(h.t * 7));
+        }
+        m.visible = c >= 2.3 && c < 3.0;
+        if (m.visible) {
+          const f = (c - 2.3) / 0.7;
+          m.position.set(x + (1 - f) * 14, y + 1.6 + (1 - f) * 48, z + (1 - f) * 6);
+          sp.rotation.x += dt * 5; sp.rotation.y += dt * 3;
+          if (karts && Math.random() < 0.6) emit(m.position.x, m.position.y + 1, m.position.z, Math.random() < 0.5 ? 0xff8a2e : 0xffe14f, { spread: 1, up: 1, life: 0.4, size: 0.5, grav: -1 });
+        }
+        h.boom = was < 3.0 && c >= 3.0;
+        if (h.boom && karts) {
+          if (race.view.some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < 90 * 90)) {
+            burst(x, y + 0.8, z, [0xff8a2e, 0xffe14f, 0x6a4a3a, 0xffffff], 22, { spread: 9, up: 8, life: 0.7, size: 0.6 });
+            if (race.view.some((v) => (v.x - x) ** 2 + (v.z - z) ** 2 < 50 * 50)) sfxCannon();
+          }
+        }
+        continue;
+      }
+      if (h.type === 'twister') {
+        const lat = 6.5 * Math.sin(h.t * 0.55 + h.phase), j = h.j;
+        h.lat = lat; h.x = T.px[j] + T.nx[j] * lat; h.z = T.pz[j] + T.nz[j] * lat; h.y = T.surf(j, lat, true);
+        m.position.set(h.x, h.y, h.z);
+        sp.children.forEach((b, i) => {
+          b.rotation.y -= dt * (5 - i * 0.35);
+          b.position.x = Math.sin(h.t * 1.8 + i * 0.6) * 0.18 * i;
+          b.position.z = Math.cos(h.t * 1.5 + i * 0.6) * 0.12 * i;
+        });
+        if (karts && Math.random() < (FAST ? 0.3 : 0.7) && race.view.some((v) => (v.x - h.x) ** 2 + (v.z - h.z) ** 2 < 120 * 120)) {
+          const a = rand(0, TAU);
+          emit(h.x + Math.sin(a) * 1.8, h.y + 0.4, h.z + Math.cos(a) * 1.8, H.dust[Math.random() < 0.5 ? 0 : 1], { spread: 2.5, up: 4, life: 0.6, size: 0.5, grav: -1 });
+        }
+        continue;
+      }
+      // rollers: across the road and back, easing round at each side
+      const w = H.speed / HZ_SWEEP, lat = HZ_SWEEP * Math.sin(h.t * w + h.phase), vl = HZ_SWEEP * w * Math.cos(h.t * w + h.phase), j = h.j;
+      h.lat = lat; h.x = T.px[j] + T.nx[j] * lat; h.z = T.pz[j] + T.nz[j] * lat; h.y = T.surf(j, lat, true);
+      m.position.set(h.x, h.y, h.z);
+      m.rotation.y = h.head;
+      // (sideways along the road is the kart's -x: roll round the road's direction)
+      if (h.kind === 'crab') {
+        sp.rotation.z = Math.sin(h.t * 16) * 0.12;
+        sp.position.y = H.r * 0.7 + Math.abs(Math.sin(h.t * 16)) * 0.15;
+      } else if (h.kind === 'asteroid') {
+        sp.rotation.x += dt * 0.7; sp.rotation.z += dt * vl / H.r * 0.4;
+        sp.position.y = H.r + H.float + Math.sin(h.t * 1.6) * 0.4;
+      } else {
+        sp.rotation.z += dt * vl / H.r;
+        if (h.kind === 'tumbleweed' || h.kind === 'gumball') {
+          const hop = h.kind === 'tumbleweed' ? 1.5 : 0.7;
+          sp.position.y = H.r + Math.abs(Math.sin(h.t * (h.kind === 'tumbleweed' ? 4.5 : 6) + h.phase)) * hop;
+          if (h.kind === 'tumbleweed') sp.rotation.x += dt * 1.3;
+        }
+      }
+    }
+  }
+  // does a kart run into a hazard? (only on the ground, or low enough to hit it)
+  function hitHazards(k) {
+    const T = world;
+    if (!T.hazards || !T.hazards.length || k.fly || k.rescue > 0 || k.finished) return;
+    for (const h of T.hazards) {
+      if (h.type === 'dropper') {
+        if (!h.boom || (k.x - h.x) ** 2 + (k.z - h.z) ** 2 > h.r * h.r || k.ay > h.y + 3) continue;
+        if (bonk(k, null) && k.pi != null) say(k, 'METEOR!', 1);
+        continue;
+      }
+      if (h.type === 'roller') {
+        // a HOP gets you over a roller (and so does a jump: whatever is high enough to clear it)
+        if (k.hopping || (k.air && k.ay > h.y + 0.4) || k.ay < h.y - 3) continue;
+      } else if (h.type === 'post') {
+        if (k.ay > h.y + h.tall || k.ay < h.y - 3) continue;
+      } else if (k.ay > h.y + h.tall || k.ay < h.y - 3) continue;
+      const dx = k.x - h.x, dz = k.z - h.z, m = h.r + 1.2, d2 = dx * dx + dz * dz;
+      if (d2 > m * m) continue;
+      if (h.type === 'post') {
+        // solid: push the kart back out (even when it can't be bonked just now)
+        const d = Math.sqrt(d2) || 1e-3;
+        k.x = h.x + dx / d * m; k.z = h.z + dz / d * m;
+        k.v *= 0.85;
+      }
+      if (h.type === 'twister') { twistUp(k); return; }
+      if (bonk(k, null) && k.pi != null) say(k, HAZARDS[h.kind].name + '!', 1);
+    }
+  }
+  // caught by a tornado (or a blizzard): whirled up, carried a little way on and dropped in a spin
+  const sfxTwist = () => { sweep(180, 900, 0.9, 'sawtooth', 0.05); sweep(240, 1200, 0.9, 'triangle', 0.05, 0.15); };
+  function twistUp(k) {
+    if (k.safe > 0 || k.fly || k.rescue > 0 || k.finished) return;
+    if (k.shield > 0) { k.shield = 0; k.safe = 1; sfxPop(); burst(k.x, k.ay + 1.5, k.z, [0x7fe8ff, 0xffffff], 12, { size: 0.35 }); return; }
+    const T = world;
+    k.pa = null; k.rampAir = 0;
+    k.fly = { a: k.idx, b: k.idx + Math.round(CELL * 0.9 / T.SP), t: 0, lat: k.lat, y0: k.ay, twist: true };
+    k.air = true; k.airT = 0; k.vy = 0; k.drift = 0; k.hopping = false; k.spin = 0; k.boost = 0;
+    if (k.pi != null) { sfxTwist(); say(k, 'WHOOOA!', 1.4); }
   }
 
   function stepItems(dt) {
@@ -3783,7 +4131,8 @@
     k.tinyS += ((k.tiny > 0 ? 0.55 : 1) - k.tinyS) * Math.min(1, dt * 6);
     m.g.position.set(k.x + k.wd[0], k.ay + k.wd[1], k.z + k.wd[2]);
     // (up out of a half-pipe: a big spin trick on the way)
-    const yaw = k.dv + (k.spin > 0 ? (1 - k.spin / SPIN_T) * TAU * 2 : 0) + (k.pa ? TAU * smooth(k.pa.t / k.pa.T) : 0);
+    const yaw = k.dv + (k.spin > 0 ? (1 - k.spin / SPIN_T) * TAU * 2 : 0) + (k.pa ? TAU * smooth(k.pa.t / k.pa.T) : 0) +
+      (k.fly && k.fly.twist ? k.fly.t * TAU * 3 : 0);     // (whirling round in a tornado)
     if (wf) {
       // on a half-pipe: stand on the floor or wall, and point the way you're really going there
       // (the pipe spreads the road out sideways, so sideways moves look bigger)
@@ -3925,6 +4274,10 @@
       b.x += dx / d * pb; b.z += dz / d * pb;
     }
     if (r.state === 'go') stepItems(dt);
+    if (world.hazards && world.hazards.length) {
+      placeHazards(world, dt, r.karts);
+      if (r.state === 'go') r.karts.forEach(hitHazards);
+    }
     stepCoins(dt);
     if (r.coinMode) stepLoose(dt);
 
@@ -4235,7 +4588,23 @@
   // ones. A little 3D view of the finished loop turns beside the grid.
   const GX = 12, GY = 30, GS = 21;                  // the grid's corner and square size on the HUD
   const PV = { x: 276, y: 30, w: 194, h: 110 };     // the 3D view
-  const BRUSHES = ['road', 'boost', 'jump', 'items', 'coins', 'mud', 'ice', 'tunnel', 'bounce', 'portal', 'cannon', 'wall', 'props', 'erase'];
+  // the builder's pieces, in groups (each a tab on the palette, like Marble Rumble's picker); left / right
+  // and the number keys go through them in this order
+  const BRUSH_GROUPS = [
+    { name: 'DRAW', color: '#5ff3ff', brushes: ['road', 'erase'] },
+    { name: 'GOODIES', color: '#ffd23f', brushes: ['boost', 'items', 'coins'] },
+    { name: 'JUMPS & RIDES', color: '#ff9ad6', brushes: ['jump', 'bounce', 'cannon', 'portal', 'tunnel', 'wall'] },
+    { name: 'MUD & ICE', color: '#8fe36b', brushes: ['mud', 'ice'] },
+    { name: 'DECORATE', color: '#c9a0ff', brushes: ['props'] },
+  ];
+  const BRUSHES = BRUSH_GROUPS.flatMap((g) => g.brushes);
+  // the short name on each card, and what the piece does (under the cards)
+  const BRUSH_CARD = { road: 'ROAD', erase: 'RUB OUT', boost: 'BOOST', items: 'ITEMS', coins: 'COINS', jump: 'JUMP', bounce: 'BOUNCE',
+                       cannon: 'CANNON', portal: 'PORTALS', tunnel: 'TUNNEL', wall: 'WALL RIDE', mud: 'MUD', ice: 'ICE', props: 'BIG THINGS' };
+  const BRUSH_DOES = { boost: 'ZOOM! A BURST OF SPEED', items: 'A ROW OF ITEM BOXES TO DRIVE THROUGH', coins: 'A LINE OF KOALA COINS TO GRAB',
+                       jump: 'A RAMP: HOP AT THE TOP FOR A TRICK', mud: 'STICKY MUD SLOWS YOU DOWN', ice: 'SLIPPY ICE: HARD TO TURN ON',
+                       tunnel: 'DRIVE THROUGH A TUNNEL' };
+  const groupBrush = {};     // the last piece picked in each group, so its tab opens where you left off
   const BRUSH_NAME = { road: 'ROAD', boost: 'BOOST PAD', jump: 'JUMP', items: 'ITEM BOXES', coins: 'COINS', mud: 'MUD',
                        ice: 'ICE', tunnel: 'TUNNEL', bounce: 'BOUNCE PAD', portal: 'PORTAL', cannon: 'CANNON', wall: 'ANTI-GRAVITY WALL',
                        props: 'BIG THINGS', erase: 'RUB OUT' };
@@ -5194,16 +5563,41 @@
       hctx.strokeRect(GX + ed.cx * GS + 1 - pulse / 2, GY + ed.cy * GS + 1 - pulse / 2, GS - 2 + pulse, GS - 2 + pulse);
     }
 
-    // brushes
-    BRUSHES.forEach((b, i) => {
-      const x = GX + i * 18, y = 204, sel = ed.brush === b;
-      rr(x, y, 17, 22, 4);
-      hctx.fillStyle = sel ? 'rgba(255,225,79,0.35)' : 'rgba(255,255,255,0.08)'; hctx.fill();
+    // The pieces: a tab for each group, the open group's pieces as cards with their names,
+    // and what the chosen one does underneath (like Marble Rumble's piece picker)
+    const curG = BRUSH_GROUPS.find((g) => g.brushes.includes(ed.brush)) || BRUSH_GROUPS[0];
+    groupBrush[curG.name] = ed.brush;
+    const PW = GS * GW, TY = 201, TH = 12, TG = 2;
+    hctx.font = 'italic 900 6.5px ' + FONT;
+    const tws = BRUSH_GROUPS.map((g) => hctx.measureText(g.name).width + 10);
+    const tsc = (PW - TG * (BRUSH_GROUPS.length - 1)) / tws.reduce((a, b) => a + b, 0);
+    let tabX = GX;
+    BRUSH_GROUPS.forEach((g, gi) => {
+      const on = g === curG, w = tws[gi] * tsc;
+      rr(tabX, TY, w, TH + (on ? 3 : 0), 4);
+      hctx.fillStyle = on ? 'rgba(12,16,48,0.92)' : 'rgba(12,16,48,0.5)'; hctx.fill();
+      hctx.lineWidth = on ? 1.5 : 1; hctx.strokeStyle = on ? g.color : 'rgba(255,255,255,0.22)'; hctx.stroke();
+      text(g.name, tabX + w / 2, TY + TH / 2 + 0.5, 6.5, on ? g.color : '#c3cbe8', 'center');
+      hudButtons.push({ x: tabX, y: TY, w, h: TH + 2, fn: () => {
+        if (on) return;
+        const last = groupBrush[g.name];
+        ed.brush = last && g.brushes.includes(last) ? last : g.brushes[0];
+        sfxSelect();
+      } });
+      tabX += w + TG;
+    });
+    const CG = 3, CW = (PW - CG * 5) / 6, CH = 28, CY = TY + TH + 2;
+    rr(GX - 2, CY - 1, PW + 4, CH + 2, 5);
+    hctx.fillStyle = 'rgba(12,16,48,0.78)'; hctx.fill();
+    hctx.lineWidth = 1; hctx.strokeStyle = curG.color; hctx.stroke();
+    curG.brushes.forEach((b, k) => {
+      const x = GX + k * (CW + CG), sel = ed.brush === b;
+      rr(x + 1, CY + 1, CW - 2, CH - 2, 4);
+      hctx.fillStyle = sel ? 'rgba(255,225,79,0.3)' : 'rgba(255,255,255,0.07)'; hctx.fill();
       hctx.lineWidth = sel ? 2 : 1; hctx.strokeStyle = sel ? '#ffe14f' : 'rgba(255,255,255,0.3)'; hctx.stroke();
-      hctx.save(); hctx.translate(x + 8.5, y + 11); hctx.scale(0.8, 0.8);
-      brushIcon[b](0, 0);
-      hctx.restore();
-      hudButtons.push({ x, y, w: 17, h: 22, fn: () => { ed.brush = b; sfxSelect(); } });
+      hctx.save(); hctx.translate(x + CW / 2, CY + 10); brushIcon[b](0, 0); hctx.restore();
+      text(BRUSH_CARD[b], x + CW / 2, CY + 22, 6, sel ? '#ffe14f' : '#ffffff', 'center');
+      hudButtons.push({ x, y: CY, w: CW, h: CH, fn: () => { ed.brush = b; sfxSelect(); } });
     });
     const tips = {
       road: t.closed ? ['THE LOOP IS DONE! PICK A BRUSH TO DECORATE', 'UNDO OPENS IT AGAIN'] : n < 4 ? ['DRAG FROM THE FLAG TO DRAW YOUR ROAD', 'GO STRAIGHT OVER THE ROAD TO MAKE A BRIDGE'] :
@@ -5215,9 +5609,9 @@
       cannon: ['CANNON: TAP THE ROAD', 'BOOM! IT SHOOTS YOU 3 SQUARES ON'],
       wall: ['ANTI-GRAVITY WALL: DRAG ALONG THE ROAD', 'TAP A WALL TO SWAP SIDES (' + (ed.wall === 'wallL' ? 'NOW: LEFT' : 'NOW: RIGHT') + ')'],
     };
-    const tip = tips[ed.brush] || [BRUSH_NAME[ed.brush] + ': TAP OR DRAG ON THE ROAD', 'TAP IT AGAIN TO TAKE IT OFF'];
-    text(tip[0], GX, 238, 8.5, '#5ff3ff');
-    text(tip[1], GX, 252, 7.5, '#ffffff');
+    const tip = tips[ed.brush] || [BRUSH_NAME[ed.brush] + ': TAP OR DRAG ON THE ROAD', (BRUSH_DOES[ed.brush] ? BRUSH_DOES[ed.brush] + '. ' : '') + 'TAP AGAIN TO TAKE IT OFF'];
+    text(tip[0], GX, 254, 8.5, '#5ff3ff');
+    text(tip[1], GX, 265, 7, '#ffffff');
 
     // the 3D view
     hctx.clearRect(PV.x, PV.y, PV.w, PV.h);
@@ -5875,6 +6269,7 @@
       camera.lookAt(0, 0, 22);
       setFov(camera, 62);
       stepCoins(raw);
+      if (world) placeHazards(world, raw, null);
     } else if (mode === 'cup') {
       cup.t += raw;
       cup.standings.slice(0, 3).forEach((s, i) => pose(models[s.ri], cup.t + i, true, 0));
