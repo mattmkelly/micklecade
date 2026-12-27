@@ -130,13 +130,27 @@
     return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.isContentEditable);
   }
   function onGesture(e) {
-    if (btn && e.target === btn) return;
     var t = e.target;
-    if (e.type === 'pointerdown' && t && t.tagName === 'INPUT') return;
-    if (typing()) return;
-    if (wanted() && !isFull() && canSwitch()) set(true);
+    if (btn && t && btn.contains(t)) return;
+    if (e.type !== 'keydown' && t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+    // Browsers only count a finger as a "user gesture" when it lifts, not when it lands, so
+    // asking on a touch's pointerdown is refused. And going full screen uses the gesture up:
+    // wait a moment, so a button that needs it too (a file picker) gets its click first.
+    if (e.type === 'pointerdown' && e.pointerType !== 'mouse') return;
+    if (e.type === 'pointerup' && e.pointerType === 'mouse') return;
+    if (e.type === 'pointerup' || e.type === 'touchend') {
+      clearTimeout(liftTimer);
+      liftTimer = setTimeout(goFull, 80);
+    } else goFull();
   }
-  document.addEventListener('pointerdown', onGesture, true);
+  var liftTimer = 0;
+  function goFull() {
+    if (!typing() && wanted() && !isFull() && canSwitch()) set(true);
+  }
+  // on window, so a game that stops its own touches from travelling can't hide them from us
+  global.addEventListener('pointerdown', onGesture, true);
+  global.addEventListener('pointerup', onGesture, true);
+  global.addEventListener('touchend', onGesture, { capture: true, passive: true });
   // A finger held still on a picture pops up the browser's "save image" menu, which stops the
   // drawing. Text boxes keep theirs (paste).
   if (TABLET) document.addEventListener('contextmenu', function (e) {
@@ -278,5 +292,5 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupFit);
   else setupFit();
 
-  global.MickleFull = { isFull: isFull, canSwitch: canSwitch, enter: enter, exit: exit, set: set };
+  global.MickleFull = { tablet: TABLET, isFull: isFull, canSwitch: canSwitch, enter: enter, exit: exit, set: set };
 })(window);

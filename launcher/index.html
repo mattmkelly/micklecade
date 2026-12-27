@@ -169,6 +169,12 @@
   .dbg pre { margin: 4px 0 0; white-space: pre-wrap; font: inherit; }
   .dbg .dbg-log { color: #fff3c4; border-top: 1px solid rgba(255,255,255,.15); padding-top: 4px; }
   .game-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 200; background: #000; }
+  /* Tablets: a finger dragged up from the very bottom edge pulls in the system bar (back /
+     home), and no page can stop that. So games end a little above the edge, which keeps their
+     thumbsticks, buttons and drawing out of that strip. */
+  .game-frame.edge { height: calc(100% - 28px); }
+  body.playing.edge::after { content: ''; position: fixed; left: 0; right: 0; bottom: 0; height: 28px;
+    z-index: 200; background: #000; touch-action: none; }
 
   /* ---- HIGH SCORES and CREDITS sheets ---- */
   .sheet { position: fixed; inset: 0; z-index: 90; background: rgba(5, 3, 14, 0.9);
@@ -552,7 +558,9 @@
     function openGame(url) {
       if (gameFrame) return;
       gameFrame = document.createElement('iframe');
-      gameFrame.className = 'game-frame';
+      const edge = !!window.MickleFull && MickleFull.tablet;
+      gameFrame.className = edge ? 'game-frame edge' : 'game-frame';
+      document.body.classList.toggle('edge', edge);
       gameFrame.allow = 'fullscreen; gamepad; autoplay; camera; microphone';
       gameFrame.setAttribute('allowfullscreen', '');
       gameFrame.title = 'Game';
