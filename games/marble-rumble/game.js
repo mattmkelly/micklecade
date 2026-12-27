@@ -178,6 +178,12 @@
     { name: 'TUMBLE TILES',   len: 19, ai: 1.00, feature: 'tiles' },
     { name: 'FORK IN THE ROAD', len: 18, ai: 1.00, feature: 'fork' },
     { name: 'CANNON CRAZY',   len: 19, ai: 1.00, feature: 'cannon' },
+    { name: 'DING DONG DASH', len: 18, ai: 1.00, feature: 'xylophone' },
+    { name: 'WHIRLPOOL WAY',  len: 18, ai: 1.00, feature: 'whirlpool' },
+    { name: 'BOOM BOOM BEND', len: 18, ai: 1.00, feature: 'drums' },
+    { name: 'GOING UP!',      len: 19, ai: 1.00, feature: 'elevator' },
+    { name: 'SEAL CIRCUS',    len: 19, ai: 1.00, feature: 'seals' },
+    { name: 'HAZARD HIGHWAY', len: 22, ai: 1.00, wild: true },      // the grand finale: obstacles everywhere
   ];
   LEVELS.reduce((have, L) => {
     L.pieces = L.feature ? have.concat(L.feature) : have;
@@ -2956,7 +2962,7 @@
   function worldNow() {
     if (debugWorld) return debugWorld;
     if (attract) return LEVELS[attractLevel - 1].world;
-    if (mode === 'levels') return LEVELS[levelSel - 1].world;   // (25 levels, 9 to a row)
+    if (mode === 'levels') return LEVELS[levelSel - 1].world;   // (9 to a row)
     if (mode === 'race' && raceKind === 'story') return LEVELS[storyLevel - 1].world;
     return save.world;
   }
@@ -3316,7 +3322,7 @@
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 0.9, fan: 0.9, seesaw: 0.8, tiles: 0.8, plank: 0.7,
       fork: 0.7, cannon: 0.6, seals: 0.7, xylophone: 0.6, drums: 0.6, elevator: 0.5, whirlpool: 0.6,
       spinner: 1, gates: 1, bumpers: 1, hammer: 1 };
-    const w = (t) => weights[t] * (t === L.feature ? 3 : 1);
+    const w = (t) => weights[t] * (t === L.feature ? 3 : 1) * (L.wild && OBSTACLE_TYPES.includes(t) ? 3 : 1);
     const portalsIn = (types) => types.filter((t) => t === 'portal').length;
     let best = [];
     for (let tries = 0; tries < 80; tries++) {
@@ -3335,8 +3341,15 @@
       }
       // a portal level needs at least one pair, and nobody wants a portal with no partner
       if (portalsIn(types) % 2) types[types.lastIndexOf('portal')] = 'straight';
-      const featured = !L.feature || (L.feature === 'portal' ? portalsIn(types) >= 2 : types.includes(L.feature));
-      if (types.length === L.len && featured) { best = types; break; }
+      // only what you really roll over counts: a pair of portals hops past everything between
+      // them (a few pieces is fun, half the level isn't)
+      let hop = false;
+      const rolled = types.filter((t) => { if (t === 'portal') hop = !hop; return !hop || t === 'portal'; });
+      const featured = types.length - rolled.length <= 4 &&
+        (!L.feature || (L.feature === 'portal' ? portalsIn(types) >= 2 : rolled.includes(L.feature)));
+      // every level after the first has something to dodge
+      const tricky = n === 1 || rolled.some((t) => OBSTACLE_TYPES.includes(t));
+      if (types.length === L.len && featured && tricky) { best = types; break; }
       if (types.length > best.length) best = types;
     }
     return (storyCache[n] = best);
@@ -4388,7 +4401,7 @@
     const nw = $('lv-new');
     nw.innerHTML = '';
     if (L.feature) nw.append(pieceCanvas(L.feature, 64), make('span', '', 'NEW PIECE: ' + PIECES[L.feature].name + '!'));
-    else nw.append(make('span', '', n === 1 ? 'A nice easy start.' : 'Everything mixed up!'));
+    else nw.append(make('span', '', n === 1 ? 'A nice easy start.' : L.wild ? 'Watch out! Obstacles everywhere!' : 'Everything mixed up!'));
     const wc = $('lv-world');
     wc.style.setProperty('--w', w.ui);
     wc.lastChild.textContent = w.name;

@@ -2,7 +2,7 @@
 // A MICKLEKIDS GAME. The racers are the stars of the other MickleCade games: Freddy Bear the
 // koala, Snowbell the bunny, Bowie the orange bunny, Phineas the frog, Rita and Max the bears
 // and Squabble the penguin (the same gang as Freddy Bear Kart). Race 3 laps against
-// computer racers (alone or two players on a split screen), play a 3-race Grand Prix, collect
+// computer racers (alone or two players on a split screen), play a Grand Prix (three cups of four tracks), collect
 // golden koala coins for hats and kart paint, and draw your own tracks in the track builder.
 //
 // A track is a closed loop of grid squares (the same format for the built-in tracks and the
@@ -1030,7 +1030,41 @@
       extras: { 2: 'boost', 4: 'items', 11: 'jump', 15: 'items', 18: 'coins', 20: 'mud', 23: 'tunnel', 26: 'items', 30: 'boost' },
       props: { '6,1': 'house', '9,4': 'house' },
       hazards: ['tumbleweed', 'cactus', 'tornado', 'cactus', 'tumbleweed', 'tornado'] },
+    // One more for each world, showing off the builder's big toys. Their hazards sit on chosen
+    // squares (hazA, hazB, hazC: see THEME_HAZ). Best times are saved by place in this list, so
+    // new tracks always go on the end.
+    { name: 'CIRCUS MEADOW', theme: 'meadow', hills: 1, closed: true,
+      cells: loopFrom(1, 6, 'RRRRRRRRRR UUUUU LLLL DD LL UU LLLL DDDDD'),
+      extras: { 7: 'items', 9: 'boost', 11: 'seals', 17: 'hazA', 20: 'items', 22: 'coins', 27: 'hazB', 28: 'items', 31: 'bounce', 2: 'hazA' },
+      props: { '3,4': 'house', '8,4': 'carrot', '6,0': 'carrot' } },
+    { name: 'COCONUT COVE', theme: 'beach', hills: 1, closed: true,
+      cells: loopFrom(1, 7, 'RRRRR U RRRR UUUUU LL DDD LLL UUU LLLL DDDDDD'),
+      extras: { 1: 'boost', 2: 'items', 4: 'hazB', 8: 'hazA', 11: 'cannon', 18: 'coins', 19: 'items', 21: 'hazA', 25: 'items', 28: 'bounce', 31: 'hazB' },
+      props: { '3,4': 'house', '3,3': 'umbrella', '7,2': 'umbrella' } },
+    { name: 'FROSTY PIPES', theme: 'snow', hills: 1, closed: true,
+      cells: loopFrom(2, 7, 'RRRRR UUUUUU RRR DDD LLLLLLLLL DDD R'),
+      extras: { 24: 'items', 27: 'hazA', 1: 'wallL', 2: 'wallL', 3: 'wallL', 6: 'items', 12: 'hazB', 13: 'items', 15: 'ice', 16: 'hazA', 18: 'boost' },
+      props: { '3,2': 'snowman', '4,2': 'house', '9,6': 'snowman' } },
+    { name: 'SUGAR RUSH', theme: 'night', hills: 1, closed: true,
+      cells: loopFrom(1, 5, 'RR DD RRRRRRRR UUUUUU LLL DDD LLL UUU LLLL DDDD'),
+      extras: { 10: 'items', 13: 'seals', 19: 'hazA', 22: 'boost', 25: 'items', 28: 'hazB', 32: 'tunnel', 35: 'bounce', 1: 'items', 3: 'coins', 6: 'hazA' },
+      props: { '3,3': 'lolly', '7,6': 'house', '9,5': 'lolly' } },
+    { name: 'COMET CANYON', theme: 'space', hills: 1, closed: true,
+      cells: loopFrom(1, 1, 'RRRRRRRRR DDDDDD LLLL UUU LLL DDD LL UUUUUU'),
+      extras: { 7: 'items', 11: 'cannon', 17: 'hazB', 20: 'portal', 27: 'portal', 29: 'items', 31: 'hazA', 33: 'boost', 2: 'hazB', 3: 'coins' },
+      props: {} },
+    { name: 'RATTLESNAKE RIDGE', theme: 'west', hills: 1, closed: true,
+      cells: loopFrom(2, 7, 'RRRRRRRR UU LLLLL UU RRRRR UU LLLLLLLL DDDDDD'),
+      extras: { 6: 'items', 9: 'boost', 12: 'hazB', 14: 'hazA', 18: 'items', 20: 'jump', 23: 'coins', 26: 'wallR', 27: 'wallR', 28: 'wallR', 33: 'hazC', 35: 'mud', 37: 'items', 1: 'hazA' },
+      props: { '4,3': 'house', '3,5': 'house' } },
   ];
+  // The Grand Prix cups: four tracks each, every track in just one cup, easiest first.
+  const GPS = [
+    { id: 'honey', name: 'HONEY CUP', say: 'NICE AND EASY', color: '#ffb02e', tracks: ['KOALA CIRCUIT', "BOWIE'S BEACH", 'CIRCUS MEADOW', 'DUSTY GULCH'] },
+    { id: 'snowball', name: 'SNOWBALL CUP', say: 'A BIT TRICKY', color: '#7fd8ff', tracks: ['SNOWBELL SLOPES', 'COCONUT COVE', 'CANDY CROSSING', 'RATTLESNAKE RIDGE'] },
+    { id: 'starlight', name: 'STARLIGHT CUP', say: 'WILD!', color: '#ff8ae0', tracks: ['FROSTY PIPES', 'SUGAR RUSH', 'COMET CANYON', 'RAINBOW GALAXY'] },
+  ];
+  GPS.forEach((c) => { c.ids = c.tracks.map((n) => BUILTIN.findIndex((d) => d.name === n)); });
 
   const cellX = (c) => (c[0] - (GW - 1) / 2) * CELL;
   const cellZ = (c) => (c[1] - (GH - 1) / 2) * CELL;
@@ -4652,13 +4686,16 @@
 
   // ---------- Menus: title, pick racers, pick a track, Grand Prix ----------
   let titleSel = 0, trackSel = 0, spin = 0, flow = 'race', pickIdx = 0, demoTrack = -1;
+  let gpSel = 0;                   // which Grand Prix cup
+  const gpKey = (c) => c.id + '-s' + save.speed;      // your best place in a cup, for each speed
+  const gpWon = () => GPS.filter((c) => save.gp[gpKey(c)] === 1).length;
   let battleKind = 'balloons';     // which battle: 'balloons' or 'coins' (same arenas)
 
   function trackList() {
     if (flow === 'battle') return ARENAS.map((def, i) => ({ def, key: '', order: 0, name: def.name }));
     const list = BUILTIN.map((def, i) => ({ def, key: 't' + i, order: i + 1, name: def.name }));
     save.my.forEach((def, i) => {
-      if (def.closed) list.push({ def, key: 'my' + i, order: 10 + i, name: def.name || 'MY TRACK ' + (i + 1) });
+      if (def.closed) list.push({ def, key: 'my' + i, order: 50 + i, name: def.name || 'MY TRACK ' + (i + 1) });
     });
     return list;
   }
@@ -4795,16 +4832,26 @@
   function toGpIntro() {
     hideAll();
     mode = 'gpintro';
-    buildWorld(BUILTIN[0]);
-    setSong('night');
+    showCup();
+  }
+  function showCup() {
+    const def = BUILTIN[GPS[gpSel].ids[0]];
+    buildWorld(def);
+    setSong(def.theme);
+  }
+  function pickCup(i) {
+    if (i === gpSel) return;
+    gpSel = i;
+    sfxSelect();
+    showCup();
   }
   function startGP() {
-    gp = { idx: 0, points: {}, lineup: null };
+    gp = { cup: GPS[gpSel], idx: 0, points: {}, lineup: null };
     gpRace();
   }
   function gpRace() {
-    const def = BUILTIN[gp.idx];
-    startRace(def, { from: 'gp', key: 't' + gp.idx, order: gp.idx + 1, board: def.name });
+    const ti = gp.cup.ids[gp.idx], def = BUILTIN[ti];
+    startRace(def, { from: 'gp', key: 't' + ti, order: ti + 1, board: def.name });
   }
   function toCup() {
     const humans = save.look.slice(0, save.players).map((l) => l.racer);
@@ -4813,7 +4860,7 @@
       .map((ri) => ({ ri, pts: gp.points[ri], pi: humans.indexOf(ri) }))
       .sort((a, b) => b.pts - a.pts || (b.pi >= 0) - (a.pi >= 0));
     standings.forEach((s, i) => { s.place = i + 1; });
-    const before = unlockedSet(), sk = 's' + save.speed;
+    const before = unlockedSet(), sk = gpKey(gp.cup);
     standings.filter((s) => s.pi >= 0).forEach((s) => {
       if (!save.gp[sk] || s.place < save.gp[sk]) save.gp[sk] = s.place;
       if (s.place === 1) save.gold = true;
@@ -4821,7 +4868,7 @@
     writeSave();
     hideAll();
     mode = 'cup';
-    cup = { standings, t: 0, unlocked: unlockedSet().filter((n) => !before.includes(n)), confetti: [] };
+    cup = { standings, gp: gp.cup, t: 0, unlocked: unlockedSet().filter((n) => !before.includes(n)), confetti: [] };
     sfxFinish();
     if (cup.unlocked.length) sfxUnlock();
     confetti(cup);
@@ -4838,7 +4885,7 @@
   }
   function resultsPrimary() {
     sfxOk();
-    if (race.from === 'gp') { if (gp.idx < BUILTIN.length - 1) { gp.idx++; gpRace(); } else toCup(); }
+    if (race.from === 'gp') { if (gp.idx < gp.cup.ids.length - 1) { gp.idx++; gpRace(); } else toCup(); }
     else startRace(race.def, { from: race.from, key: race.key, order: race.order, board: race.board });
   }
   function leaveRace() {
@@ -5166,7 +5213,7 @@
         setSong(list[trackSel].def.theme);
         sfxSelect();
       } else if (dy) setSpeed(save.speed - dy);
-    } else if (mode === 'gpintro') { if (dy || dx) setSpeed(save.speed + (dx || -dy)); }
+    } else if (mode === 'gpintro') { if (dx) pickCup(mod(gpSel + dx, GPS.length)); else if (dy) setSpeed(save.speed - dy); }
     else if (mode === 'build') edNav(dx, dy);
   }
   function primary() {
@@ -6321,7 +6368,7 @@
 
   // ---- the screens ----
   function homeHtml() {
-    const l = save.look[0], d = RACERS[l.racer], best = save.gp['s' + save.speed];
+    const l = save.look[0], d = RACERS[l.racer], won = gpWon();
     const tile = (i, cls, icon, name, sub) => `<button class="mode-tile glass ${cls}${selIf(titleSel === i)}" data-act="title" data-i="${i}">${ICONS[icon]}<b>${name}</b><small>${sub}</small></button>`;
     return `<div class="scr"><div class="veil"></div>
       <div class="topbar"><div class="sp"></div>
@@ -6335,7 +6382,7 @@
       <div class="tagline">${BUILTIN.length} TRACKS &nbsp;&middot;&nbsp; ${RACERS.length} RACERS &nbsp;&middot;&nbsp; BATTLES &amp; A TRACK BUILDER &nbsp;&middot;&nbsp; A MICKLEKIDS GAME</div>
       <div class="modes">
         ${tile(0, 'primary', 'race', 'RACE', 'Pick a track and race!')}
-        ${tile(1, 't-gp', 'gp', 'GRAND PRIX', best ? 'Best: ' + ORD[best - 1] + ' place' : BUILTIN.length + ' races in a row. Win the cup!')}
+        ${tile(1, 't-gp', 'gp', 'GRAND PRIX', won ? won + ' of ' + GPS.length + ' cups won!' : GPS.length + ' cups, 4 races each!')}
         ${tile(2, 't-bal', 'balloon', 'BALLOON BATTLE', 'Pop the most balloons!')}
         ${tile(3, 't-coin', 'coin', 'COIN BATTLE', 'Stack up the most coins!')}
         ${tile(4, 't-build', 'build', 'BUILD A TRACK', 'Draw your own track')}
@@ -6356,7 +6403,7 @@
       const ri = gStep === 0 ? it.id : l.racer;
       const taken = gStep === 0 && two && pickIdx === 1 && it.id === save.look[0].racer;
       const locked = !isUnlocked(it), on = it.id === gCurrent();
-      const tag = taken ? 'PLAYER 1' : locked ? (it.gold ? 'WIN THE CUP' : `<i class="coin"></i>${it.coins}`) : on ? '&#10003; PICKED' : '';
+      const tag = taken ? 'PLAYER 1' : locked ? (it.gold ? 'WIN A CUP' : `<i class="coin"></i>${it.coins}`) : on ? '&#10003; PICKED' : '';
       return `<button class="tile${on ? ' on' : ''}${locked ? ' locked' : ''}${taken ? ' taken' : ''}${selIf(gSel === i)}" data-act="pick" data-i="${i}">
         <img src="${gStep === 3 ? hatThumb(it.id) : kartThumb(ri, look)}" alt=""><span class="t-name">${esc(it.name)}</span><span class="t-tag">${tag || (gStep === 1 ? it.say : '')}</span></button>`;
     }).join('');
@@ -6368,7 +6415,7 @@
       <div class="garage">
         <div class="showroom">
           <div class="stats"><span>SPEED</span>${pips(d.top * 1.05 - 0.05)}<span>ZOOM</span>${pips(d.acc)}<span>TURN</span>${pips(d.turn)}</div>
-          <div class="show-name">${d.name}</div><div class="show-sub">${prev ? `TRYING ${esc(prev.name)} &nbsp;&middot;&nbsp; ${prev.gold ? 'WIN THE CUP FOR IT' : 'UNLOCKS AT ' + prev.coins + ' COINS'}`
+          <div class="show-name">${d.name}</div><div class="show-sub">${prev ? `TRYING ${esc(prev.name)} &nbsp;&middot;&nbsp; ${prev.gold ? 'WIN A GRAND PRIX FOR IT' : 'UNLOCKS AT ' + prev.coins + ' COINS'}`
             : `${kt.name} KART &nbsp;&middot;&nbsp; ${paint.name} PAINT &nbsp;&middot;&nbsp; ${hat.name}`}</div>
         </div>
         <div class="picker glass"><div class="grid">${tiles}</div>
@@ -6395,14 +6442,20 @@
       <div class="legend"><span><kbd>&#9664; &#9654;</kbd>CHOOSE</span><span><kbd>A</kbd>GO</span><span><kbd>B</kbd>BACK</span></div></div>`;
   }
   function gpHtml() {
-    const best = save.gp['s' + save.speed];
+    const c = GPS[gpSel];
+    const cups = GPS.map((q, i) => {
+      const best = save.gp[gpKey(q)];
+      return `<button class="gp-cup${i === gpSel ? ' on' : ''}" style="--cc:${q.color}" data-act="cup" data-i="${i}">${trophySvg(best && best <= 3 ? CUP[best - 1] : 'rgba(255,255,255,.35)')}
+        <span><b>${q.name}</b><small>${best ? 'BEST: ' + ORD[best - 1] : q.say}</small></span></button>`;
+    }).join('');
     return `<div class="scr center"><div class="veil dark"></div><div class="panel glass">
-      <div class="kicker">${BUILTIN.length} RACES IN A ROW</div><h1 class="big" style="color:#ffb02e">GRAND PRIX</h1>
-      <div class="gp-tracks" style="grid-template-columns:repeat(${BUILTIN.length},1fr)">${BUILTIN.map((d, i) => `<div><img src="${trackThumb(d)}" alt="">${i + 1}. ${esc(d.name)}<span>${save.best['t' + i] ? 'BEST ' + fmtTime(save.best['t' + i]) : ' '}</span></div>`).join('')}</div>
+      <h1 class="big gp-title">GRAND PRIX: PICK A CUP</h1>
+      <div class="gp-cups">${cups}</div>
+      <div class="gp-tracks">${c.ids.map((ti, i) => `<div><img src="${trackThumb(BUILTIN[ti])}" alt="">${i + 1}. ${esc(BUILTIN[ti].name)}<span>${save.best['t' + ti] ? 'BEST ' + fmtTime(save.best['t' + ti]) : ' '}</span></div>`).join('')}</div>
       <div class="info"><span>POINTS <b>${POINTS.join(' &middot; ')}</b></span><span>MOST POINTS WINS THE GOLD CUP</span>
-        ${best ? `<span>BEST <b>${ORD[best - 1]}</b></span>` : ''}${save.gold ? '' : '<span class="gold">WIN IT FOR THE GOLDEN KART!</span>'}</div>
+        ${save.gold ? '' : '<span class="gold">WIN ANY CUP FOR THE GOLDEN KART!</span>'}</div>
       <div class="row-c">${speedSeg()}</div>
-      <div class="res-actions"><button class="btn" data-act="back">BACK</button><button class="btn primary" data-act="primary">START THE CUP!</button></div>
+      <div class="res-actions"><button class="btn" data-act="back">BACK</button><button class="btn primary" data-act="primary">START THE ${c.name}!</button></div>
     </div></div>`;
   }
   function resultsHtml() {
@@ -6411,7 +6464,7 @@
     const title = r.battle && best === 1 ? (two ? 'P' + (mine.find((x) => x.place === 1).pi + 1) + ' WINS!' : 'YOU WIN!')
       : best <= 3 ? ORD[best - 1] + ' PLACE!' : r.coinMode ? 'GOOD STACKING!' : r.battle ? 'GOOD POPPING!' : 'NICE DRIVING!';
     const col = best <= 3 ? CUP[best - 1] : '#4ff0ff';
-    const kicker = isGp ? 'GRAND PRIX &middot; RACE ' + (gp.idx + 1) + ' OF ' + BUILTIN.length : esc(r.board || r.def.name);
+    const kicker = isGp ? gp.cup.name + ' &middot; RACE ' + (gp.idx + 1) + ' OF ' + gp.cup.ids.length : esc(r.board || r.def.name);
     const pod = [1, 0, 2].map((i) => {
       const x = r.results[i];
       if (!x) return '';
@@ -6432,7 +6485,7 @@
     if (r.coinsWon) lines.push(`<div class="line y"><i class="coin"></i>+${r.coinsWon} COINS &nbsp;&middot;&nbsp; ${save.coins} IN ALL</div>`);
     if (r.unlocked.length) lines.push(`<div class="line p">NEW: ${r.unlocked.join(', ')}!</div>`);
     const backLabel = isGp ? 'QUIT CUP' : r.from === 'build' ? 'BUILDER' : r.battle ? 'ARENAS' : 'TRACKS';
-    const goLabel = isGp ? (gp.idx < BUILTIN.length - 1 ? 'NEXT RACE' : 'SEE THE CUP!') : r.battle ? 'AGAIN!' : 'RACE AGAIN';
+    const goLabel = isGp ? (gp.idx < gp.cup.ids.length - 1 ? 'NEXT RACE' : 'SEE THE CUP!') : r.battle ? 'AGAIN!' : 'RACE AGAIN';
     return `<div class="scr center"><div class="veil dark"></div><div class="panel glass results">
       <div class="res-head"><div class="kicker">${kicker}</div><h1 class="big" style="color:${col}">${title}</h1></div>
       <div class="podium">${pod}</div>
@@ -6445,7 +6498,7 @@
     const rows = c.standings.map((s, i) => `<tr class="${s.pi >= 0 ? 'me' : ''}"><td style="color:${i < 3 ? CUP[i] : ''}">${ORD[i]}</td><td>${RACERS[s.ri].name}${s.pi >= 0 ? (two ? ' P' + (s.pi + 1) : ' (YOU)') : ''}</td><td class="r c">${s.pts}</td></tr>`).join('');
     const trophies = mine.map((s) => `<div class="trophy glass">${s.place <= 3 ? trophySvg(CUP[s.place - 1]) : '<b style="color:#8fe36b;font-size:1.3em">GREAT TRY!</b>'}
       <span>${two ? 'P' + (s.pi + 1) + ' &middot; ' : ''}${ORD[s.place - 1]} PLACE</span></div>`).join('');
-    return `<div class="scr"><div class="topbar"><h2 style="color:#ffe14f">GRAND PRIX!</h2>${coinPill()}</div>
+    return `<div class="scr"><div class="topbar"><h2 style="color:${c.gp.color}">${c.gp.name}!</h2>${coinPill()}</div>
       <div class="cup-row"><div class="glass standings"><table class="table">${rows}</table></div><div class="trophies">${trophies}</div></div>
       ${c.unlocked.length ? `<div class="row-c"><div class="pill glass line p">NEW: ${c.unlocked.join(', ')}!</div></div>` : ''}
       <div class="res-actions"><button class="btn" data-act="back">MENU</button><button class="btn primary" data-act="primary">PLAY AGAIN</button></div></div>`;
@@ -6462,8 +6515,9 @@
   function uiSig() {
     const L = save.look;
     let s = mode + '|' + save.coins + '|' + save.players + '|' + save.speed;
-    if (mode === 'title') s += '|' + titleSel + '|' + L[0].racer + L[0].paint + L[0].hat + save.gp['s' + save.speed];
+    if (mode === 'title') s += '|' + titleSel + '|' + L[0].racer + L[0].paint + L[0].hat + gpWon();
     else if (mode === 'racer') s += '|' + gStep + '|' + gSel + '|' + pickIdx + '|' + JSON.stringify(L) + garageThen + flow + '|' + gPreview;
+    else if (mode === 'gpintro') s += '|' + gpSel;
     else if (mode === 'track') s += '|' + flow + battleKind;
     else if (mode === 'race') s += '|' + (race ? (race.results ? 'R' : '') + (paused ? 'P' + pauseSel : '') : '');
     else if (mode === 'cup') s += '|' + (cup ? cup.standings.length : '');
@@ -6472,6 +6526,7 @@
   function renderUI() {
     const sig = uiSig();
     if (sig === uiLast) return;
+    const sameCups = mode === 'gpintro' && !!uiLast && uiLast.startsWith('gpintro|');
     uiLast = sig;
     uiShelf = null;
     let html = '';
@@ -6483,6 +6538,7 @@
     else if (mode === 'race' && race && race.results) html = resultsHtml();
     else if (mode === 'race' && paused) html = pauseHtml();
     ui.innerHTML = html;
+    if (sameCups) ui.firstElementChild.style.animation = 'none';      // no fade-in again for each cup you tap
     if (mode === 'racer') {
       const sel = ui.querySelector('.tile.sel');
       if (sel) sel.scrollIntoView({ block: 'nearest' });
@@ -6519,6 +6575,7 @@
     else if (act === 'back') back();
     else if (act === 'primary') primary();
     else if (act === 'speed') setSpeed(i);
+    else if (act === 'cup') pickCup(i);
     else if (act === 'go-track') { trackSel = i; raceSelected(); }
     else if (act === 'pause') pauseChoose(i);
   }

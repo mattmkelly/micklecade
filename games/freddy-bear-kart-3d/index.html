@@ -242,7 +242,15 @@
   .panel { display: flex; flex-direction: column; gap: .7em; padding: 1.2em 1.6em 1.3em; width: min(100%, 58em); max-height: 100%; }
   .kicker { color: var(--muted); font-weight: 800; letter-spacing: .12em; font-size: .8em; text-align: center; }
   .big { margin: 0; text-align: center; font-size: 2.6em; font-weight: 900; font-style: italic; line-height: 1.05; text-shadow: 0 .08em .5em rgba(0, 0, 0, .5); }
-  .gp-tracks { display: grid; grid-template-columns: repeat(5, 1fr); gap: .6em; }
+  .gp-title { font-size: 1.9em; color: #ffb02e; }
+  .gp-cups { display: grid; grid-template-columns: repeat(3, 1fr); gap: .6em; }
+  .gp-cup { display: flex; align-items: center; justify-content: center; gap: .6em; padding: .55em .6em; border-radius: .9em; border: .16em solid transparent;
+    background: rgba(255, 255, 255, .1); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+  .gp-cup svg { width: 2.2em; height: 2.2em; flex: none; }
+  .gp-cup b { display: block; font-size: 1.1em; font-weight: 900; font-style: italic; color: var(--cc); white-space: nowrap; }
+  .gp-cup small { color: var(--muted); font-weight: 800; font-size: .72em; letter-spacing: .06em; }
+  .gp-cup.on { border-color: var(--cc); background: rgba(255, 255, 255, .2); }
+  .gp-tracks { display: grid; grid-template-columns: repeat(4, 1fr); gap: .6em; }
   .gp-tracks div { display: flex; flex-direction: column; gap: .3em; font-size: .78em; font-weight: 900; font-style: italic; text-align: center; }
   .gp-tracks img { width: 100%; aspect-ratio: 16 / 10; border-radius: .6em; }
   .gp-tracks span { color: var(--muted); font-style: normal; font-size: .85em; }
@@ -376,12 +384,12 @@
         </div>
         <div class="how">
           <svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round"><circle cx="24" cy="24" r="16" fill="#ffd23f" stroke="#a86800" stroke-width="4"/><circle cx="18" cy="20" r="2.5" fill="#a86800"/><circle cx="30" cy="20" r="2.5" fill="#a86800"/><circle cx="24" cy="28" r="3" fill="#a86800"/></svg>
-          <b>COINS</b><p>Grab koala coins for new hats and kart paint. Win the Grand Prix for the GOLDEN kart!</p>
+          <b>COINS</b><p>Grab koala coins for new hats and kart paint. Win a Grand Prix cup for the GOLDEN kart!</p>
         </div>
       </div>
       <div class="howto-modes">
         <div><b>RACE</b>Pick a track. Race 3 laps against the others.</div>
-        <div><b>GRAND PRIX</b>All the tracks in a row. Most points wins the cup!</div>
+        <div><b>GRAND PRIX</b>Pick a cup: 4 tracks in a row. Most points wins it!</div>
         <div><b>BATTLES</b>Pop the most balloons, or stack up the most coins, in 2 minutes.</div>
         <div><b>BUILD A TRACK</b>Draw your own track, add jumps, portals, circus seals and hazards, then race it.</div>
       </div>
@@ -412,6 +420,6 @@
   <script src="../../shared/carousel.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js?v=26"></script>
+  <script src="game.js?v=27"></script>
 </body>
 </html>
