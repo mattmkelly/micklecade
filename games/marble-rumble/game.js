@@ -3267,6 +3267,13 @@
   // ---------- Camera ----------
   let camYaw = 0, snapCam = true;
   let buildYaw = Math.PI * 0.25, buildYawTarget = Math.PI * 0.25;
+  // the builder's own view: drag to slide round the track, twist or right-drag to turn it, pinch or
+  // the mouse wheel to zoom. CENTRE puts it back.
+  const BUILD_TILT = Math.PI / 4;
+  const buildPan = new THREE.Vector3(), buildPanTarget = new THREE.Vector3();
+  let buildZoom = 1, buildZoomTarget = 1, buildTilt = BUILD_TILT, buildTiltTarget = BUILD_TILT;
+  const viewMoved = () => buildPanTarget.lengthSq() > 0.5 || Math.abs(buildZoomTarget - 1) > 0.05 || Math.abs(buildTiltTarget - BUILD_TILT) > 0.05;
+  function centreView() { buildPanTarget.set(0, 0, 0); buildZoomTarget = 1; buildTiltTarget = BUILD_TILT; }
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
   const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
 
@@ -3281,8 +3288,18 @@
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
       wantLook.copy(center).lerp(end, mode === 'build' ? 0.55 : 0);
-      const dist = Math.max(30, Math.min(120, Math.max(size.x, size.z) * 0.9 + 16));
-      wantPos.set(wantLook.x - Math.sin(buildYaw) * dist * 0.75, wantLook.y + dist * 0.75, wantLook.z - Math.cos(buildYaw) * dist * 0.75);
+      let dist = Math.max(30, Math.min(120, Math.max(size.x, size.z) * 0.9 + 16));
+      let tilt = BUILD_TILT;
+      if (mode === 'build') {
+        const k = Math.min(1, dt * 8);
+        buildPan.lerp(buildPanTarget, k);
+        buildZoom += (buildZoomTarget - buildZoom) * k;
+        buildTilt += (buildTiltTarget - buildTilt) * k;
+        wantLook.add(buildPan);
+        dist *= buildZoom; tilt = buildTilt;
+      }
+      const R0 = dist * 1.06, hz = Math.cos(tilt) * R0;
+      wantPos.set(wantLook.x - Math.sin(buildYaw) * hz, wantLook.y + Math.sin(tilt) * R0, wantLook.z - Math.cos(buildYaw) * hz);
     } else {
       // chase: sit behind the player, turned the way the track runs
       let P = attract ? attractCam : player;   // the demo race watches the leader
@@ -3866,8 +3883,12 @@
     else if (mode === 'marbles') { sfxPlace(); setMode('menu'); }
     else if (mode === 'race') leaveRace();
   }
+  // the last piece looked at in each group, so going back to a tab opens where you left off
+  const groupSel = {};
   function selectPiece(i) {
     sel = (i + PALETTE.length) % PALETTE.length;
+    const g = PIECE_GROUPS.find((gr) => gr.pieces.includes(PALETTE[sel]));
+    if (g) groupSel[g.name] = PALETTE[sel];
     sfxSelect();
     rebuildGhost();
   }
@@ -3954,6 +3975,68 @@
     return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height };
   }
   let hudButtons = [];
+  // builder view controls: one finger (or the left mouse button) slides the view round the track,
+  // two fingers twist to turn it, pinch to zoom and slide up/down to tilt; the right mouse button
+  // (or shift + drag) turns and tilts; the wheel zooms
+  const viewPtrs = new Map();
+  let viewTurn = false, viewUsed = false;
+  function viewDist() {
+    const box = new THREE.Box3();
+    shownLay.pieces.forEach((pl) => box.expandByPoint(new THREE.Vector3(pl.x * S, pl.level * LH, pl.z * S)));
+    const size = box.getSize(new THREE.Vector3());
+    return Math.max(30, Math.min(120, Math.max(size.x, size.z) * 0.9 + 16)) * buildZoomTarget;
+  }
+  function panView(dx, dy) {
+    // screen pixels to world: the further away the camera, the further one drag goes
+    const r = stage.getBoundingClientRect(), k = viewDist() * 1.5 / r.width;
+    const fx = Math.sin(buildYaw), fz = Math.cos(buildYaw);
+    // dragging moves the ground with your finger
+    buildPanTarget.x += (fz * dx - fx * dy / Math.sin(buildTilt)) * k;
+    buildPanTarget.z += (-fx * dx - fz * dy / Math.sin(buildTilt)) * k;
+    const lim = 260;
+    buildPanTarget.x = Math.max(-lim, Math.min(lim, buildPanTarget.x));
+    buildPanTarget.z = Math.max(-lim, Math.min(lim, buildPanTarget.z));
+  }
+  function turnView(dx, dy) {
+    const r = stage.getBoundingClientRect();
+    buildYawTarget -= dx / r.width * Math.PI * 1.6;
+    buildTiltTarget = Math.max(0.3, Math.min(1.45, buildTiltTarget + dy / r.height * 2));
+    buildYaw = buildYawTarget;   // turning by hand follows the finger right away
+  }
+  function zoomView(f) { buildZoomTarget = Math.max(0.35, Math.min(2.2, buildZoomTarget * f)); }
+  stage.addEventListener('contextmenu', (e) => { if (mode === 'build') e.preventDefault(); });
+  stage.addEventListener('wheel', (e) => {
+    if (mode !== 'build' || uiActive()) return;
+    e.preventDefault();
+    zoomView(Math.exp(e.deltaY * 0.0015)); viewUsed = true;
+  }, { passive: false });
+  function viewDown(e) {
+    viewPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    viewTurn = e.button === 2 || e.shiftKey;
+    try { stage.setPointerCapture(e.pointerId); } catch (err) {}
+  }
+  stage.addEventListener('pointermove', (e) => {
+    const p = viewPtrs.get(e.pointerId);
+    if (!p || mode !== 'build') return;
+    const pts = [...viewPtrs.values()];
+    if (Math.abs(e.clientX - p.x) + Math.abs(e.clientY - p.y) > 2) viewUsed = true;
+    if (pts.length >= 2) {
+      // two fingers: the angle between them turns, the gap between them zooms, moving both tilts
+      const [a, b] = pts, other = a === p ? b : a;
+      const ang0 = Math.atan2(p.y - other.y, p.x - other.x), d0 = Math.hypot(p.x - other.x, p.y - other.y);
+      const ang1 = Math.atan2(e.clientY - other.y, e.clientX - other.x), d1 = Math.hypot(e.clientX - other.x, e.clientY - other.y);
+      let da = ang1 - ang0; if (da > Math.PI) da -= Math.PI * 2; if (da < -Math.PI) da += Math.PI * 2;
+      buildYawTarget += da; buildYaw = buildYawTarget;
+      if (d0 > 20 && d1 > 20) zoomView(d0 / d1);
+      const r = stage.getBoundingClientRect();
+      buildTiltTarget = Math.max(0.3, Math.min(1.45, buildTiltTarget + (e.clientY - p.y) / r.height));
+    } else if (viewTurn) turnView(e.clientX - p.x, e.clientY - p.y);
+    else panView(e.clientX - p.x, e.clientY - p.y);
+    p.x = e.clientX; p.y = e.clientY;
+  });
+  const viewUp = (e) => { viewPtrs.delete(e.pointerId); };
+  stage.addEventListener('pointerup', viewUp);
+  stage.addEventListener('pointercancel', viewUp);
   stage.addEventListener('pointerdown', (e) => {
     unlockAudio();
     if (e.target.closest && e.target.closest('#ui .screen')) return;   // the menus handle their own taps
@@ -3964,7 +4047,7 @@
       // no on-screen controls? drag anywhere to roll, quick tap to jump
       drag.id = e.pointerId; drag.x0 = e.clientX; drag.y0 = e.clientY; drag.x = drag.y = 0; drag.t0 = performance.now();
       try { stage.setPointerCapture(e.pointerId); } catch (err) {}
-    }
+    } else if (mode === 'build' && !uiActive()) viewDown(e);
   });
   stage.addEventListener('pointermove', (e) => {
     if (e.pointerId !== drag.id) return;
@@ -4315,6 +4398,12 @@
     text('BUILD YOUR MARBLE RUN', 36, 15, 11, '#ffffff');
     text('PIECES ' + n + '/' + MAX_PIECES + '   LEVEL ' + lay.next.level, 36, 30, 8, '#c3cbe8');
     if (best) text('BEST TIME ' + best.toFixed(2) + 's', 36, 42, 8, '#ffd23f');
+    // how to look around, until they've had a go at it
+    if (!viewUsed) {
+      const hint = looksLikeTablet ? ['LOOK AROUND:', 'DRAG TO MOVE', '2 FINGERS: TURN', 'PINCH TO ZOOM'] : ['LOOK AROUND:', 'DRAG TO MOVE', 'RIGHT-DRAG: TURN', 'WHEEL TO ZOOM'];
+      glass(W - 96, 80, 88, 46, 8);
+      hint.forEach((l, k) => text(l, W - 52, 89 + k * 10, 7, k ? '#ffffff' : '#9fd8ff', 'center'));
+    }
 
     button('RACE! ▶', W - 96, 8, 88, 30, 'hot', tryRace, true);
     // the world picker: tap to go to the next one
@@ -4324,53 +4413,82 @@
     button('SURPRISE!', 8, 80, 66, 20, '#ffe14f', surpriseTrack);
     button(clearArmed > 0 ? 'SURE?' : 'CLEAR', 8, 104, 66, 20, clearArmed > 0 ? '#ff7070' : '#ff9fbf', clearTrack);
     button('TURN \u21BB', 8, 128, 66, 20, '#9fd8ff', () => { buildYawTarget += Math.PI / 2; sfxSelect(); });
+    if (viewMoved()) button('CENTRE VIEW', W - 96, 80, 88, 20, '#9fe8c0', () => { centreView(); sfxSelect(); });
     button('\u25C0 MENU', 8, 152, 66, 20, '#9fd8ff', toMenu);
 
-    // picker cards along the bottom, in labelled groups (two rows)
-    const cw = 26, gap = 2, GG = 10, rowY = [201, 240];
-    for (const row of [0, 1]) {
-      const groups = PIECE_GROUPS.filter((g) => g.row === row);
-      const widths = groups.map((g) => g.pieces.length * (cw + gap) - gap);
-      let gx = (W - (widths.reduce((a, b) => a + b, 0) + GG * (groups.length - 1))) / 2;
-      groups.forEach((grp, gi) => {
-        const y = rowY[row];
-        // a soft panel behind each group, with its name on top
-        glass(gx - 3, y - 10, widths[gi] + 6, cw + 13, 6);
-        hctx.fillStyle = grp.color; hctx.globalAlpha = 0.8;
-        hctx.fillRect(gx + 3, y - 10, widths[gi] - 6, 1.5); hctx.globalAlpha = 1;
-        text(grp.name, gx + 1, y - 4, 6, grp.color);
-        grp.pieces.forEach((type, k) => {
-          const i = PALETTE.indexOf(type);
-          const x = gx + k * (cw + gap);
-          const on = i === sel;
-          const ok = canAdd(lay, type);
-          roundRect(x, y, cw, cw, 6);
-          hctx.fillStyle = hex(PIECES[type].color);
-          hctx.globalAlpha = ok ? 0.95 : 0.35;
-          hctx.fill();
-          hctx.globalAlpha = 1;
-          hctx.lineWidth = on ? 3 : 1.5;
-          hctx.strokeStyle = on ? '#ffe14f' : 'rgba(255,255,255,0.7)';
-          if (on) { hctx.shadowColor = '#ffe14f'; hctx.shadowBlur = 10; }
-          hctx.stroke();
-          hctx.shadowBlur = 0;
-          hctx.globalAlpha = ok ? 1 : 0.4;
-          drawIcon(type, x + cw / 2, y + cw / 2, cw * 0.6);
-          hctx.globalAlpha = 1;
-          if (PIECES[type].len) text(PIECES[type].len + 'x', x + cw - 6, y + 6, 6, '#ffffff', 'center');
-          hudButtons.push({ x, y, w: cw, h: cw, fn: () => { if (sel === i) addPiece(); else selectPiece(i); } });
-        });
-        gx += widths[gi] + GG;
-      });
+    // The piece picker. Tabs along the bottom, one for each group of pieces; the open group's pieces show
+    // as big cards with their names. Tap a card to see it (a see-through one appears at the end of
+    // your run), tap it again or ADD to put it on. Left / right steps through every piece, group to group.
+    const cur = PALETTE[sel];
+    const curG = PIECE_GROUPS.find((g) => g.pieces.includes(cur));
+    const TH = 15, TY = 192, tabGap = 3;
+    hctx.font = font(7);
+    const tws = PIECE_GROUPS.map((g) => hctx.measureText(g.name).width + 14);
+    let tx = (W - (tws.reduce((a, b) => a + b, 0) + tabGap * (PIECE_GROUPS.length - 1))) / 2;
+    PIECE_GROUPS.forEach((g, gi) => {
+      const on = g === curG, w = tws[gi];
+      roundRect(tx, TY, w, TH + (on ? 4 : 0), 6);
+      hctx.fillStyle = on ? 'rgba(12,16,48,0.9)' : 'rgba(12,16,48,0.55)'; hctx.fill();
+      hctx.lineWidth = on ? 1.5 : 1; hctx.strokeStyle = on ? g.color : 'rgba(255,255,255,0.18)'; hctx.stroke();
+      text(g.name, tx + w / 2, TY + 8, 7, on ? g.color : '#c3cbe8', 'center');
+      hudButtons.push({ x: tx, y: TY, w, h: TH, fn: () => {
+        if (on) return;
+        const last = groupSel[g.name];
+        selectPiece(PALETTE.indexOf(last && g.pieces.includes(last) ? last : g.pieces[0]));
+      } });
+      tx += w + tabGap;
+    });
+    // the open group's cards
+    const CW = 40, CG = 8, CY = TY + TH + 3, n2 = curG.pieces.length;
+    const rowW = n2 * CW + (n2 - 1) * CG;
+    glass(W / 2 - rowW / 2 - 8, CY - 2, rowW + 16, H - CY - 1, 8);
+    curG.pieces.forEach((type, k) => {
+      const i = PALETTE.indexOf(type), x = W / 2 - rowW / 2 + k * (CW + CG), y = CY + 2;
+      const on = i === sel, ok = canAdd(lay, type);
+      roundRect(x, y, CW, CW - 6, 7);
+      hctx.fillStyle = hex(PIECES[type].color); hctx.globalAlpha = ok ? 0.95 : 0.4; hctx.fill(); hctx.globalAlpha = 1;
+      hctx.lineWidth = on ? 3 : 1.5; hctx.strokeStyle = on ? '#ffe14f' : 'rgba(255,255,255,0.7)';
+      if (on) { hctx.shadowColor = '#ffe14f'; hctx.shadowBlur = 10; }
+      hctx.stroke(); hctx.shadowBlur = 0;
+      hctx.globalAlpha = ok ? 1 : 0.45;
+      drawIcon(type, x + CW / 2, y + (CW - 6) / 2, CW * 0.5);
+      hctx.globalAlpha = 1;
+      if (PIECES[type].len) text(PIECES[type].len + 'x', x + CW - 7, y + 6, 6, '#ffffff', 'center');
+      if (!ok) text('NO ROOM', x + CW / 2, y + CW - 12, 5.5, '#ffffff', 'center', '#000');
+      // the name under it (split onto two lines if it's long)
+      const nm = PIECES[type].name, sp = nm.length > 9 ? nm.indexOf(' ') : -1;
+      if (sp > 0) { text(nm.slice(0, sp), x + CW / 2, y + CW - 1, 5.5, on ? '#ffe14f' : '#ffffff', 'center'); text(nm.slice(sp + 1), x + CW / 2, y + CW + 5, 5.5, on ? '#ffe14f' : '#ffffff', 'center'); }
+      else text(nm, x + CW / 2, y + CW + 1, 6, on ? '#ffe14f' : '#ffffff', 'center');
+      hudButtons.push({ x, y, w: CW, h: CW + 6, fn: () => { if (sel === i) addPiece(); else selectPiece(i); } });
+    });
+    // little arrows either side step through every piece
+    button('\u25C0', W / 2 - rowW / 2 - 30, CY + 10, 18, 26, '#ffffff', () => selectPiece(sel - 1));
+    button('\u25B6', W / 2 + rowW / 2 + 12, CY + 10, 18, 26, '#ffffff', () => selectPiece(sel + 1));
+
+    // what the chosen piece does, and a big ADD button
+    const def = PIECES[cur], okCur = canAdd(lay, cur);
+    const nameStr = def.name + (def.len ? '  (' + def.len + ' SPACES)' : '');
+    // the tip wraps onto two lines if it's long, so the panel never runs into the side buttons
+    hctx.font = font(8);
+    const lines = [];
+    for (const word of def.tip.split(' ')) {
+      const tryL = lines.length ? lines[lines.length - 1] + ' ' + word : word;
+      if (lines.length && hctx.measureText(tryL).width > 250) lines.push(word); else if (lines.length) lines[lines.length - 1] = tryL; else lines.push(word);
     }
-    const def = PIECES[PALETTE[sel]];
-    const grp = PIECE_GROUPS.find((g) => g.pieces.includes(PALETTE[sel]));
-    const nameStr = def.name + (def.len ? '  (' + def.len + ' SPACES)' : ''), tipStr = def.tip + '  (TAP AGAIN TO ADD)';
-    hctx.font = font(12); let tw = hctx.measureText(nameStr).width;
-    hctx.font = font(8); tw = Math.max(tw, hctx.measureText(tipStr).width);
-    glass(W / 2 - tw / 2 - 10, 162, tw + 20, 30, 10);
-    text(nameStr, W / 2, 172, 12, '#ffffff', 'center', grp.color);
-    text(tipStr, W / 2, 185, 8, '#ffd23f', 'center');
+    let tw = Math.max(...lines.map((l) => hctx.measureText(l).width));
+    hctx.font = font(12); tw = Math.max(tw, hctx.measureText(nameStr).width);
+    const AW = 62, PH = 20 + lines.length * 10, PY = 189 - PH, bx = W / 2 - (tw + 20 + 6 + AW) / 2;
+    glass(bx, PY, tw + 20, PH, 10);
+    text(nameStr, bx + 10 + tw / 2, PY + 11, 12, '#ffffff', 'center', curG.color);
+    lines.forEach((l, k) => text(l, bx + 10 + tw / 2, PY + 24 + k * 10, 8, '#ffd23f', 'center'));
+    const ax = bx + tw + 26;
+    roundRect(ax, PY + PH - 32, AW, 32, 10);
+    hctx.fillStyle = okCur ? '#22c55e' : 'rgba(120,120,140,0.7)';
+    if (okCur) { hctx.shadowColor = 'rgba(34,197,94,0.7)'; hctx.shadowBlur = 10; }
+    hctx.fill(); hctx.shadowBlur = 0;
+    hctx.lineWidth = 1.5; hctx.strokeStyle = 'rgba(255,255,255,0.7)'; hctx.stroke();
+    text(okCur ? '+ ADD' : 'NO ROOM', ax + AW / 2, PY + PH - 15, okCur ? 12 : 9, '#ffffff', 'center');
+    hudButtons.push({ x: ax, y: PY + PH - 32, w: AW, h: 32, fn: addPiece });
   }
 
   function fmtTime(t) {
