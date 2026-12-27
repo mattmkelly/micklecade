@@ -2,6 +2,7 @@
 // Game design by one of the MickleKids. Bowie is an orange bunny plush: big round head,
 // yellow muzzle with a pink nose, a yellow zig-zag across his tummy, maroon feet.
 // Five places to run through, sun stars to collect, and an ear-flap double jump.
+// After The Moon a rocket carries Bowie back to the start for another, faster lap.
 (() => {
   const canvas = document.getElementById('game');
 
@@ -28,11 +29,27 @@
   // clipping an ear on a fence post should never count as a bump.
   const PW = 28, PH = 30;
 
-  const MAX_HEARTS = 1000;
-  const LOW_HEARTS = 3;     // below this a Golden Sun tops you up instead of paying out
+  const MAX_HEARTS = 5;     // a Golden Sun or a finished lap gives one back
   const HIT_INVULN = 1.3;     // flashing, cannot be hit again
   const TUMBLE_TIME = 0.5;    // spinning, cannot jump
   const HIT_SLOW = 0.62;      // speed dips after a bump, then winds back up
+
+  // ---------- Laps ----------
+  const LAP_LEN = 35500;      // how far the rocket is from the start of a lap
+  const LAP_SPEEDUP = 1.08;   // each lap is this much faster than the last...
+  const TOP_SPEED = 640;      // ...until here, which every jump is still possible at
+  const LAP_BONUS = 1000;     // points for reaching the rocket (times the lap)
+  const ROCKET_X = 112;       // where the rocket stands when Bowie hops in
+  const PARTY_TIME = 4.6;     // the whole rocket ride
+  const PARTY_SWITCH = 2.1;   // the moment the Moon turns back into the backyard
+  // Each lap repaints the same five places. After the last look they go round again.
+  const LOOKS = [
+    { key: 'day',    name: 'SUNNY' },
+    { key: 'sunset', name: 'SUNSET' },
+    { key: 'night',  name: 'NIGHT TIME' },
+    { key: 'snow',   name: 'SNOWY' },
+    { key: 'party',  name: 'PARTY' },
+  ];
 
   const SAVE_KEY = 'bowieDash.save';
 
@@ -165,13 +182,24 @@
   }
 
   // ---------- Save ----------
-  let save = { best: 0, stars: 0, runs: 0, farthest: 0, skin: 'classic', wear: 'none' };
+  let save = { best: 0, stars: 0, runs: 0, farthest: 0, skin: 'classic', wear: 'none', bestLap: 1, pending: null };
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) save = Object.assign(save, JSON.parse(raw));
   } catch {}
   function persist() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch {}
+  }
+
+  // A run that was cut off (tablet closed, battery died) before its score reached the
+  // high-score board: put it there now, as long as the same player is back.
+  if (save.pending) {
+    const run = save.pending;
+    save.pending = null;
+    if (window.MickleScores && MickleScores.player() === run.player) {
+      MickleScores.record('bowie-dash', run.score);
+    }
+    persist();
   }
 
   // ---------- Audio (WebAudio beeps, no sound files) ----------
@@ -215,6 +243,8 @@
   const sfxZone   = () => { [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.15, 'triangle', 0.13, i * 0.09)); };
   const sfxOver   = () => { [440, 392, 330, 262].forEach((f, i) => beep(f, 0.22, 'triangle', 0.13, i * 0.13)); };
   const sfxBest   = () => { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => beep(f, 0.2, 'triangle', 0.14, i * 0.11)); };
+  const sfxRocket = () => { sweep(70, 420, 1.5, 'sawtooth', 0.09); sweep(110, 900, 1.4, 'triangle', 0.08, 0.1); };
+  const sfxPop    = () => { sweep(900, 180, 0.22, 'triangle', 0.08); beep(1400, 0.08, 'square', 0.03, 0.05); };
   const sfxMenu   = () => beep(680, 0.04, 'square', 0.08);
   const sfxUnlock = () => { [660, 880, 1047, 1320, 1760].forEach((f, i) => beep(f, 0.22, 'square', 0.12, i * 0.12)); };
 
@@ -246,9 +276,17 @@
   let holdingJump = false, jumpBuffer = 0;
   let hitFlash = 0, shake = 0, idleT = 0;
   let newBest = false, unlockedThisRun = null;
+  let lap, lapStart;            // which lap, and the distance it began at
+  let partyT = 0;               // counts up through the rocket ride; 0 = running
+  let partyFrom = null, partyHeart = false, nextPop = 0;
+  let rocketGone = null;        // x of the landed rocket as it slides off behind Bowie
+  let bestBefore = 0;           // the best score before this run
+  let bankT = 0, recorded = true;
   let scrollSlow = 0, scrollMid = 0, scrollGround = 0;
 
   function zone() { return ZONES[zoneIndex]; }
+  function lapDist() { return distance - lapStart; }
+  function look() { return LOOKS[(lap - 1) % LOOKS.length]; }
   function gravityNow() { return GRAVITY * zone().gravityMult; }
   function multiplier() { return clamp(1 + Math.floor(streak / 10), 1, 5); }
   // score accumulates as a float (distance adds fractions); only whole points show.
@@ -280,6 +318,13 @@
     starCount = 0;
     hearts = MAX_HEARTS;
     streak = 0;
+    lap = 1;
+    lapStart = 0;
+    partyT = 0;
+    rocketGone = null;
+    bestBefore = save.best;
+    bankT = 0;
+    recorded = false;
     zoneIndex = 0;
     zoneBannerT = 0;
     hitFlash = 0;
@@ -302,7 +347,7 @@
     tryJump();
   }
   function tryJump() {
-    if (state !== 'playing' || player.tumble > 0) return;
+    if (state !== 'playing' || partyT > 0 || player.tumble > 0) return;
     const grounded = player.onGround || player.coyote > 0;
     if (grounded) {
       player.vy = JUMP_V;
@@ -358,7 +403,10 @@
       if (!holdingJump) { holdingJump = true; pressStart(); }
     }
     if (e.code === 'KeyR' && state === 'gameover') { reset(); state = 'playing'; }
-    if (e.key === 'n' || e.key === 'N') { distance += 6600; } // hidden dev shortcut: skip ahead a zone
+    if (e.key === 'n' || e.key === 'N') {
+      // hidden dev shortcut: skip ahead a zone (stopping just short of the rocket)
+      if (state === 'playing' && !partyT) distance = Math.max(distance, Math.min(distance + 6600, lapStart + LAP_LEN - 900));
+    }
   });
   window.addEventListener('keyup', (e) => {
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') releaseJump();
@@ -473,14 +521,22 @@
   }
 
   function spawnObstacleGroup() {
-    let x = W + 20;
-    const wide = spawnObstacle(x);
+    const x0 = W + 20;
+    let end = x0 + spawnObstacle(x0), lastX = x0;
     // From Candy Land on, obstacles sometimes come in pairs tight enough to clear
-    // in a single jump -- looks scary, plays the same.
-    if (zoneIndex >= 2 && Math.random() < 0.22) {
-      spawnObstacle(x + wide + rand(26, 40));
+    // in a single jump -- looks scary, plays the same. Later laps have pairs
+    // everywhere, more of them, and then threes.
+    const pairs = Math.min(0.5, 0.22 + 0.07 * (lap - 1));
+    if ((zoneIndex >= 2 || lap >= 2) && Math.random() < pairs) {
+      const n = lap >= 3 && Math.random() < 0.4 ? 3 : 2;
+      for (let i = 1; i < n; i++) {
+        lastX = end + rand(26, 40);
+        end = lastX + spawnObstacle(lastX);
+      }
     }
-    gapToObstacle = minObstacleGap() * rand(1.0, 2.1) / zone().density;
+    // Later laps lose the long rests between obstacles; the shortest gap never shrinks.
+    const rest = Math.max(1.5, 2.1 - 0.12 * (lap - 1));
+    gapToObstacle = (lastX - x0) + minObstacleGap() * rand(1.0, rest) / zone().density;
   }
 
   // Is there an obstacle sitting in this stretch of track (or about to spawn into it)?
@@ -491,7 +547,8 @@
   }
 
   function spawnStarGroup() {
-    const golden = Math.random() < 0.05;
+    // Hearts come from Golden Suns, so they get rarer lap by lap: every run ends some day.
+    const golden = Math.random() < Math.max(0.02, 0.05 - 0.01 * (lap - 1));
     if (golden) {
       stars.push({
         x: W + 20, y: GROUND_Y - rand(60, 96), r: 9,
@@ -538,23 +595,113 @@
     }
   }
 
-  function endRun() {
-    state = 'gameover';
-    save.runs++;
-    if (distance > save.farthest) save.farthest = Math.floor(distance);
-    const prevBest = save.best;
+  // Best score, stars and skins are saved as the run goes, so quitting never loses them.
+  function bankBest() {
     if (shownScore() > save.best) {
       save.best = shownScore();
       newBest = true;
-      // Did beating the best score earn a new skin?
-      const earned = SKINS.filter((sk) => sk.at > prevBest && sk.at <= save.best);
-      if (earned.length) unlockedThisRun = earned[earned.length - 1];
     }
+    if (distance > save.farthest) save.farthest = Math.floor(distance);
+    if (lap > save.bestLap) save.bestLap = lap;
+  }
+  function checkpoint() {
+    if (recorded) return;   // closing the page fires pagehide first, then visibilitychange
+    bankBest();
+    save.pending = { score: shownScore(), player: window.MickleScores ? MickleScores.player() : '' };
+    persist();
+  }
+  // Puts the run on the high-score board, once.
+  function recordRun() {
+    if (recorded) return;
+    recorded = true;
+    bankBest();
+    save.pending = null;
+    save.runs++;
     persist();
     if (window.MickleScores) MickleScores.record('bowie-dash', shownScore());
+  }
+  // Leaving through the menu (or closing the page) counts as finishing the run.
+  window.addEventListener('pagehide', () => { if (state === 'playing') recordRun(); });
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted && state === 'playing') { reset(); state = 'start'; }
+  });
+  // A tablet may close a hidden page without another word, so save first.
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'playing') checkpoint();
+  });
+
+  function endRun() {
+    state = 'gameover';
+    recordRun();
+    // Did beating the best score earn a new skin?
+    const earned = SKINS.filter((sk) => sk.at > bestBefore && sk.at <= save.best);
+    if (earned.length) unlockedThisRun = earned[earned.length - 1];
     if (unlockedThisRun) sfxUnlock();
     else if (newBest) sfxBest();
     else sfxOver();
+  }
+
+  // ---------- The rocket ride between laps ----------
+  function startParty() {
+    partyT = 0.0001;
+    partyFrom = { x: player.x, y: player.y };
+    nextPop = 0.7;
+    obstacles = [];
+    stars = [];
+    jumpBuffer = 0;
+    player.tumble = 0;
+    player.invuln = 0;
+    score += LAP_BONUS * lap;
+    popup(ROCKET_X + 64, 168, '+' + LAP_BONUS * lap, '#fff4b0', true);
+    sfxFlap();
+  }
+
+  function updateParty(dt) {
+    const before = partyT;
+    partyT += dt;
+    const passed = (t) => before < t && partyT >= t;
+    if (passed(0.6)) { sfxRocket(); shake = 5; }
+    if (partyT > 0.6 && partyT < 1.5) puff(ROCKET_X, GROUND_Y, 3, '#e8e4f4');
+    if (partyT >= nextPop && partyT < 3.4) {
+      nextPop += 0.3;
+      const c = ['#ffd83d', '#ff5c8f', '#4ff0ff', '#8fe36b', '#ff8a1e', '#b48cff'];
+      const one = c[(Math.random() * c.length) | 0];
+      const fx = rand(190, W - 30), fy = rand(28, 120);
+      for (let i = 0; i < 44; i++) {
+        const a = (i / 22) * Math.PI * 2, s = (i < 22 ? 105 : 58) * rand(0.9, 1.1);
+        particles.push({
+          x: fx, y: fy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40,
+          life: rand(0.8, 1.1), max: 0.9, size: 3, color: i % 5 ? one : '#ffffff',
+        });
+      }
+      sfxPop();
+    }
+    if (passed(PARTY_SWITCH)) {
+      // Behind the white flash: a new lap, back in the backyard.
+      lap++;
+      lapStart = distance;
+      zoneIndex = 0;
+      zoneBannerT = 0;
+      partyHeart = hearts < MAX_HEARTS;
+      if (partyHeart) hearts++;
+      checkpoint();
+      sfxBest();
+    }
+    if (passed(3.7)) puff(ROCKET_X, GROUND_Y, 12, '#ffffff');
+    if (partyT >= PARTY_TIME) {
+      partyT = 0;
+      rocketGone = ROCKET_X;
+      player.y = GROUND_Y - PH;
+      player.vy = 0;
+      player.onGround = true;
+      player.jumps = 0;
+      player.flapT = 0;
+      player.squash = 0.32;
+      speedScale = HIT_SLOW;      // a gentle start, like the first lap
+      gapToObstacle = 420;
+      gapToStars = 60;
+    }
+    updateEffects(dt, 0);
   }
 
   // ---------- Update ----------
@@ -576,11 +723,16 @@
       return;
     }
 
-    elapsed += dt;
+    if (partyT > 0) { updateParty(dt); return; }
 
-    // Speed: ramps with time, scaled by zone, dips briefly after a bump.
+    elapsed += dt;
+    bankT += dt;
+    if (bankT >= 3) { bankT = 0; checkpoint(); }
+
+    // Speed: ramps with time, scaled by zone and lap, dips briefly after a bump.
     speedScale = Math.min(1, speedScale + dt * 0.55);
-    const target = Math.min(MAX_SPEED, BASE_SPEED + elapsed * SPEED_RAMP) * zone().speedMult;
+    const target = Math.min(TOP_SPEED, Math.min(MAX_SPEED, BASE_SPEED + elapsed * SPEED_RAMP) *
+      zone().speedMult * Math.pow(LAP_SPEEDUP, lap - 1));
     speed = target * speedScale;
 
     const moved = speed * dt;
@@ -591,7 +743,13 @@
     scrollGround += moved;
 
     // Zone changes
-    const zi = zoneIndexFor(distance);
+    const toRocket = LAP_LEN - lapDist();
+    if (toRocket <= 0) { startParty(); return; }
+    if (rocketGone !== null) {
+      rocketGone -= moved;
+      if (rocketGone < -60) rocketGone = null;
+    }
+    const zi = zoneIndexFor(lapDist());
     if (zi !== zoneIndex) {
       zoneIndex = zi;
       zoneBannerT = 2.4;
@@ -640,7 +798,8 @@
 
     // ----- Obstacles -----
     gapToObstacle -= moved;
-    if (gapToObstacle <= 0) spawnObstacleGroup();
+    // The last stretch before the rocket is clear, so nothing spoils the finish.
+    if (gapToObstacle <= 0 && toRocket > W + 420) spawnObstacleGroup();
     for (const o of obstacles) {
       o.x -= moved;
       o.t += dt;
@@ -653,7 +812,7 @@
 
     // ----- Sun stars -----
     gapToStars -= moved;
-    if (gapToStars <= 0) spawnStarGroup();
+    if (gapToStars <= 0 && toRocket > W + 160) spawnStarGroup();
     for (const s of stars) { s.x -= moved; s.bob += dt * 4; }
     stars = stars.filter((s) => s.x > -30 && !s.got);
 
@@ -676,7 +835,7 @@
           starCount += 5;
           save.stars += 5;
           burst(s.x, s.y, 24, ['#fff4b0', '#ffd83d', '#ffffff'], 180);
-          if (hearts <= LOW_HEARTS && hearts < MAX_HEARTS) {
+          if (hearts < MAX_HEARTS) {
             hearts++;
             popup(s.x, s.y - 12, '+1 HEART!', '#ff5c8f', true);
             sfxHeart();
@@ -699,7 +858,11 @@
       }
     }
 
-    // ----- Effects -----
+    updateEffects(dt, moved);
+    score = Math.max(score, 0);
+  }
+
+  function updateEffects(dt, moved) {
     for (const pt of particles) {
       pt.x += pt.vx * dt - moved * 0.6;
       pt.y += pt.vy * dt;
@@ -711,8 +874,6 @@
     popups = popups.filter((up) => up.life > 0);
     hitFlash = Math.max(0, hitFlash - dt * 2.4);
     shake = Math.max(0, shake - dt * 26);
-
-    score = Math.max(score, 0);
   }
 
   // ---------- Drawing: sky and backdrops ----------
@@ -953,6 +1114,211 @@
           break;
       }
     }
+  }
+
+  // ---------- Drawing: lap looks ----------
+  // A wash of colour and some weather over the place, but under Bowie and the
+  // obstacles, so what you have to dodge is as easy to see as ever.
+  function drawLook(z) {
+    const key = look().key;
+    const space = z.key === 'space';
+    if (key === 'sunset') {
+      const g = ctx.createLinearGradient(0, 0, 0, H);
+      g.addColorStop(0, 'rgba(120,40,140,0.50)');
+      g.addColorStop(0.55, 'rgba(255,96,60,0.42)');
+      g.addColorStop(0.8, 'rgba(255,170,60,0.34)');
+      g.addColorStop(1, 'rgba(90,20,70,0.40)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+    } else if (key === 'night') {
+      ctx.fillStyle = space ? 'rgba(20,60,110,0.35)' : 'rgba(10,12,58,0.62)';
+      ctx.fillRect(0, 0, W, H);
+      if (!space) {
+        for (let i = 0; i < 40; i++) {
+          const x = (((i * 97 - scrollSlow * 0.2) % (W + 20)) + W + 20) % (W + 20);
+          ctx.fillStyle = 'rgba(255,255,220,' + (0.5 + 0.4 * Math.sin(idleT * 2 + i)).toFixed(2) + ')';
+          ctx.fillRect(x, (i * 47) % 120, i % 7 === 0 ? 2 : 1, i % 7 === 0 ? 2 : 1);
+        }
+        // the backyard's sun turns into the moon; elsewhere it hangs in the same spot
+        ctx.fillStyle = '#fff7d0';
+        circle(402, 44, 22); ctx.fill();
+        ctx.fillStyle = '#e6dca8';
+        circle(396, 39, 5); ctx.fill();
+        circle(410, 52, 4); ctx.fill();
+        circle(409, 35, 2.5); ctx.fill();
+      }
+      // fireflies (shooting stars, up on the Moon)
+      for (let i = 0; i < 9; i++) {
+        if (space) {
+          const t = (idleT * 0.35 + i * 0.37) % 1;
+          if (i > 3) break;
+          const x = W * (1.1 - t * 1.2) + i * 40, y = 20 + i * 26 + t * 60;
+          ctx.strokeStyle = 'rgba(180,240,255,' + (0.8 * Math.sin(t * Math.PI)).toFixed(2) + ')';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 26, y - 12); ctx.stroke();
+        } else {
+          const x = (((i * 61 - scrollMid * 0.8) % (W + 30)) + W + 30) % (W + 30);
+          const y = 140 + (i * 29) % 60 + Math.sin(idleT * 1.6 + i * 2) * 8;
+          ctx.fillStyle = 'rgba(200,255,90,' + (0.4 + 0.4 * Math.sin(idleT * 3 + i * 1.7)).toFixed(2) + ')';
+          circle(x, y, 2); ctx.fill();
+        }
+      }
+    } else if (key === 'snow') {
+      ctx.fillStyle = space ? 'rgba(90,150,220,0.22)' : 'rgba(200,226,250,0.42)';
+      ctx.fillRect(0, 0, W, GROUND_Y);
+      // a thick white blanket on the ground
+      ctx.fillStyle = '#f4faff';
+      ctx.fillRect(0, GROUND_Y - 1, W, 11);
+      const off = scrollGround % 40;
+      for (let i = -1; i < 14; i++) {
+        ellipse(i * 40 - off + 20, GROUND_Y + 10, 20, 6 + ((i & 1) ? 2 : 0)); ctx.fill();
+      }
+      for (let i = 0; i < 55; i++) {
+        const sp = 24 + (i % 5) * 9;
+        const x = (((i * 83 - scrollMid * (0.5 + (i % 3) * 0.2) + Math.sin(idleT + i) * 9) % (W + 20)) + W + 20) % (W + 20);
+        const y = (i * 37 + idleT * sp) % GROUND_Y;
+        ctx.fillStyle = 'rgba(255,255,255,0.95)';
+        circle(x - 10, y, 1 + (i % 3) * 0.6); ctx.fill();
+      }
+    } else if (key === 'party') {
+      // slow disco colours, spotlights and confetti
+      ctx.fillStyle = 'hsla(' + Math.floor((idleT * 24) % 360) + ',90%,60%,0.26)';
+      ctx.fillRect(0, 0, W, H);
+      for (let i = 0; i < 4; i++) {
+        const x = 60 + i * 120, a = Math.sin(idleT * 0.8 + i * 1.6) * 0.45;
+        ctx.fillStyle = 'hsla(' + (i * 90 + 20) + ',100%,75%,0.20)';
+        ctx.beginPath();
+        ctx.moveTo(x, -10);
+        ctx.lineTo(x + Math.tan(a - 0.13) * 230, GROUND_Y);
+        ctx.lineTo(x + Math.tan(a + 0.13) * 230, GROUND_Y);
+        ctx.closePath(); ctx.fill();
+      }
+      const c = ['#ffd83d', '#ff5c8f', '#4ff0ff', '#8fe36b', '#ffffff'];
+      for (let i = 0; i < 45; i++) {
+        const x = (((i * 79 - scrollMid * 0.6) % (W + 20)) + W + 20) % (W + 20);
+        const y = (i * 41 + idleT * (28 + (i % 4) * 10)) % GROUND_Y;
+        ctx.fillStyle = c[i % 5];
+        ctx.fillRect(x - 10, y, 3, 1 + 3 * Math.abs(Math.sin(idleT * 4 + i)));
+      }
+    }
+  }
+
+  // ---------- Drawing: Bowie's rocket ----------
+  // x is its middle, y the ground it stands on (its feet).
+  function drawRocket(x, y, flame, rider) {
+    ctx.save();
+    ctx.translate(x, y);
+    if (flame > 0) {
+      const f = flame * (30 + Math.sin(idleT * 50) * 7);
+      ctx.fillStyle = '#ff6b2e';
+      ctx.beginPath(); ctx.moveTo(-11, -10); ctx.quadraticCurveTo(-9, f * 0.6, 0, f); ctx.quadraticCurveTo(9, f * 0.6, 11, -10); ctx.fill();
+      ctx.fillStyle = '#ffe14f';
+      ctx.beginPath(); ctx.moveTo(-6, -10); ctx.quadraticCurveTo(-5, f * 0.3, 0, f * 0.6); ctx.quadraticCurveTo(5, f * 0.3, 6, -10); ctx.fill();
+    }
+    // fins
+    ctx.fillStyle = '#e8452c';
+    ctx.beginPath(); ctx.moveTo(-15, -44); ctx.lineTo(-31, -12); ctx.lineTo(-29, 0); ctx.lineTo(-13, -12); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(15, -44); ctx.lineTo(31, -12); ctx.lineTo(29, 0); ctx.lineTo(13, -12); ctx.closePath(); ctx.fill();
+    // nozzle
+    ctx.fillStyle = '#5c6874';
+    ctx.fillRect(-11, -13, 22, 6);
+    // body
+    ctx.fillStyle = '#fff6e6';
+    ctx.beginPath();
+    ctx.moveTo(0, -112);
+    ctx.bezierCurveTo(26, -88, 24, -36, 14, -12);
+    ctx.lineTo(-14, -12);
+    ctx.bezierCurveTo(-24, -36, -26, -88, 0, -112);
+    ctx.closePath(); ctx.fill();
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = '#ff8a1e';
+    ctx.fillRect(-30, -114, 60, 28);
+    // Bowie's zig-zag
+    ctx.strokeStyle = '#ffd83d';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    for (let i = -3; i <= 3; i++) ctx.lineTo(i * 8, i & 1 ? -34 : -26);
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(9, -114, 30, 110);
+    ctx.restore();
+    // window
+    ctx.fillStyle = '#e8452c';
+    circle(0, -63, 14); ctx.fill();
+    ctx.fillStyle = '#1b2c5c';
+    circle(0, -63, 11); ctx.fill();
+    if (rider) {
+      ctx.save();
+      circle(0, -63, 11); ctx.clip();
+      ctx.translate(-14 * 0.72, -71);
+      ctx.scale(0.72, 0.72);
+      drawBowie(0, 0, { runT: 0, airborne: false, flapT: 0, tumble: 0, squash: 0, blink: 1 });
+      ctx.restore();
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.35)';
+    ellipse(-4, -68, 4, 2.5); ctx.fill();
+    ctx.restore();
+  }
+
+  function ease(t) { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  function drawParty() {
+    const t = partyT;
+    // 0-0.5 hop in, 0.6-2.0 blast off, 2.2-3.7 come down, 4.0-4.6 hop out
+    let y = GROUND_Y, flame = 0;
+    if (t > 0.6 && t < PARTY_SWITCH) {
+      const k = clamp((t - 0.6) / 1.4, 0, 1);
+      y = GROUND_Y - k * k * 380; flame = 1;
+    } else if (t >= PARTY_SWITCH && t < 3.7) {
+      const k = clamp((t - 2.2) / 1.5, 0, 1);
+      y = GROUND_Y - (1 - k) * (1 - k) * 330; flame = 1 - k * 0.5;
+    }
+    drawRocket(ROCKET_X, y, flame, t > 0.5 && t < 4.0);
+
+    const inX = ROCKET_X - PW / 2, inY = GROUND_Y - 78;
+    const pose = { runT: 0, airborne: true, flapT: 0, tumble: 0, squash: 0, blink: 1 };
+    if (t <= 0.5) {
+      const k = t / 0.5;
+      drawBowie(partyFrom.x + (inX - partyFrom.x) * k,
+        partyFrom.y + (inY - partyFrom.y) * k - Math.sin(k * Math.PI) * 34, pose);
+    } else if (t >= 4.0) {
+      const k = clamp((t - 4.0) / (PARTY_TIME - 4.0), 0, 1);
+      drawBowie(inX + (player.x - inX) * k,
+        inY + (GROUND_Y - PH - inY) * k * k - Math.sin(k * Math.PI) * 18, pose);
+    }
+  }
+
+  function drawPartyText() {
+    const t = partyT;
+    // the white-out that hides the trip home
+    const w = 1 - Math.abs(t - PARTY_SWITCH) / 0.45;
+    if (w > 0) {
+      ctx.fillStyle = 'rgba(255,255,255,' + ease(w * 1.3).toFixed(2) + ')';
+      ctx.fillRect(0, 0, W, H);
+    }
+    const line = (text, y, size, color) => {
+      ctx.font = 'bold ' + size + "px 'Courier New', monospace";
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = Math.max(2.5, size / 6);
+      ctx.strokeStyle = '#20143a';
+      ctx.strokeText(text, 290, y);
+      ctx.fillStyle = color;
+      ctx.fillText(text, 290, y);
+    };
+    ctx.textAlign = 'center';
+    if (t < PARTY_SWITCH) {
+      ctx.globalAlpha = clamp(t / 0.3, 0, 1);
+      line('YOU MADE IT!', 92, 28, '#ffd83d');
+    } else {
+      ctx.globalAlpha = clamp((PARTY_TIME - t) / 0.3, 0, 1);
+      const pop = 1 + Math.max(0, 0.35 - (t - PARTY_SWITCH)) * 1.5;
+      line('LAP ' + lap + '!', 92, Math.round(42 * pop), '#ffd83d');
+      line(look().name + ' LAP' + (partyHeart ? '  +1 HEART' : ''), 117, 14, partyHeart ? '#ff9dc0' : '#ffffff');
+      line('A LITTLE FASTER NOW!', 136, 12, '#4ff0ff');
+    }
+    ctx.globalAlpha = 1;
+    ctx.textAlign = 'left';
   }
 
   // ---------- Drawing: obstacles ----------
@@ -1421,19 +1787,11 @@
   }
 
   function drawHUD() {
-    const dark = zone().key === 'space';
+    const dark = zone().key === 'space' || look().key === 'night';
     const ink = dark ? '#ffffff' : '#20143a';
     const shadow = dark ? 'rgba(0,0,0,0.6)' : 'rgba(255,255,255,0.55)';
 
-    // lives: one heart plus a count (a row of 20 icons would not fit)
-    drawHeart(9, 8, hearts > 0);
-    ctx.textAlign = 'left';
-    ctx.font = "bold 14px 'Courier New', monospace";
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
-    ctx.strokeText('x' + hearts, 24, 20);
-    ctx.fillStyle = hearts <= LOW_HEARTS ? '#ff3b6b' : '#ff8fb0';
-    ctx.fillText('x' + hearts, 24, 20);
+    for (let i = 0; i < MAX_HEARTS; i++) drawHeart(9 + i * 14, 8, i < hearts);
 
     // score
     ctx.font = "bold 16px 'Courier New', monospace";
@@ -1471,7 +1829,7 @@
     // zone name + distance, bottom left
     ctx.font = "8px 'Courier New', monospace";
     ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.fillText(zone().name + '  -  ' + Math.floor(distance / 10) + 'm', 8, H - 8);
+    ctx.fillText('LAP ' + lap + '  -  ' + zone().name + '  -  ' + Math.floor(distance / 10) + 'm', 28, H - 8);
   }
 
   function drawZoneBanner() {
@@ -1599,7 +1957,8 @@
     ctx.fillText('< > SKIN     ^ v HAT', tx, 192);
     if (save.best > 0) {
       ctx.fillStyle = '#b9b0e0';
-      ctx.fillText('BEST ' + save.best + '   STARS ' + save.stars, tx, 206);
+      ctx.fillText('BEST ' + save.best + '   STARS ' + save.stars +
+        (save.bestLap > 1 ? '   LAP ' + save.bestLap : ''), tx, 206);
     }
 
     const blinkOn = Math.sin(idleT * 4) > -0.3;
@@ -1626,7 +1985,7 @@
     ctx.font = "9px 'Courier New', monospace";
     ctx.fillStyle = '#ffffff';
     ctx.fillText(
-      starCount + ' SUN STARS  -  ' + Math.floor(distance / 10) + 'm  -  ' + zone().name,
+      starCount + ' SUN STARS  -  ' + Math.floor(distance / 10) + 'm  -  LAP ' + lap + ', ' + zone().name,
       W / 2, 106
     );
 
@@ -1668,9 +2027,16 @@
     drawSky(z);
     drawBackdrop(z);
     drawGround(z);
+    drawLook(z);
+    if (state !== 'start' && !partyT) {
+      const rx = ROCKET_X + LAP_LEN - lapDist();
+      if (rx < W + 40) drawRocket(rx, GROUND_Y, 0, false);
+      if (rocketGone !== null) drawRocket(rocketGone, GROUND_Y, 0, false);
+    }
     for (const o of obstacles) drawObstacle(o);
     drawStars();
-    if (state !== 'start') drawPlayer();
+    if (partyT > 0) drawParty();
+    else if (state !== 'start') drawPlayer();
     drawParticles();
     drawPopups();
 
@@ -1681,7 +2047,10 @@
       ctx.fillRect(0, 0, W, H);
     }
 
-    if (state === 'playing') { drawHUD(); drawZoneBanner(); }
+    if (state === 'playing') {
+      if (partyT > 0) drawPartyText(); else drawZoneBanner();
+      drawHUD();
+    }
     if (state === 'start') drawTitle();
     if (state === 'gameover') { drawHUD(); drawGameOver(); }
   }
