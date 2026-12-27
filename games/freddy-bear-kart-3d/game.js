@@ -1442,6 +1442,14 @@
     cactus:     { type: 'post', r: 1.0, name: 'CACTUS' },
     tornado:    { type: 'twister', r: 2.6, colors: [0xc8aa86, 0xa88a6c], dust: [0xdcaa70, 0xc08a58], name: 'TORNADO' },
   };
+  // each world's hazards, in the order the builder's WATCH OUT! cards show them. A built track keeps
+  // a slot (hazA = the world's first one...), so changing its world swaps them for that world's own
+  const THEME_HAZ = { meadow: ['haybale', 'scarecrow'], beach: ['crab', 'sandcastle'], snow: ['snowball', 'blizzard'],
+                      night: ['gumball', 'gumdrop'], space: ['meteor', 'asteroid'], west: ['tumbleweed', 'cactus', 'tornado'] };
+  const HAZ_SLOTS = ['hazA', 'hazB', 'hazC'];
+  const slotHaz = (theme, slot) => { const l = THEME_HAZ[theme] || THEME_HAZ.meadow, i = HAZ_SLOTS.indexOf(slot); return i >= 0 ? l[i] || null : null; };
+  const HAZ_DOES = { roller: 'IT ROLLS ACROSS THE ROAD: HOP OVER IT!', post: 'IT STANDS IN THE ROAD: STEER ROUND IT',
+                     twister: 'IT WHIRLS YOU UP AND DROPS YOU IN A SPIN', dropper: 'A RING SHOWS WHERE IT LANDS: KEEP OUT!' };
   const GUM_COLS = [0xff5c8f, 0x4ff0ff, 0xffe14f, 0x8cff6a, 0xb48cff, 0xff9a2e];
   const tumbleGeo = (() => {
     const t = new THREE.TorusGeometry(1, 0.07, 4, 18), list = [];
@@ -2545,27 +2553,12 @@
     // hazards: this world's own things in the road, spread round the lap and kept away from the
     // start, bridges, tunnels, half-pipes, jumps, cannons, portals and the other extras
     T.hazards = [];
-    const hzList = (def.hazards || []).filter((kd) => HAZARDS[kd]);
-    if (hzList.length) {
-      const spots = extras.map((e) => e.spot), U = (d) => Math.round(d / SP);
+    {
+      const U = (d) => Math.round(d / SP), spots = extras.map((e) => e.spot);
       const clear = (j) => !rail[j] && !tilt[j] && wall[j] > 1e8;
-      const free = (j, H) => {
-        if (j < U(60) || j > N - U(45)) return false;
-        for (let o = -U(12); o <= U(H.type === 'twister' ? 48 : 22); o += 2) if (!clear(mod(j + o, N))) return false;
-        return !bridges.some((b) => near(j, b.over) < b.nb + U(14) || near(j, b.under) < U(30)) &&
-          !ramps.some((r) => near(j, r) < U(34)) && !spots.some((s) => near(j, s) < U(20)) &&
-          !T.cannons.some((c) => near(j, c.idx) < U(24) || near(j, c.to) < U(24)) &&
-          !T.portals.some((p) => near(j, p.idx) < U(14) || near(j, p.to) < U(14)) &&
-          !T.hazards.some((h) => near(j, h.j) < U(46));
-      };
-      hzList.forEach((kind, i) => {
-        const H = HAZARDS[kind], want = Math.round(N * (i + 0.5) / hzList.length);
-        let j = -1;
-        for (let o = 0; o < N / hzList.length && j < 0; o++) {
-          if (free(mod(want + o, N), H)) j = mod(want + o, N);
-          else if (free(mod(want - o, N), H)) j = mod(want - o, N);
-        }
-        if (j < 0) return;
+      // one hazard where the road is at j: posts come as a pair, one each side; rollers and meteors as two
+      const spawn = (kind, j, i) => {
+        const H = HAZARDS[kind];
         const add = (jj, lat, phase, n) => {
           jj = mod(jj, N);
           const mesh = makeHazard(kind, i * 2 + n);
@@ -2584,11 +2577,38 @@
         };
         const side = i % 2 ? 1 : -1;
         if (H.type === 'post') { add(j - U(6), side * 5.2, 0, 0); add(j + U(6), -side * 5.2, 0, 1); }
-        else if (H.type === 'roller') { add(j, 0, 0, 0); add(j + U(14), 0, PI, 1); }
-        else if (H.type === 'dropper') { add(j, 0, 0, 0); add(j + U(18), 0, 1.8, 1); }
+        else if (H.type === 'roller') { add(j - U(5), 0, 0, 0); add(j + U(5), 0, PI, 1); }
+        else if (H.type === 'dropper') { add(j - U(6), 0, 0, 0); add(j + U(6), 0, 1.8, 1); }
         else add(j, 0, i * 1.3, 0);
+      };
+      // the built-in tracks: spread round the lap and kept away from the start, bridges, tunnels,
+      // half-pipes, jumps, cannons, portals and the other extras
+      const hzList = (def.hazards || []).filter((kd) => HAZARDS[kd]);
+      const free = (j, H) => {
+        if (j < U(60) || j > N - U(45)) return false;
+        for (let o = -U(12); o <= U(H.type === 'twister' ? 48 : 22); o += 2) if (!clear(mod(j + o, N))) return false;
+        return !bridges.some((b) => near(j, b.over) < b.nb + U(14) || near(j, b.under) < U(30)) &&
+          !ramps.some((r) => near(j, r) < U(34)) && !spots.some((s) => near(j, s) < U(20)) &&
+          !T.cannons.some((c) => near(j, c.idx) < U(24) || near(j, c.to) < U(24)) &&
+          !T.portals.some((p) => near(j, p.idx) < U(14) || near(j, p.to) < U(14)) &&
+          !T.hazards.some((h) => near(j, h.j) < U(46));
+      };
+      hzList.forEach((kind, i) => {
+        const H = HAZARDS[kind], want = Math.round(N * (i + 0.5) / hzList.length);
+        let j = -1;
+        for (let o = 0; o < N / hzList.length && j < 0; o++) {
+          if (free(mod(want + o, N), H)) j = mod(want + o, N);
+          else if (free(mod(want - o, N), H)) j = mod(want - o, N);
+        }
+        if (j >= 0) spawn(kind, j, i);
       });
-      placeHazards(T, 0);
+      // a built track: the WATCH OUT! squares, where the builder put them (not on a bridge,
+      // a half-pipe or in a tunnel, where they'd have nowhere to stand)
+      extras.forEach((e, n) => {
+        const kind = slotHaz(def.theme, e.kind);
+        if (kind && clear(e.spot)) spawn(kind, e.spot, n);
+      });
+      if (T.hazards.length) placeHazards(T, 0);
     }
 
     // trees, kept clear of the road and the big things
@@ -3974,7 +3994,13 @@
     if (k.shield > 0) { k.shield = 0; k.safe = 1; sfxPop(); burst(k.x, k.ay + 1.5, k.z, [0x7fe8ff, 0xffffff], 12, { size: 0.35 }); return; }
     const T = world;
     k.pa = null; k.rampAir = 0;
-    k.fly = { a: k.idx, b: k.idx + Math.round(CELL * 0.9 / T.SP), t: 0, lat: k.lat, y0: k.ay, twist: true };
+    // carried a little way on -- but never into a tunnel or onto a bridge or half-pipe (then less far)
+    let far = Math.round(CELL * 0.9 / T.SP);
+    for (let o = 1; o <= far; o++) {
+      const j = mod(k.idx + o, T.N);
+      if (T.wall[j] < 1e8 || T.rail[j] || (T.tilt && T.tilt[j])) { far = Math.max(0, o - Math.round(6 / T.SP)); break; }
+    }
+    k.fly = { a: k.idx, b: k.idx + far, t: 0, lat: k.lat, y0: k.ay, twist: true };
     k.air = true; k.airT = 0; k.vy = 0; k.drift = 0; k.hopping = false; k.spin = 0; k.boost = 0;
     if (k.pi != null) { sfxTwist(); say(k, 'WHOOOA!', 1.4); }
   }
@@ -4596,11 +4622,13 @@
     { name: 'JUMPS & RIDES', color: '#ff9ad6', brushes: ['jump', 'bounce', 'cannon', 'portal', 'tunnel', 'wall'] },
     { name: 'MUD & ICE', color: '#8fe36b', brushes: ['mud', 'ice'] },
     { name: 'DECORATE', color: '#c9a0ff', brushes: ['props'] },
+    { name: 'WATCH OUT!', color: '#ff8a5c', brushes: HAZ_SLOTS },     // the track's world's own hazards
   ];
   const BRUSHES = BRUSH_GROUPS.flatMap((g) => g.brushes);
   // the short name on each card, and what the piece does (under the cards)
   const BRUSH_CARD = { road: 'ROAD', erase: 'RUB OUT', boost: 'BOOST', items: 'ITEMS', coins: 'COINS', jump: 'JUMP', bounce: 'BOUNCE',
-                       cannon: 'CANNON', portal: 'PORTALS', tunnel: 'TUNNEL', wall: 'WALL RIDE', mud: 'MUD', ice: 'ICE', props: 'BIG THINGS' };
+                       cannon: 'CANNON', portal: 'PORTALS', tunnel: 'TUNNEL', wall: 'WALL RIDE', mud: 'MUD', ice: 'ICE', props: 'BIG THINGS',
+                       hazA: 'HAZARD', hazB: 'HAZARD', hazC: 'HAZARD' };
   const BRUSH_DOES = { boost: 'ZOOM! A BURST OF SPEED', items: 'A ROW OF ITEM BOXES TO DRIVE THROUGH', coins: 'A LINE OF KOALA COINS TO GRAB',
                        jump: 'A RAMP: HOP AT THE TOP FOR A TRICK', mud: 'STICKY MUD SLOWS YOU DOWN', ice: 'SLIPPY ICE: HARD TO TURN ON',
                        tunnel: 'DRIVE THROUGH A TUNNEL' };
@@ -4751,7 +4779,8 @@
     sfxSelect();
   }
   function edBrush(d) {
-    ed.brush = BRUSHES[mod(BRUSHES.indexOf(ed.brush) + d, BRUSHES.length)];
+    do ed.brush = BRUSHES[mod(BRUSHES.indexOf(ed.brush) + d, BRUSHES.length)];
+    while (HAZ_SLOTS.includes(ed.brush) && !slotHaz(edTrack().theme, ed.brush));
     sfxSelect();
   }
   function edTest() {
@@ -5437,7 +5466,30 @@
     }
   }
 
+  // little pictures of the hazards, for the builder's cards and map
+  function hazIcon(kind, x, y) {
+    const g = hctx, circ = (cx, cy, r, c) => { g.beginPath(); g.arc(cx, cy, r, 0, TAU); g.fillStyle = c; g.fill(); };
+    if (kind === 'haybale') { rr(x - 7, y - 5, 14, 10, 3); g.fillStyle = '#e8c860'; g.fill(); g.fillStyle = '#b08a3a'; g.fillRect(x - 3, y - 5, 1.5, 10); g.fillRect(x + 2, y - 5, 1.5, 10); }
+    else if (kind === 'scarecrow') { g.fillStyle = '#8a5a3a'; g.fillRect(x - 0.7, y - 4, 1.4, 11); g.fillRect(x - 7, y - 2, 14, 1.4); g.fillStyle = '#d0453a'; g.fillRect(x - 2.5, y - 3, 5, 5); circ(x, y - 5, 2.2, '#f0dca0'); g.fillStyle = '#d8b060'; g.fillRect(x - 3.5, y - 7.5, 7, 1.4); }
+    else if (kind === 'crab') { g.beginPath(); g.ellipse(x, y + 1, 6, 3.5, 0, 0, TAU); g.fillStyle = '#e8452c'; g.fill(); circ(x - 6.5, y - 1, 1.8, '#e8452c'); circ(x + 6.5, y - 1, 1.8, '#e8452c'); circ(x - 2, y - 3.5, 1.4, '#ffffff'); circ(x + 2, y - 3.5, 1.4, '#ffffff'); }
+    else if (kind === 'sandcastle') { g.fillStyle = '#e8c88a'; g.fillRect(x - 6, y - 1, 12, 7); g.fillRect(x - 6, y - 5, 3, 4); g.fillRect(x + 3, y - 5, 3, 4); g.fillRect(x - 1.5, y - 7, 3, 6); g.fillStyle = '#ff5c5c'; g.fillRect(x, y - 9, 2.5, 1.5); }
+    else if (kind === 'snowball') { circ(x, y, 6, '#ffffff'); circ(x + 2, y - 1, 1.5, '#dce8f4'); circ(x - 2.5, y + 2, 1.2, '#dce8f4'); }
+    else if (kind === 'blizzard' || kind === 'tornado') {
+      g.strokeStyle = kind === 'tornado' ? '#d8b890' : '#ffffff'; g.lineWidth = 2; g.lineCap = 'round';
+      [[7, -6], [5.5, -3], [4, 0], [2.5, 3], [1, 6]].forEach(([w, dy], k) => { g.beginPath(); g.moveTo(x - w + k * 0.5, y + dy); g.lineTo(x + w + k * 0.5, y + dy); g.stroke(); });
+      g.lineCap = 'butt';
+    }
+    else if (kind === 'gumball') { circ(x, y, 6, '#ff5c8f'); circ(x - 2, y - 2, 1.6, '#ffffff'); }
+    else if (kind === 'gumdrop') { g.beginPath(); g.arc(x, y + 4, 6.5, PI, 0); g.closePath(); g.fillStyle = '#4ff0ff'; g.fill(); g.fillStyle = '#ffffff'; g.fillRect(x - 2, y - 0.5, 1.2, 1.2); g.fillRect(x + 2, y + 1.5, 1.2, 1.2); }
+    else if (kind === 'meteor') { g.strokeStyle = '#ffb02e'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(x + 7, y - 7); g.lineTo(x + 1, y - 1); g.stroke(); circ(x - 1, y + 1, 4.5, '#ff7a2e'); circ(x - 1.5, y + 1.5, 2.5, '#6a4a3a'); }
+    else if (kind === 'asteroid') { circ(x, y, 5.5, '#8a8094'); circ(x - 2, y - 1.5, 1.5, '#6a6074'); circ(x + 2.5, y + 2, 1.2, '#6a6074'); }
+    else if (kind === 'tumbleweed') { g.strokeStyle = '#b08850'; g.lineWidth = 1.2; for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(x, y, 6, 2.5 + k, k * 0.8, 0, TAU); g.stroke(); } }
+    else if (kind === 'cactus') { g.fillStyle = '#4f9a4a'; rr(x - 1.8, y - 7, 3.6, 14, 1.8); g.fill(); rr(x + 1.5, y - 1, 4, 2.2, 1); g.fill(); rr(x + 3.5, y - 5, 2.2, 6, 1.1); g.fill(); rr(x - 5.5, y - 3, 4, 2.2, 1); g.fill(); rr(x - 5.5, y - 6, 2.2, 5, 1.1); g.fill(); circ(x, y - 7, 1.3, '#ff7ab8'); }
+  }
   const brushIcon = {
+    hazA: (x, y) => hazIcon(slotHaz(edTrack().theme, 'hazA'), x, y),
+    hazB: (x, y) => hazIcon(slotHaz(edTrack().theme, 'hazB'), x, y),
+    hazC: (x, y) => hazIcon(slotHaz(edTrack().theme, 'hazC'), x, y),
     road: (x, y) => { hctx.fillStyle = '#565c68'; hctx.fillRect(x - 7, y - 3, 14, 6); hctx.fillStyle = '#ffe14f'; hctx.fillRect(x - 5, y - 0.5, 4, 1); hctx.fillRect(x + 1, y - 0.5, 4, 1); },
     boost: (x, y) => { hctx.beginPath(); hctx.arc(x, y, 6, 0, TAU); hctx.fillStyle = '#ff7a1e'; hctx.fill(); text('»', x, y, 10, '#fff36b', 'center'); },
     jump: (x, y) => { hctx.beginPath(); hctx.arc(x, y, 6, 0, TAU); hctx.fillStyle = '#4fd0ff'; hctx.fill(); text('▲', x, y, 8, '#ffffff', 'center'); },
@@ -5565,6 +5617,9 @@
 
     // The pieces: a tab for each group, the open group's pieces as cards with their names,
     // and what the chosen one does underneath (like Marble Rumble's piece picker)
+    // (WATCH OUT! shows only the hazards this track's world has)
+    const shown = (g) => g.brushes.filter((b) => !HAZ_SLOTS.includes(b) || slotHaz(t.theme, b));
+    if (HAZ_SLOTS.includes(ed.brush) && !slotHaz(t.theme, ed.brush)) ed.brush = 'hazA';
     const curG = BRUSH_GROUPS.find((g) => g.brushes.includes(ed.brush)) || BRUSH_GROUPS[0];
     groupBrush[curG.name] = ed.brush;
     const PW = GS * GW, TY = 201, TH = 12, TG = 2;
@@ -5581,7 +5636,7 @@
       hudButtons.push({ x: tabX, y: TY, w, h: TH + 2, fn: () => {
         if (on) return;
         const last = groupBrush[g.name];
-        ed.brush = last && g.brushes.includes(last) ? last : g.brushes[0];
+        ed.brush = last && shown(g).includes(last) ? last : shown(g)[0];
         sfxSelect();
       } });
       tabX += w + TG;
@@ -5590,13 +5645,14 @@
     rr(GX - 2, CY - 1, PW + 4, CH + 2, 5);
     hctx.fillStyle = 'rgba(12,16,48,0.78)'; hctx.fill();
     hctx.lineWidth = 1; hctx.strokeStyle = curG.color; hctx.stroke();
-    curG.brushes.forEach((b, k) => {
+    shown(curG).forEach((b, k) => {
       const x = GX + k * (CW + CG), sel = ed.brush === b;
       rr(x + 1, CY + 1, CW - 2, CH - 2, 4);
       hctx.fillStyle = sel ? 'rgba(255,225,79,0.3)' : 'rgba(255,255,255,0.07)'; hctx.fill();
       hctx.lineWidth = sel ? 2 : 1; hctx.strokeStyle = sel ? '#ffe14f' : 'rgba(255,255,255,0.3)'; hctx.stroke();
       hctx.save(); hctx.translate(x + CW / 2, CY + 10); brushIcon[b](0, 0); hctx.restore();
-      text(BRUSH_CARD[b], x + CW / 2, CY + 22, 6, sel ? '#ffe14f' : '#ffffff', 'center');
+      const hz = slotHaz(t.theme, b);
+      text(hz ? HAZARDS[hz].name : BRUSH_CARD[b], x + CW / 2, CY + 22, hz && HAZARDS[hz].name.length > 9 ? 5.5 : 6, sel ? '#ffe14f' : '#ffffff', 'center');
       hudButtons.push({ x, y: CY, w: CW, h: CH, fn: () => { ed.brush = b; sfxSelect(); } });
     });
     const tips = {
@@ -5609,6 +5665,8 @@
       cannon: ['CANNON: TAP THE ROAD', 'BOOM! IT SHOOTS YOU 3 SQUARES ON'],
       wall: ['ANTI-GRAVITY WALL: DRAG ALONG THE ROAD', 'TAP A WALL TO SWAP SIDES (' + (ed.wall === 'wallL' ? 'NOW: LEFT' : 'NOW: RIGHT') + ')'],
     };
+    const hzSel = slotHaz(t.theme, ed.brush);
+    if (hzSel) tips[ed.brush] = [HAZARDS[hzSel].name + ': TAP OR DRAG ON THE ROAD', HAZ_DOES[HAZARDS[hzSel].type]];
     const tip = tips[ed.brush] || [BRUSH_NAME[ed.brush] + ': TAP OR DRAG ON THE ROAD', (BRUSH_DOES[ed.brush] ? BRUSH_DOES[ed.brush] + '. ' : '') + 'TAP AGAIN TO TAKE IT OFF'];
     text(tip[0], GX, 254, 8.5, '#5ff3ff');
     text(tip[1], GX, 265, 7, '#ffffff');
