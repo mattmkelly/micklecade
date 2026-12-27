@@ -237,12 +237,55 @@
   // DRUMS: five drums down a long run. Each launch is exact, so a bounce always lands on the next
   // drum (and a miss just rolls into it). Bigger drums: a deeper BOOM and a higher bounce.
   const DRUM_GAP = 6, DRUM_B = [4, 10, 16, 22, 28], DRUM_VY = [8, 10, 12, 10, 8.5];
-  const DRUM_R = [2.1, 2.45, 2.8, 2.45, 2.2], DRUM_COL = [0xff3b5c, 0x3b82ff, 0xffc21a, 0x22c55e, 0xa855f7];
+  const DRUM_R = [2.15, 2.35, 2.6, 2.35, 2.2], DRUM_COL = [0xff3b5c, 0x3b82ff, 0xffc21a, 0x22c55e, 0xa855f7];
+  const drumHole = (k) => DRUM_R[k] * 2 + 0.5;     // how much track each drum takes
+  // A little drum kit: snare, high tom, big bass drum, low tom, and a snare with a cymbal crash.
+  let noiseBuf = null;
+  function noise(dur, vol, filter, freq, q, delay = 0) {
+    if (!noiseBuf) {
+      noiseBuf = audioCtx.createBuffer(1, audioCtx.sampleRate, audioCtx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    const src = audioCtx.createBufferSource(), f = audioCtx.createBiquadFilter(), g = audioCtx.createGain();
+    src.buffer = noiseBuf; f.type = filter; f.frequency.value = freq; f.Q.value = q;
+    src.connect(f); f.connect(g); g.connect(audioCtx.destination);
+    const t0 = audioCtx.currentTime + delay;
+    g.gain.setValueAtTime(vol, t0);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur);
+  }
+  // a drum body: a sine that thumps down to its note (the skin stretching) and rings out
+  function thump(f0, f1, dur, vol) {
+    const osc = audioCtx.createOscillator(), g = audioCtx.createGain(), t0 = audioCtx.currentTime;
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0, t0);
+    osc.frequency.exponentialRampToValueAtTime(f1, t0 + 0.07);
+    osc.connect(g); g.connect(audioCtx.destination);
+    g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    osc.start(t0); osc.stop(t0 + dur);
+  }
   function drumHit(k, vol = 0.32) {
-    const f = 150 - DRUM_VY[k] * 7;          // big drum, low note
-    sweep(f * 1.6, f * 0.45, 0.32, 'sine', vol);
-    sweep(f * 3.2, f * 1.2, 0.09, 'triangle', vol * 0.45);
-    beep(f * 5.1, 0.05, 'square', vol * 0.08);
+    if (!audioCtx) return;
+    if (k === 0 || k === 4) {
+      // snare: a tight tone plus the rattle of the wires
+      thump(330, 190, 0.16, vol * 0.8);
+      noise(0.22, vol * 0.7, 'bandpass', 3200, 0.7);
+      noise(0.08, vol * 0.5, 'highpass', 6000, 0.5);
+      if (k === 4) { noise(1.3, vol * 0.35, 'highpass', 7000, 0.4, 0.01); noise(0.9, vol * 0.25, 'bandpass', 4500, 1.2, 0.01); }   // CRASH!
+    } else if (k === 2) {
+      // the big bass drum: a deep BOOM with a soft beater click
+      thump(150, 48, 0.6, vol * 1.3);
+      thump(90, 40, 0.35, vol * 0.6);
+      noise(0.025, vol * 0.4, 'lowpass', 2500, 0.7);
+    } else {
+      // toms: round and pitched, the high one first
+      const f = k === 1 ? 175 : 115;
+      thump(f * 1.7, f, 0.45, vol);
+      noise(0.05, vol * 0.3, 'bandpass', 1500, 0.8);
+    }
   }
   const xylo = { song: 0, pos: 0, races: 0 };
   function xyloReset() { xylo.song = xylo.races++ % XYLO_SONGS.length; xylo.pos = 0; }
@@ -753,7 +796,7 @@
       // a bed against the side wall
       const bed = new THREE.Group();
       bed.add(mesh(GEO.box, dmat({ color: 0x8a5a30 }), 0, G0 + 12, 0, 130, 24, 210));
-      bed.add(mesh(GEO.box, dmat({ color: 0x5aa0ff }), 0, G0 + 30, 15, 134, 14, 180));
+      bed.add(mesh(GEO.box, dmat({ color: 0x5aa0ff }), 0, G0 + 30, 16.5, 134, 14, 183));   // overhangs the frame's foot: flush ends flickered
       bed.add(mesh(GEO.box, dmat({ color: 0xffffff }), 0, G0 + 32, -82, 90, 14, 34));
       bed.add(mesh(GEO.box, dmat({ color: 0x8a5a30 }), 0, G0 + 50, -106, 134, 100, 8));
       bed.rotation.y = Math.PI / 2;
@@ -1181,8 +1224,15 @@
     if (pl.type === 'drums') {
       const at = (u) => fr(0, 0, -h + 5 * S * u, 0, 1, HW);
       const uOf = (b) => (b + h) / (5 * S);
-      return { sweeps: [{ n: 1, at, glass: true, wallH: 3.9 }], path: at,
-        pillars: [at(uOf(-2.5)), at(uOf(19)), at(uOf(34.5))],
+      // the visible floor stops round each drum (a deck with a round hole fills it), but it is still
+      // solid there, so the skin sits flush with nothing to flicker against
+      const sweeps = [];
+      let from = -h;
+      const seg = (b0, b1, hideFloor) => sweeps.push({ n: 1, at: (u) => fr(0, 0, b0 + (b1 - b0) * u, 0, 1, HW), glass: true, wallH: 3.9, hideFloor });
+      DRUM_B.forEach((b, k) => { seg(from, b - drumHole(k) / 2, false); seg(b - drumHole(k) / 2, b + drumHole(k) / 2, true); from = b + drumHole(k) / 2; });
+      seg(from, 4 * S + h, false);
+      return { sweeps, path: at,
+        pillars: [at(uOf(-2.5)), at(uOf(34.5))],   // only where no drum hangs down
         star: fr(0, 1.7, 12, 0, 1, HW),
         pads: DRUM_B.map((b, k) => ({ a0: -HW, a1: HW, b0: b - 1.7, b1: b + 1.7, bounce: DRUM_VY[k], drum: k, exact: true,
           speed: DRUM_GAP / (2 * DRUM_VY[k] / GRAVITY) })) };
@@ -1446,9 +1496,11 @@
         if (!sw.noFloor) for (let j = 0; j < pr0.length - 1; j++) {
           const a0 = P(f0, pr0[j][0], pr0[j][1], 0), a1 = P(f1, pr1[j][0], pr1[j][1], 0);
           const b1 = P(f1, pr1[j + 1][0], pr1[j + 1][1], 0), b0 = P(f0, pr0[j + 1][0], pr0[j + 1][1], 0);
-          pushQuad(floor, a0, a1, b1, b0);
           const u0 = (pr0[j][0] + 1) / 2, u1 = (pr0[j + 1][0] + 1) / 2;
-          floorUV.push(u0, v0, u0, v1, u1, v1, u0, v0, u1, v1, u1, v0);
+          if (!sw.hideFloor) {   // hideFloor: solid but not drawn -- the piece draws its own
+            pushQuad(floor, a0, a1, b1, b0);
+            floorUV.push(u0, v0, u0, v1, u1, v1, u0, v0, u1, v1, u1, v0);
+          }
           quadTris(piece.tris, a0, a1, b1, b0, piece);
         }
         if (sw.roof) {
@@ -1474,7 +1526,7 @@
         if (!sw.noFloor) {
           const ul0 = P(f0, -1, -0.3, EDGE_R - 0.05), ul1 = P(f1, -1, -0.3, EDGE_R - 0.05);
           const ur0 = P(f0, 1, -0.3, EDGE_R - 0.05), ur1 = P(f1, 1, -0.3, EDGE_R - 0.05);
-          pushQuad(under, ul0, ur0, ur1, ul1);
+          if (!sw.hideFloor) pushQuad(under, ul0, ur0, ur1, ul1);
           for (const side of [-1, 1]) {
             const e0s = side < 0 ? e0 : pr0[pr0.length - 1][1], e1s = side < 0 ? e1 : pr1[pr1.length - 1][1];
             const prof0 = edgeProfile(f0, side, e0s), prof1 = edgeProfile(f1, side, e1s);
@@ -2257,47 +2309,92 @@
     },
 
     // eight rainbow bars, low note to high: each one rings when a marble rolls onto it.
-    // Five big drums set into the track: a skin flush with the floor, a gold hoop, and the shell
-    // hanging down under the track with criss-cross tension cords. A skin dips when it's hit.
+    // Five drums set into holes in the track, like a drum kit laid flat: a skin flush with the floor
+    // (with a star in the middle), a shiny hoop, a sparkly lacquered shell hanging under the track
+    // with chrome lugs and tension rods. A skin dips and lights up when it's hit.
     drums(piece, group, ghostMat) {
       const B = piece.B, q = quatOf(B), up = vecW(B, 0, 1, 0);
+      const flat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2);
       piece.drumHit = DRUM_B.map(() => 0);
       const skins = [];
-      if (!MAT.drumSkin) {
-        MAT.drumSkin = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-        MAT.drumHoop = new THREE.MeshStandardMaterial({ color: 0xffd24a, roughness: 0.3, metalness: 0.6 });
-        MAT.drumCord = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+      if (!MAT.drumHoop) {
+        MAT.drumHoop = new THREE.MeshStandardMaterial({ color: 0xe8eef8, roughness: 0.18, metalness: 0.85, emissive: 0x333a48 });
+        MAT.drumLug = new THREE.MeshStandardMaterial({ color: 0xdfe6f2, roughness: 0.2, metalness: 0.9, emissive: 0x2a3040 });
+        MAT.drumSkins = DRUM_COL.map((col) => new THREE.MeshStandardMaterial({ roughness: 0.7, emissive: 0xffffff, emissiveIntensity: 0,
+          map: canvasTexture(128, 128, (c) => {
+            const gr = c.createRadialGradient(64, 64, 10, 64, 64, 64);
+            gr.addColorStop(0, '#fffaf0'); gr.addColorStop(0.8, '#f6ecd8'); gr.addColorStop(1, '#d8c8a8');
+            c.fillStyle = gr; c.fillRect(0, 0, 128, 128);
+            c.fillStyle = '#' + new THREE.Color(col).getHexString();
+            c.beginPath();
+            for (let i = 0; i < 10; i++) { const an = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? 9 : 22; c.lineTo(64 + Math.cos(an) * rr, 64 + Math.sin(an) * rr); }
+            c.fill();
+            c.strokeStyle = 'rgba(0,0,0,0.08)'; c.lineWidth = 3; c.beginPath(); c.arc(64, 64, 40, 0, Math.PI * 2); c.stroke();
+          }) }));
+        MAT.drumShells = DRUM_COL.map((col) => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.3, metalness: 0.35,
+          clearcoat: 1, clearcoatRoughness: 0.08, map: canvasTexture(64, 64, (c) => {
+            // sparkle wrap with a white racing stripe
+            c.fillStyle = '#ffffff'; c.fillRect(0, 0, 64, 64);
+            for (let i = 0; i < 260; i++) { c.fillStyle = 'rgba(' + (Math.random() < 0.5 ? '255,255,255' : '120,120,140') + ',0.6)'; c.fillRect(Math.random() * 64, Math.random() * 64, 1, 1); }
+            c.fillStyle = 'rgba(255,255,255,0.9)'; c.fillRect(0, 26, 64, 5);
+          }) }));
       }
       DRUM_B.forEach((b, k) => {
-        const r = DRUM_R[k], c = toW(B, 0, 0, b), depth = 1.2 + DRUM_VY[k] * 0.12;
-        const skin = new THREE.Mesh(GEO.cyl, ghostMat || MAT.drumSkin);
-        skin.scale.set(r, 0.06, r); skin.quaternion.copy(q); skin.position.copy(c).addScaledVector(up, 0.035);
+        const r = DRUM_R[k], L = drumHole(k), c = toW(B, 0, 0, b), depth = 1.1 + DRUM_VY[k] * 0.12;
+        // the deck round the drum: the track's floor with a round hole cut in it
+        const sh = new THREE.Shape();
+        sh.moveTo(-HW, -L / 2); sh.lineTo(HW, -L / 2); sh.lineTo(HW, L / 2); sh.lineTo(-HW, L / 2); sh.closePath();
+        const hole = new THREE.Path(); hole.absarc(0, 0, r + 0.08, 0, Math.PI * 2, true); sh.holes.push(hole);
+        const dg = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: false, curveSegments: 40 });
+        dg.applyMatrix4(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 0, 1), new THREE.Vector3(0, -1, 0)));
+        const uv = dg.attributes.uv;
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, (uv.getX(i) + HW) / (2 * HW), uv.getY(i) / (2 * HW));
+        const deck = new THREE.Mesh(dg, ghostMat || floorMat('drums'));
+        deck.quaternion.copy(q); deck.position.copy(c);
+        deck.receiveShadow = !ghostMat;
+        group.add(deck);
+        const skin = new THREE.Mesh(GEO.cyl, ghostMat || MAT.drumSkins[k]);
+        skin.scale.set(r, 0.06, r); skin.quaternion.copy(q);
+        skin.position.copy(c).addScaledVector(up, -0.05);
         skin.receiveShadow = !ghostMat;
+        skin.userData.round = 'keep';   // keeps the cap's picture (the star) the right way round
         group.add(skin); skins.push(skin);
-        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.11, 8, 36), ghostMat || MAT.drumHoop);
-        hoop.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
-        hoop.position.copy(c).addScaledVector(up, 0.06);
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.1, 10, 48), ghostMat || MAT.drumHoop);
+        hoop.quaternion.copy(q).multiply(flat);
+        hoop.position.copy(c).addScaledVector(up, -0.03);
         group.add(hoop);
         if (ghostMat) return;
-        const shellMat = new THREE.MeshStandardMaterial({ color: DRUM_COL[k], roughness: 0.35, metalness: 0.15 });
-        const shell = new THREE.Mesh(GEO.cyl, shellMat);
-        shell.scale.set(r * 0.92, depth, r * 0.92); shell.quaternion.copy(q);
-        shell.position.copy(c).addScaledVector(up, -0.32 - depth / 2);
+        const shell = new THREE.Mesh(new THREE.CylinderGeometry(r, r, depth, 40, 1, true), MAT.drumShells[k]);
+        shell.material.side = THREE.DoubleSide;
+        shell.quaternion.copy(q);
+        shell.position.copy(c).addScaledVector(up, -0.05 - depth / 2);
         shell.castShadow = true;
+        shell.userData.round = 'keep';
         group.add(shell);
-        const low = new THREE.Mesh(new THREE.TorusGeometry(r * 0.94, 0.1, 8, 36), MAT.drumHoop);
-        low.quaternion.copy(hoop.quaternion); low.position.copy(c).addScaledVector(up, -0.32 - depth);
+        const bottom = new THREE.Mesh(new THREE.CircleGeometry(r, 40), MAT.drumShells[k]);
+        bottom.quaternion.copy(q).multiply(flat);
+        bottom.position.copy(c).addScaledVector(up, -0.05 - depth);
+        group.add(bottom);
+        const low = new THREE.Mesh(new THREE.TorusGeometry(r + 0.03, 0.09, 10, 48), MAT.drumHoop);
+        low.quaternion.copy(hoop.quaternion); low.position.copy(c).addScaledVector(up, -0.05 - depth);
         group.add(low);
-        // zig-zag cords round the shell
-        const NZ = 10;
-        for (let z = 0; z < NZ; z++) {
-          const t0 = z / NZ * Math.PI * 2, t1 = (z + 0.5) / NZ * Math.PI * 2, rr = r * 0.95;
-          const pA = toW(B, Math.cos(t0) * rr, -0.4, b + Math.sin(t0) * rr), pB = toW(B, Math.cos(t1) * rr, -0.24 - depth, b + Math.sin(t1) * rr);
-          const cord = new THREE.Mesh(GEO.cyl, MAT.drumCord);
-          cord.scale.set(0.04, pA.distanceTo(pB), 0.04);
-          cord.position.copy(pA).add(pB).multiplyScalar(0.5);
-          cord.quaternion.setFromUnitVectors(UP, pB.clone().sub(pA).normalize());
-          group.add(cord);
+        // chrome lugs round the shell, with a tension rod up to the top hoop and down to the bottom one
+        const NL = 8;
+        for (let z = 0; z < NL; z++) {
+          const an = (z + 0.5) / NL * Math.PI * 2, ca = Math.cos(an), sa = Math.sin(an);
+          const lug = new THREE.Mesh(GEO.sphere, MAT.drumLug);
+          lug.scale.set(0.14, 0.32, 0.14);
+          lug.position.copy(toW(B, ca * (r + 0.08), -0.05 - depth / 2, b + sa * (r + 0.08)));
+          lug.userData.round = 'keep';
+          group.add(lug);
+          for (const [y0, y1] of [[-0.12, -0.05 - depth / 2 + 0.25], [-0.05 - depth / 2 - 0.25, -depth + 0.02]]) {
+            const rod = new THREE.Mesh(GEO.cyl, MAT.drumLug);
+            rod.scale.set(0.035, y1 - y0, 0.035);
+            rod.quaternion.copy(q);
+            rod.position.copy(toW(B, ca * (r + 0.1), (y0 + y1) / 2, b + sa * (r + 0.1)));
+            rod.userData.round = 'keep';
+            group.add(rod);
+          }
         }
       });
       piece.obstacles.push({
@@ -2305,8 +2402,9 @@
         update(time, dt) {
           skins.forEach((sk, k) => {
             const h2 = piece.drumHit[k] = Math.max(0, piece.drumHit[k] - (dt || 0) * 3.5);
-            const dip = h2 * Math.cos(h2 * 14) * 0.16;
-            sk.position.copy(toW(B, 0, 0.035 - dip, DRUM_B[k]));
+            const dip = h2 * Math.cos(h2 * 14) * 0.14;
+            sk.position.copy(toW(B, 0, -0.05 - Math.abs(dip), DRUM_B[k]));
+            if (sk.material.emissiveIntensity !== undefined && MAT.drumSkins && sk.material === MAT.drumSkins[k]) sk.material.emissiveIntensity = h2 * 0.5;
           });
         },
       });
@@ -2834,7 +2932,7 @@
       const k = Math.sqrt(gravScale);
       if (pd.bounce) {
         // a drum catches you even as you bounce off the skin from a big drop
-        if (m.vel.y > (pd.drum !== undefined ? pd.bounce * 0.5 : 2) || dy > R + 0.3) continue;
+        if (m.vel.y > (pd.drum !== undefined ? pd.bounce * k * 0.9 : 2) || dy > R + 0.3) continue;
         const side = (m.vel.x * B.rx + m.vel.z * B.rz) * 0.5;
         m.vel.x += B.fx * (pd.speed * k - fwd) - B.rx * side;
         m.vel.z += B.fz * (pd.speed * k - fwd) - B.rz * side;
@@ -2842,6 +2940,7 @@
         m.grounded = false;
         m.airTime = COYOTE;
         pc.boing = 1;
+        if (pd.drum !== undefined) m.drumFly = new THREE.Vector3(B.fx, 0, B.fz);
         if (pd.drum !== undefined) { if (pc.drumHit) pc.drumHit[pd.drum] = 1; if (!m.ai || near(m)) drumHit(pd.drum, m.ai ? 0.14 : 0.32); }
         else if (!m.ai || near(m)) sfxBoing();
         continue;
@@ -3234,6 +3333,10 @@
     if (raceTime > 0 && !m.finished) {
       const ctrl = tmpV.copy(m.input).multiplyScalar(ACCEL * (icy ? 0.12 : g ? 1 : AIR_CONTROL));
       if (g) ctrl.projectOnPlane(m.groundN);
+      // flying off a drum, pushing ahead or back doesn't count (side to side still does), so every
+      // bounce lands on the next drum
+      if (g) m.drumFly = null;
+      else if (m.drumFly) ctrl.addScaledVector(m.drumFly, -ctrl.dot(m.drumFly));
       // past top pushing speed, only pushes that slow you down still count
       const hs = Math.hypot(m.vel.x, m.vel.z);
       if (hs > PUSH_MAX && ctrl.dot(m.vel) > 0) ctrl.addScaledVector(m.vel, -ctrl.dot(m.vel) / m.vel.lengthSq());
