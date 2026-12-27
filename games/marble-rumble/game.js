@@ -1051,7 +1051,9 @@
       const path = (t) => t < 0.25 ? lead(t / 0.25) : t < 0.75 ? ring((t - 0.25) / 0.5) : exit((t - 0.75) / 0.25);
       // the turns have glass walls in every world, so you can watch the marble wind down from the side
       return { sweeps: [{ n: 10, at: lead }, { n: 44 * T, at: ring, glass: true }, { n: 10, at: exit }], path,
-        pillars: [lead(0.3), exit(0.75)], star: ring(0.5) };
+        pillars: [lead(0.3), exit(0.75)], star: ring(0.5),
+        // a speed pad at the front sends everyone in rolling, so nobody stalls at the way in
+        pads: [{ a0: -HW, a1: HW, b0: -3.7, b1: -1.9, speed: 11 }] };
     }
     if (pl.type === 'fork') {
       // opens wide, splits in two -- a walled safe lane with a hump, or a skinny wall-less
@@ -2956,7 +2958,10 @@
       return;
     }
     if (here.ride || here.coast) return;
-    const look = Math.min(path.length - 1, bi + 4);
+    // the spiral and corkscrew path has only a few points a turn, so four ahead is already the far side of
+    // the turn a level down: aiming there drove them into the wall (then hopping over it). Aim at the next one.
+    const winding = here.piece.pl.type === 'spiral' || here.piece.pl.type === 'corkscrew';
+    const look = Math.min(path.length - 1, bi + (winding ? 1 : 4));
     const tgt = path[look];
     m.laneTimer -= dt;
     if (m.laneTimer < 0) { m.lane = (Math.random() - 0.5) * 2.6; m.laneTimer = 1.5 + Math.random() * 2.5; }
@@ -2992,7 +2997,7 @@
     m.input.copy(dv).multiplyScalar(m.rc.accel * (0.5 + 0.5 * aiScale));
     // stuck behind something? hop, and after a while start the piece again
     if (raceTime > 0 && vh.length() < 0.6) m.stuck += dt; else m.stuck = Math.max(0, m.stuck - dt);
-    if (m.stuck > 1.2 && m.grounded && Math.random() < 0.05) m.jump = true;
+    if (m.stuck > 1.2 && m.grounded && !winding && Math.random() < 0.05) m.jump = true;
     if (m.stuck > 5) respawn(m);
   }
 
@@ -4512,7 +4517,7 @@
     get pieces() { return pieces; }, marbles, player, stepMarble, spawnAt, toW, R, S, HW,
     set mode(v) { mode = v; }, get mode() { return mode; },
     race(types) { lay = layout(types); raceKind = 'custom'; startRace(); intro = null; stopDancing(); },
-    frame(dt) { frame(dt, performance.now()); }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
+    frame(dt) { frame(dt, performance.now()); }, get path() { return path; }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
   };
   uiReady = true;
   setMode('menu');
