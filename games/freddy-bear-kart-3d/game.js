@@ -3003,6 +3003,8 @@
     stackGroups.forEach((g) => { scene.remove(g); g.userData.m.dispose(); });
     stackGroups.length = 0;
     looseMesh.visible = false; looseMesh.count = 0;
+    warnSprites.forEach((w) => scene.remove(w));
+    warnSprites.length = 0;
     balls.forEach((b) => scene.remove(b.mesh));
     puddles.forEach((p) => scene.remove(p.mesh));
     balls.length = puddles.length = 0;
@@ -3104,7 +3106,7 @@
     musicTempo = 1;
   }
 
-  function say(k, msg, t = 1.6) { k.msg = msg; k.msgT = t; }
+  function say(k, msg, t = 1.6) { k.msg = msg; k.msgT = t; k.msg2 = ''; }
 
   function locate(k) {
     const T = world;
@@ -3262,6 +3264,8 @@
   function aiBattle(k, dt) {
     const T = world, A = T.arena, fx = Math.sin(k.h), fz = Math.cos(k.h);
     k.laneT -= dt;
+    if (k.spareT > 0) k.spareT -= dt;
+    const spared = (o) => k.spareT > 0 && o === k.spare;
     const g0 = k.goal;
     const coinGone = g0 && g0.coin && !race.loose.includes(g0.coin);
     if (k.laneT <= 0 || !g0 || coinGone || (g0.box && g0.box.t > 0) || (g0.kart && (g0.kart.balloons <= 0 || g0.kart.rescue > 0))) {
@@ -3272,7 +3276,7 @@
         k.laneT = rand(0.8, 1.8);
         if (k.item && Math.random() < 0.6) {
           for (const o of race.karts) {
-            if (o === k || o.rescue > 0 || o.score < 3) continue;
+            if (o === k || o.rescue > 0 || o.score < 3 || spared(o)) continue;
             const d = ((o.x - k.x) ** 2 + (o.z - k.z) ** 2) / (1 + o.score * 0.15) * (o.pi != null ? 1.3 : 1);
             if (d < bd) { bd = d; best = { kart: o }; }
           }
@@ -3299,7 +3303,7 @@
         if (!best || (k.item && Math.random() < 0.85) || Math.random() < 0.2) {
           bd = Infinity;
           for (const o of race.karts) {
-            if (o === k || o.balloons <= 0 || o.rescue > 0) continue;
+            if (o === k || o.balloons <= 0 || o.rescue > 0 || spared(o)) continue;
             const d = (o.x - k.x) ** 2 + (o.z - k.z) ** 2 * (o.pi != null ? 1.3 : 1);
             if (d < bd) { bd = d; best = { kart: o }; }
           }
@@ -3866,7 +3870,9 @@
     }
   }
 
-  function bonk(k, by) {
+  // who hit you, and with what (the line under the big message)
+  const HIT_BY = { boost: ' ZOOMED INTO YOU!', tiny: ' SQUASHED YOU!', honey: "'S HONEY GOT YOU!", snowball: "'S SNOWBALL GOT YOU!" };
+  function bonk(k, by, why) {
     if (k.safe > 0 || k.finished || k.rescue > 0 || k.outT > 0) return false;
     if (k.shield > 0) {
       k.shield = 0; k.safe = 1;
@@ -3883,6 +3889,11 @@
     if (nearView(k)) burst(k.x, k.ay + 1.5, k.z, [0xffe14f, 0xffffff, 0xff9a2e], 14);
     if (k.pi != null || (by && by.pi != null)) sfxSpin();
     if (k.pi != null && !race.demo && !race.coinMode) say(k, 'WHOA!', 0.9);
+    if (by && by !== k) {
+      if (k.pi != null && !race.demo && HIT_BY[why]) { k.msg2 = RACERS[by.ri].name + HIT_BY[why]; k.msgT = Math.max(k.msgT, 1.8); }
+      // a computer racer that got you goes after someone else for a while (no picking on one player)
+      if (by.pi == null && race.battle) { by.spare = k; by.spareT = 8; by.goal = null; by.laneT = 0; }
+    }
     return true;
   }
 
@@ -4057,7 +4068,7 @@
       b.mesh.rotation.x += dt * 12;
       for (const k of race.karts) {
         if (k !== b.owner && k.rescue <= 0 && Math.abs(k.ay - y) < 2 && (k.x - x) ** 2 + (k.z - z) ** 2 < 5.5) {
-          bonk(k, b.owner); gone = true;
+          bonk(k, b.owner, 'snowball'); gone = true;
           burst(x, y + 0.8, z, [0xffffff, 0xdcefff], 10, { size: 0.35 });
           break;
         }
@@ -4070,7 +4081,7 @@
       let gone = p.age > 40;
       for (const k of race.karts) {
         if (k === p.owner && p.age < 1.5) continue;
-        if (!k.air && Math.abs(k.ay - p.y) < 1.5 && (k.x - p.x) ** 2 + (k.z - p.z) ** 2 < 5) { if (bonk(k, p.owner)) { gone = true; break; } }
+        if (!k.air && Math.abs(k.ay - p.y) < 1.5 && (k.x - p.x) ** 2 + (k.z - p.z) ** 2 < 5) { if (bonk(k, p.owner, 'honey')) { gone = true; break; } }
       }
       if (gone) { scene.remove(p.mesh); puddles.splice(i, 1); }
     }
@@ -4136,6 +4147,30 @@
   }
   const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion(), _Y = new THREE.Vector3(0, 1, 0), _Z = new THREE.Vector3(0, 0, 1);
   const _sd = [0, 0, 0, 0], _cd = [0, 0, 0, 0], _ld = [0, 0, 0, 0];
+  // In a battle, a kart that's boosting wears a flashing warning sign: it can knock you about
+  // (your own sign is drawn only for the other player, like your balloons)
+  const warnMat = new THREE.SpriteMaterial({ map: canvasTex(128, 128, (g) => {
+    g.lineJoin = 'round';
+    g.beginPath(); g.moveTo(64, 10); g.lineTo(120, 112); g.lineTo(8, 112); g.closePath();
+    g.fillStyle = '#ffe14f'; g.fill(); g.lineWidth = 12; g.strokeStyle = '#ff3b3b'; g.stroke();
+    g.fillStyle = '#1c1c22'; g.font = '900 72px Arial Black, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('!', 64, 76);
+  }), transparent: true, depthWrite: false });
+  const warnSprites = [];
+  function showWarn(k) {
+    const on = race.battle && race.state === 'go' && k.boost > 0 && k.model.g.visible && k.rescue <= 0;
+    if (!on && !k.warn) return;
+    if (!k.warn) {
+      k.warn = new THREE.Sprite(warnMat);
+      if (k.pi != null) k.warn.layers.set(1 + k.pi);
+      scene.add(k.warn); warnSprites.push(k.warn);
+    }
+    k.warn.visible = on;
+    if (!on) return;
+    const pulse = 2.3 + Math.abs(Math.sin(race.t * 9)) * 0.6;
+    k.warn.scale.set(pulse, pulse, 1);
+    k.warn.position.set(k.x, k.ay + 4.4 * k.tinyS, k.z);
+  }
   function showKart(k, dt) {
     const m = k.model, T = world, i = k.idx;
     if (!k.wd) k.wd = [0, 0, 0];
@@ -4175,6 +4210,7 @@
     m.wheels.forEach((w) => { w.rotation.y = -k.steer * 0.45; });
     pose(m, race.t - k.finishT, k.finished && !race.demo, -0.1 - 0.5 * clamp(k.v / 50, 0, 1));
     m.flame.visible = k.boost > 0;
+    if (race && race.battle) showWarn(k);
     if (m.flame.visible) m.flame.scale.y = 1.1 + Math.random() * 0.8;
     m.bubble.visible = k.shield > 0 && (k.shield > 2 || Math.floor(k.shield * 8) % 2 === 0);
     m.g.visible = k.rescue > 0 || !!k.fly || !(k.safe > 0 && k.spin <= 0 && Math.floor(k.safe * 10) % 2 === 0);
@@ -4291,8 +4327,14 @@
       const reach = 2.5 * (a.tinyS + b.tinyS) / 2;
       if (d > reach || d < 0.001 || Math.abs(a.ay - b.ay) > 1.5 || a.rescue > 0 || b.rescue > 0) continue;
       // a full-size kart bumping a shrunk one spins it (and in a battle, so does a boosting one)
-      if (a.tiny > 0 && b.tiny <= 0) bonk(a, b); else if (b.tiny > 0 && a.tiny <= 0) bonk(b, a);
-      else if (r.battle && r.state === 'go') { if (a.boost > 0 && b.boost <= 0) bonk(b, a); else if (b.boost > 0 && a.boost <= 0) bonk(a, b); }
+      if (a.tiny > 0 && b.tiny <= 0) bonk(a, b, 'tiny'); else if (b.tiny > 0 && a.tiny <= 0) bonk(b, a, 'tiny');
+      else if (r.battle && r.state === 'go' && r.t > 1.5) {
+        // a boosting kart only counts when it really drives at you (not just brushing past you, and
+        // not the rocket start); the one hit is told who did it
+        const at = (p, q) => (Math.sin(p.h) * (q.x - p.x) + Math.cos(p.h) * (q.z - p.z)) / d > 0.35;
+        if (a.boost > 0 && b.boost <= 0 && at(a, b)) bonk(b, a, 'boost');
+        else if (b.boost > 0 && a.boost <= 0 && at(b, a)) bonk(a, b, 'boost');
+      }
       // the heavier kart moves less (a truck shoves a bubble kart out of the way)
       const wa = a.def.weight || 1, wb = b.def.weight || 1, over = reach - d;
       const pa = over * wb / (wa + wb), pb = over * wa / (wa + wb);
@@ -5343,7 +5385,26 @@
     } else if (k.msgT > 0) {
       hctx.globalAlpha = Math.min(1, k.msgT * 3);
       text(k.msg, x0 + w / 2, cy, 30 * s, '#ffe14f', 'center', '#120b28');
+      if (k.msg2) text(k.msg2, x0 + w / 2, cy + 26 * s, 13 * s + 1, '#ffffff', 'center', '#120b28');
       hctx.globalAlpha = 1;
+    }
+    // a battle: someone boosting your way -- LOOK OUT!, and which way they're coming from
+    if (r.battle && r.state === 'go' && !k.finished && k.rescue <= 0) {
+      let near = null, nd = 30 * 30;
+      for (const o of r.karts) {
+        if (o === k || o.boost <= 0 || o.rescue > 0) continue;
+        const dx = k.x - o.x, dz = k.z - o.z, d2 = dx * dx + dz * dz;
+        if (d2 > nd || Math.abs(o.ay - k.ay) > 3) continue;
+        if ((Math.sin(o.h) * dx + Math.cos(o.h) * dz) / Math.sqrt(d2) < 0.6) continue;     // (not heading for you)
+        near = o; nd = d2;
+      }
+      if (near && Math.floor(r.t * 6) % 3 !== 0) {
+        const rel = wrapAngle(Math.atan2(near.x - k.x, near.z - k.z) - k.cam.h);
+        const where = Math.abs(rel) > 2.2 ? 'BEHIND YOU!' : Math.abs(rel) < 0.7 ? 'IN FRONT!' : rel > 0 ? '\u25C0 ON YOUR LEFT' : 'ON YOUR RIGHT \u25B6';
+        const ly = y0 + h - 34 * s;
+        text('LOOK OUT! ' + RACERS[near.ri].name + ' IS ZOOMING AT YOU', x0 + w / 2, ly, 12 * s + 1, '#ff5c5c', 'center', '#120b28');
+        text(where, x0 + w / 2, ly + 14 * s, 11 * s + 1, '#ffe14f', 'center', '#120b28');
+      }
     }
     if (k.rescue > 0) {
       const a = clamp(1 - Math.abs(RESCUE_T - k.rescue - RESCUE_SWAP) / 0.3, 0, 1);
