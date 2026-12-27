@@ -97,6 +97,8 @@
                 tip: 'Pick a path! Safe and bumpy, or a skinny shortcut with a boost.' },
     cannon:   { name: 'CANNON', color: 0x64748b, star: true, len: 4, tall: 1,
                 tip: 'Roll in and... BOOM! Fly across to the landing deck.' },
+    seals:    { name: 'CIRCUS SEALS', color: 0x4f8fd8, star: true, len: 4, tall: 1,
+                tip: 'BOING! Three circus seals toss your marble from nose to nose!' },
     xylophone: { name: 'XYLOPHONE', color: 0xff5ab4, star: true, len: 2,
                 tip: 'Rainbow bars! Every bar you roll on plays the next note of a song.' },
     whirlpool: { name: 'WHIRLPOOL', color: 0x3b82f6, star: true, len: 2, dl: -2,
@@ -111,7 +113,7 @@
     { name: 'BASICS',       color: '#9fd8ff', row: 0, pieces: ['straight', 'left', 'right', 'down', 'up'] },
     { name: 'DOWNHILL',     color: '#7ee08a', row: 0, pieces: ['spiral', 'corkscrew', 'tube', 'whirlpool'] },
     { name: 'UPHILL',       color: '#ffcc33', row: 0, pieces: ['conveyor', 'trampoline', 'elevator'] },
-    { name: 'ZOOM & FLY',   color: '#5ff3ff', row: 0, pieces: ['boost', 'jump', 'loop', 'cannon', 'portal'] },
+    { name: 'ZOOM & FLY',   color: '#5ff3ff', row: 0, pieces: ['boost', 'jump', 'loop', 'cannon', 'seals', 'portal'] },
     { name: 'TRICKY TRACK', color: '#c8a8ff', row: 1, pieces: ['fork', 'halfpipe', 'plank', 'ice', 'tiles', 'seesaw'] },
     { name: 'MUSIC',        color: '#ff8ad8', row: 1, pieces: ['xylophone', 'drums'] },
     { name: 'OBSTACLES',    color: '#ff8a8a', row: 1, pieces: ['spinner', 'gates', 'bumpers', 'hammer', 'flippers', 'fan'] },
@@ -292,6 +294,24 @@
       thump(f * 1.7, f, 0.45, vol);
       noise(0.05, vol * 0.3, 'bandpass', 1500, 0.8);
     }
+  }
+  // CIRCUS SEALS: a springy pad, three seals in a row and a target to land on (all along the piece), how
+  // high a seal's nose is, how long one toss takes, and how fast you roll away at the end.
+  const SEAL_PAD = 0, SEAL_B = [6.5, 13, 19.5], SEAL_LAND = 25, SEAL_K = 0.4, SEAL_NOSE = 11.2 * SEAL_K, SEAL_T = 0.85, SEAL_OUT = 10;
+  const SEAL_STOPS = [[SEAL_PAD, 0], ...SEAL_B.map((b) => [b, SEAL_NOSE]), [SEAL_LAND, 0]];
+  // where toss number `leg` is after a fraction u of it: a true fall under gravity (space's low gravity
+  // just makes it slower, so the shape is the same in every world). Fills out = [b, y].
+  function sealArc(from, leg, u, out) {
+    const to = SEAL_STOPS[leg + 1];
+    out[0] = from[0] + (to[0] - from[0]) * u;
+    out[1] = from[1] + (to[1] - from[1]) * u + GRAVITY * SEAL_T * SEAL_T / 2 * u * (1 - u);
+    return out;
+  }
+  // a boing for each seal, higher every time, and an "arf arf!"
+  function sfxSeal(n, vol = 1) {
+    const f = [1, 1.26, 1.5][n];
+    sweep(200 * f, 800 * f, 0.26, 'sine', 0.14 * vol);
+    for (const d of [0.1, 0.25]) sweep(520 * f, 270 * f, 0.1, 'sawtooth', 0.05 * vol, d);
   }
   const xylo = { song: 0, pos: 0, races: 0 };
   function xyloReset() { xylo.song = xylo.races++ % XYLO_SONGS.length; xylo.pos = 0; }
@@ -1263,6 +1283,21 @@
       return { sweeps: [{ n: 1, at: run }, { n: 1, at: deck }], path, backstop: run(1),
         pillars: [run(0.4), deck(0.5)], star: air(0.5) };
     }
+    if (pl.type === 'seals') {
+      // plain track underneath; the way along is up over the seals' noses
+      const LEN = 4 * S, at = (u) => fr(0, 0, -h + LEN * u, 0, 1, HW), uOf = (b) => (b + h) / LEN, q = [0, 0];
+      const path = (t) => {
+        const b = -h + LEN * t;
+        if (b <= SEAL_PAD || b >= SEAL_LAND) return at(t);
+        let leg = 0;
+        while (b > SEAL_STOPS[leg + 1][0]) leg++;
+        const from = SEAL_STOPS[leg];
+        sealArc(from, leg, (b - from[0]) / (SEAL_STOPS[leg + 1][0] - from[0]), q);
+        return fr(0, q[1], b, 0, 1, HW, { ride: true });
+      };
+      sealArc(SEAL_STOPS[1], 1, 0.5, q);
+      return { sweeps: [{ n: 1, at }], path, pillars: [at(uOf(-1)), at(uOf(9.75)), at(uOf(25))], star: fr(0, q[1] - 0.4, q[0], 0, 1, HW) };
+    }
     if (pl.type === 'halfpipe') {
       // a U-shaped channel: flat track at both ends, curving up into tall swoopy sides in between
       const at = (u) => {
@@ -1586,6 +1621,67 @@
     const m = meshFrom(pos, MAT.blocks, true);
     m.geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     return m;
+  }
+
+  // ---------- The circus seals' shapes (made once, shared by every seal) ----------
+  const sealTilt = new THREE.Quaternion(), sealAxis = new THREE.Vector3(0, 0, 1);
+  let sealGeos = null;
+  function sealShapes() {
+    if (sealGeos) return sealGeos;
+    const TAU = Math.PI * 2, SKIN = 0x5d6f8a, TUM = 0xc3d0de, GOLD = 0xffd23f, WHITE = 0xffffff, INK = 0x15151a;
+    // glue coloured shapes into one: [geometry, colour, x, y, z, sx, sy, sz, turn about x, y, z]
+    const glue = (list) => {
+      const pos = [], nrm = [], col = [], c = new THREE.Color(), m = new THREE.Matrix4(), rot = new THREE.Quaternion(), e = new THREE.Euler();
+      for (const [geo, color, x, y, z, sx, sy = sx, sz = sx, rx = 0, ry = 0, rz = 0] of list) {
+        m.compose(new THREE.Vector3(x, y, z).multiplyScalar(SEAL_K), rot.setFromEuler(e.set(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz).multiplyScalar(SEAL_K));
+        const g = geo.index ? geo.toNonIndexed() : geo.clone();
+        g.applyMatrix4(m); c.set(color);
+        for (const v of g.attributes.position.array) pos.push(v);
+        for (const v of g.attributes.normal.array) nrm.push(v);
+        for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
+        g.dispose();
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      sharedGeo.add(g);          // (a rebuilt track keeps these)
+      return g;
+    };
+    const big = LITE ? GEO.ball : GEO.sphere, sm = GEO.bead, Z = 0.75;
+    const drums = [0xe0353a, 0x2f6fe0, 0x8a3fd0].map((color) => {
+      const list = [[GEO.cyl, color, 0, 1.15, 0, 3.5, 2.1, 3.5], [GEO.cyl, GOLD, 0, 2.2, 0, 3.55, 0.16, 3.55]];
+      for (const y of [0.25, 2.1]) list.push([GEO.torus, GOLD, 0, y, 0, 3.6, 3.6, 4.4, Math.PI / 2]);
+      for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; list.push([GEO.box, WHITE, Math.sin(a) * 3.45, 1.15, Math.cos(a) * 3.45, 0.75, 0.75, 0.2, 0, a, Math.PI / 4]); }
+      return glue(list);
+    });
+    const bodies = [0xffe14f, 0xff7ac0, 0x5cf07a].map((ruff) => {
+      const list = [
+        [big, SKIN, 0, 2.5, 0.6 + Z, 2.1, 3.0, 2.0], [big, TUM, 0, 2.5, 0.1 + Z, 1.65, 2.5, 1.85],
+        [big, SKIN, 0, 0.95, 1.6 + Z, 1.7, 1.0, 2.0],
+        [big, SKIN, 0, 5.1, 0.25 + Z, 1.3, 1.9, 1.3], [big, SKIN, 0, 6.8, 0.05 + Z, 1.4, 1.35, 1.4],
+        [big, SKIN, 0, 7.75, -0.45 + Z, 0.9, 1.0, 0.85],
+        [sm, 0xd8506a, 0, 7.45, -1.15 + Z, 0.34, 0.24, 0.24], [sm, INK, 0, 8.5, -0.75 + Z, 0.46, 0.4, 0.46]];
+      for (const sd of [-1, 1]) {
+        list.push([sm, SKIN, sd * 0.8, 1.2, 3.5 + Z, 0.55, 0.22, 1.25, -0.5, sd * 0.5, 0], [sm, TUM, sd * 0.38, 7.95, -0.95 + Z, 0.5, 0.48, 0.45],
+          [sm, INK, sd * 0.68, 7.05, -1.1 + Z, 0.3, 0.34, 0.24], [sm, WHITE, sd * 0.62, 7.2, -1.3 + Z, 0.1]);
+        for (let w = 0; w < 3; w++) list.push([GEO.box, WHITE, sd * 1.3, 7.75 + w * 0.2, -1.0 + Z, 1.2, 0.06, 0.06, 0, 0, sd * (w - 1) * 0.25]);
+      }
+      for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; list.push([sm, i % 2 ? WHITE : ruff, Math.sin(a) * 1.4, 4.75, Math.cos(a) * 1.4 + 0.2 + Z, 0.52, 0.34, 0.52]); }
+      return glue(list);
+    });
+    MAT.seal = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45 });
+    const cap = (draw) => new THREE.MeshStandardMaterial({ roughness: 0.55, map: canvasTexture(128, 128, draw) });
+    MAT.sealPad = cap((c) => {
+      for (let i = 0; i < 16; i++) { c.beginPath(); c.moveTo(64, 64); c.arc(64, 64, 66, i * TAU / 16, (i + 1) * TAU / 16); c.fillStyle = i % 2 ? '#ffffff' : '#e0353a'; c.fill(); }
+      c.beginPath(); c.arc(64, 64, 34, 0, TAU); c.fillStyle = '#2f6fe0'; c.fill();
+      c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? 13 : 30; c.lineTo(64 + Math.cos(a) * r, 64 + Math.sin(a) * r); }
+      c.fillStyle = '#ffe14f'; c.fill();
+    });
+    MAT.sealTarget = cap((c) => {
+      ['#e0353a', '#ffffff', '#e0353a', '#ffffff', '#e0353a'].forEach((k, i) => { c.beginPath(); c.arc(64, 64, 66 - i * 13, 0, TAU); c.fillStyle = k; c.fill(); });
+    });
+    return (sealGeos = { drums, bodies, flip: glue([[sm, SKIN, 0, -1.25, 0, 0.36, 1.6, 0.8]]), top: 2.3 * SEAL_K });
   }
 
   // Builds one placed piece: meshes (into `group`), collision triangles, moving obstacles,
@@ -2163,6 +2259,56 @@
           barrel.position.copy(breech).addScaledVector(dir, -c.recoil * 0.5);
         },
       });
+    },
+
+    // Three circus seals sitting up on drums. Each is two shapes (the seal and its flippers) in one
+    // material, coloured point by point, so a piece costs only a handful of draws.
+    seals(piece, group, ghostMat) {
+      const B = piece.B, q = quatOf(B), G = sealShapes();
+      const padAt = toW(B, 0, 0.1, SEAL_PAD);
+      const disc = (mat, r, pos) => {
+        const m = new THREE.Mesh(GEO.cyl, ghostMat || mat);
+        m.scale.set(r, 0.12, r); m.quaternion.copy(q); m.position.copy(pos);
+        m.receiveShadow = !ghostMat; m.userData.round = 'keep';     // (keeps the picture on top)
+        group.add(m);
+        return m;
+      };
+      const pad = disc(MAT.sealPad, 1.9, padAt);
+      still(disc(MAT.sealTarget, 2.2, toW(B, 0, 0.02, SEAL_LAND)));
+      const rim = new THREE.Mesh(GEO.torus, ghostMat || MAT.yellow);
+      rim.scale.set(1.95, 1.95, 2.4); rim.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+      rim.position.copy(toW(B, 0, 0.12, SEAL_PAD));
+      group.add(still(rim));
+      const list = SEAL_B.map((b, n) => {
+        const drum = new THREE.Mesh(G.drums[n], ghostMat || MAT.seal);
+        drum.position.copy(toW(B, 0, 0, b)); drum.quaternion.copy(q); drum.castShadow = drum.receiveShadow = !ghostMat;
+        const body = new THREE.Mesh(G.bodies[n], ghostMat || MAT.seal);
+        body.position.copy(toW(B, 0, G.top, b)); body.quaternion.copy(q); body.castShadow = !ghostMat;
+        const flips = [-1, 1].map((sd) => {
+          const f = new THREE.Mesh(G.flip, ghostMat || MAT.seal);
+          f.position.set(sd * 1.65 * SEAL_K, 3.5 * SEAL_K, 0.45 * SEAL_K);
+          body.add(f);
+          return f;
+        });
+        group.add(still(drum), body);
+        return { body, flips, hit: 9, t: n * 1.3 };
+      });
+      piece.seals = { list, spring: 0 };
+      const move = (dt) => {
+        const sp = piece.seals.spring = Math.max(0, piece.seals.spring - dt * 3);
+        pad.position.y = padAt.y - Math.abs(sp * Math.cos(sp * 12)) * 0.08;
+        for (const s of list) {
+          // sway a little; a marble on the nose squashes the seal down, then it springs up and claps
+          s.t += dt; s.hit += dt;
+          const dip = 0.24 * Math.exp(-4.5 * s.hit) * Math.sin(s.hit * 15), clap = s.hit < 1.5;
+          s.body.scale.set(1 + dip * 0.5, 1 - dip, 1 + dip * 0.5);
+          s.body.quaternion.copy(q).multiply(sealTilt.setFromAxisAngle(sealAxis, Math.sin(s.t * 1.7) * 0.03));
+          s.flips.forEach((f, i) => f.rotation.set(clap ? 1.2 : 0, 0,
+            (i ? 1 : -1) * (clap ? -0.12 - 0.37 * Math.sin(s.hit * 24) : 0.35 + Math.sin(s.t * 2.3) * 0.08)));
+        }
+      };
+      piece.obstacles.push({ off: true, update(time, dt) { move(dt || 0); } });
+      move(0);
     },
 
     // a pointy splitter where the fork divides, with signs
@@ -2792,6 +2938,7 @@
   let path = [];            // AI path points along the whole run
   let portals = [];         // portal pieces that send you on to another one
   let cannons = [];         // cannon pieces
+  let sealRows = [];        // circus seal pieces
   let ghostGroup = null;
   let ghostOk = true;
   let shownLay = lay;       // the layout on screen (builder, a story level, or the race)
@@ -2826,6 +2973,7 @@
     joinTrack(trackGroup, starts);
     portals = pairPortals(pieces);
     cannons = pieces.filter((pc) => pc.cannon);
+    sealRows = pieces.filter((pc) => pc.seals);
     hideDecorOnTrack(pls.concat([Object.assign({ type: 'finish' }, shownLay.next)]));
     scene.add(trackGroup);
     path = [];
@@ -3111,7 +3259,7 @@
   function collideMarbles() {
     for (let i = 0; i < marbles.length; i++) for (let j = i + 1; j < marbles.length; j++) {
       const a = marbles[i], b = marbles[j];
-      if (a.ghost > 0 || b.ghost > 0 || a.loaded || b.loaded) continue;
+      if (a.ghost > 0 || b.ghost > 0 || a.loaded || b.loaded || a.toss || b.toss) continue;
       tmpD.subVectors(b.pos, a.pos);
       const d2 = tmpD.lengthSq();
       if (d2 >= 4 * R * R || d2 < 1e-10) continue;
@@ -3166,7 +3314,7 @@
     const weights = { straight: 2, left: 2, right: 2, down: 3, up: 0.6, boost: 1, loop: 1, jump: 1,
       spiral: 0.8, tube: 0.8, trampoline: 0.7, portal: 0.5, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 0.9, fan: 0.9, seesaw: 0.8, tiles: 0.8, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.6, drums: 0.6, elevator: 0.5, whirlpool: 0.6,
+      fork: 0.7, cannon: 0.6, seals: 0.7, xylophone: 0.6, drums: 0.6, elevator: 0.5, whirlpool: 0.6,
       spinner: 1, gates: 1, bumpers: 1, hammer: 1 };
     const w = (t) => weights[t] * (t === L.feature ? 3 : 1);
     const portalsIn = (types) => types.filter((t) => t === 'portal').length;
@@ -3301,7 +3449,7 @@
       spawnAt(m, pieces[0], SPAWNS[i][0], SPAWNS[i][1]);
       m.finished = false; m.ghost = 0; m.stuck = 0; m.mesh.visible = true;
       m.lane = (Math.random() - 0.5) * 2.6; m.laneTimer = 1 + Math.random() * 2;
-      m.bonkCool = 0; m.boostCool = 0; m.airTime = 0; m.loaded = null;
+      m.bonkCool = 0; m.boostCool = 0; m.airTime = 0; m.loaded = null; m.toss = null; m.camLift = 0;
       // put the marble's picture (and its floor shadow) on the start line right away, so the
       // fly-over shows everyone sitting there waiting instead of popping in at the countdown
       m.mesh.position.copy(m.pos); m.mesh.quaternion.identity(); m.mesh.scale.setScalar(1);
@@ -3476,6 +3624,7 @@
 
   function stepMarble(m, dt, near) {
     if (m.loaded) { cannonStep(m, dt); return; }
+    if (m.toss) { tossStep(m, dt); return; }
     const g = m.grounded;
     // on ice you can hardly steer, and nothing slows you down
     const icy = g && m.groundPiece && PIECES[m.groundPiece.pl.type].ice;
@@ -3514,6 +3663,7 @@
       if (pc.wind && pc.wind.k > 0.05) applyWind(m, pc, dt);
     }
     for (const pc of cannons) if (tryLoad(m, pc)) break;
+    for (const pc of sealRows) if (trySeals(m, pc)) break;
     m.portalCool = (m.portalCool || 0) - dt;
     if (m.portalCool <= 0) for (const pc of portals) if (tryPortal(m, pc)) break;
   }
@@ -3546,6 +3696,45 @@
     burst(m.pos.clone(), 0xdddddd, 14);
     burst(m.pos.clone(), 0xffa030, 8);
     if (!m.ai || near(m)) { sweep(160, 40, 0.45, 'sawtooth', 0.18); beep(90, 0.3, 'square', 0.12); }
+  }
+
+  // Rolled onto the circus pad (or bumped into a seal)? Up onto the next nose, then tossed from seal to
+  // seal and down on the target, rolling. m.toss = { pc, leg, u, from: [b, y], a, base }.
+  const tossQ = [0, 0];
+  function trySeals(m, pc) {
+    const B = pc.B;
+    const dx = m.pos.x - B.cx, dz = m.pos.z - B.cz, dy = m.pos.y - B.y0;
+    const a = dx * B.rx + dz * B.rz, b = dx * B.fx + dz * B.fz;
+    if (dy < -0.3 || dy > SEAL_NOSE || Math.abs(a) > HW) return false;
+    let leg = -1;
+    if (Math.abs(b - SEAL_PAD) < 1.6 && dy < 2) { leg = 0; pc.seals.spring = 1; }
+    else SEAL_B.forEach((sb, n) => { if (Math.hypot(a, b - sb) < 3.8 * SEAL_K + R) { leg = n + 1; pc.seals.list[n].hit = 0; } });
+    if (leg < 0) return false;
+    m.toss = { pc, leg, u: 0, from: [b, dy - R], a, base: dy - R };
+    if (!m.ai || near(m)) sfxBoing();
+    return true;
+  }
+  function tossStep(m, dt) {
+    const L = m.toss, B = L.pc.B, k = Math.sqrt(gravScale), T = SEAL_T / k, last = SEAL_STOPS.length - 2;
+    L.u += dt / T;
+    if (L.u >= 1 && L.leg < last) {
+      // on a nose: BOING, on to the next
+      const n = L.leg;
+      L.u -= 1; L.from = SEAL_STOPS[++L.leg]; L.a = 0;
+      L.pc.seals.list[n].hit = 0;
+      if (!m.ai || near(m)) { sfxSeal(n, m.ai ? 0.4 : 1); burst(toW(B, 0, SEAL_NOSE, SEAL_B[n]), [0xffe14f, 0xff7ac0, 0x4ff0ff][n], 8); }
+    }
+    const u = Math.min(1, L.u), to = SEAL_STOPS[L.leg + 1], len = to[0] - L.from[0], vf = len / T;
+    sealArc(L.from, L.leg, u, tossQ);
+    L.base = L.from[1] + (to[1] - L.from[1]) * u;
+    toW(B, L.a * (1 - u), tossQ[1] + R, tossQ[0], m.pos);
+    m.vel.set(B.fx * vf, (to[1] - L.from[1]) / T + GRAVITY * gravScale * T / 2 * (1 - 2 * u), B.fz * vf);
+    m.grounded = false; m.groundPiece = null; m.airTime = COYOTE; m.jump = false; m.stuck = 0;
+    if (L.u < 1) return;
+    m.toss = null;
+    m.vel.set(B.fx * SEAL_OUT, 0, B.fz * SEAL_OUT);
+    if (!m.ai || near(m)) { burst(m.pos.clone(), 0xffe14f, 12); sfxBoost(); }
+    if (!m.ai) say('TA-DA!', 1.2);
   }
 
   // A fan's gust pushes marbles across its piece (a bit less than you can steer against).
@@ -3841,8 +4030,13 @@
       while (d < -Math.PI) d += Math.PI * 2;
       camYaw += d * Math.min(1, dt * 2.5);
       const fx = Math.sin(camYaw), fz = Math.cos(camYaw);
-      wantPos.set(P.pos.x - fx * 6, P.pos.y + 3.4, P.pos.z - fz * 6);
-      wantLook.set(P.pos.x + fx * 3, P.pos.y + 0.2, P.pos.z + fz * 3);
+      // (tossed by the seals, follow only some of each bounce, so the view doesn't bob about)
+      const py = P.toss ? P.pos.y + (P.toss.pc.B.y0 + P.toss.base + R - P.pos.y) * 0.6 : P.pos.y;
+      // (and coming down off the last one, go up and over it instead of through it)
+      const lastToss = P.toss && P.toss.leg === SEAL_STOPS.length - 2;
+      P.camLift = lastToss ? 3.2 * smooth(P.toss.u) : P.toss ? 0 : Math.max(0, (P.camLift || 0) - dt * 3);
+      wantPos.set(P.pos.x - fx * 6, py + 3.4 + P.camLift, P.pos.z - fz * 6);
+      wantLook.set(P.pos.x + fx * 3, py + 0.2, P.pos.z + fz * 3);
       // going round a loop, a chase camera would be stuck outside the ring -- watch from the side
       const pc = pieces[P.pieceIdx];
       if (fr.ride && pc.pl.type === 'loop') {
@@ -3914,7 +4108,7 @@
     const weights = { straight: 3, left: 2, right: 2, down: 4, up: 0.6, boost: 1, loop: 0.8, jump: 0.9,
       spiral: 0.8, tube: 0.7, trampoline: 0.7, portal: 0.6, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 1, fan: 1, seesaw: 0.9, tiles: 0.9, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.7, drums: 0.7, elevator: 0.5, whirlpool: 0.6,
+      fork: 0.7, cannon: 0.6, seals: 0.7, xylophone: 0.7, drums: 0.7, elevator: 0.5, whirlpool: 0.6,
       spinner: 1.2, gates: 1.2, bumpers: 1.2, hammer: 1.2 };
     let best = [];
     for (let tries = 0; tries < 12; tries++) {
@@ -4840,6 +5034,17 @@
       // a marble hopping drum to drum
       const t = (performance.now() / 780) % 1, bx = (t - 0.5) * s * 0.68, by = s * 0.14 - Math.sin(t * Math.PI * 2 % Math.PI) * s * 0.5;
       g.fillStyle = '#fff'; g.beginPath(); g.arc(bx, Math.min(by, s * 0.12), s * 0.08, 0, Math.PI * 2); g.fill();
+    } else if (type === 'seals') {
+      // a seal on its drum, bouncing a marble on its nose
+      const el = (x, y, a, b, r, c) => { g.fillStyle = c; g.beginPath(); g.ellipse(x * s, y * s, a * s, b * s, r, 0, Math.PI * 2); g.fill(); };
+      g.fillStyle = '#e0353a'; g.fillRect(-s * 0.36, s * 0.3, s * 0.72, s * 0.2);
+      g.fillStyle = '#ffd23f'; g.fillRect(-s * 0.4, s * 0.27, s * 0.8, s * 0.06);
+      el(-0.26, 0.2, 0.22, 0.07, 0.35, '#dbe7f5');
+      el(0.02, 0.08, 0.17, 0.24, 0.25, '#dbe7f5');
+      el(0.13, -0.13, 0.14, 0.12, -0.5, '#dbe7f5');
+      el(0.22, -0.22, 0.06, 0.06, 0, '#15151a'); el(0.12, -0.14, 0.03, 0.03, 0, '#15151a');
+      const t = (performance.now() / 700) % 1;
+      el(0.24, -0.35 - t * (1 - t) * 0.7, 0.08, 0.08, 0, '#ffd400');
     } else if (type === 'xylophone') {
       const RB = ['#ff3b3b', '#ff8a1f', '#ffd60a', '#3ddc54', '#1fc8c8', '#3b82ff', '#6a4bff', '#c04bff'];
       const lit = Math.floor(performance.now() / 180) % 8;
