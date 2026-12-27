@@ -124,14 +124,13 @@
       // you on (and are the ones who come get you if you fall).
       hop(x, baseY = 210) { lv.helpers.push({ kind: 'fuzzy', x, y: baseY - 17, w: 28, h: 17, squash: 0, cheer: Math.random() * 6.28, bouncer: true }); return api; },
       cheer(x, kind, baseY = 210) { lv.helpers.push({ kind, x, y: baseY - 22, w: 20, h: 22, squash: 0, cheer: Math.random() * 6.28 }); return api; },
-      // FunnyBunny + a toy too tall to hop: when you get close she pops up a little stack
-      // of toy blocks in front of it, a step to hop up on. (Nothing gets knocked over.)
-      helpStep(x, w, h, baseY = 210) {
-        lv.solids.push({ kind: 'block', x, y: baseY - h, w, h, style: 'toy' });
-        mark(x + w);
-        const step = { kind: 'step', x: x - 30, w: 30, h: 28, baseY, grow: 0, state: 'hidden' };
-        lv.props.push(step);
-        lv.helpers.push({ kind: 'funny', x: x - 78, y: baseY - 22, w: 20, h: 22, squash: 0, cheer: 0, step, laugh: 0 });
+      // FunnyBunny + a bookshelf too tall to hop: when you get close she runs over and gives
+      // it a shove, and it tips over forward into a low step you can hop up on.
+      shelf(x, w, h, baseY = 210) {
+        const shelf = { kind: 'shelf', x, w, h, baseY, state: 'up', t: 0 };
+        lv.props.push(shelf);
+        mark(x + w + h);
+        lv.helpers.push({ kind: 'funny', x: x - 78, homeX: x - 78, y: baseY - 22, w: 20, h: 22, squash: 0, cheer: 0, shelf, laugh: 0, run: 0 });
         return api;
       },
       goal(x, y = 210) { lv.goalX = x; lv.goalY = y; mark(x + 140); return api; },
@@ -291,8 +290,8 @@
     b.cheer(130, 'funny');
 
     b.ground(700, 520);
-    b.helpStep(800, 26, 62);
-    b.carrot(813, 132, 'gold'); b.carrot(880, 174, 'silver');
+    b.shelf(800, 26, 62);
+    b.carrot(857, 150, 'gold'); b.carrot(880, 174, 'silver');
     b.block(980, 26, 26, 210, 'ball');
     b.plat(1060, 140, 70); b.row(1076, 122, 3, 20, 'gold');
     b.carrot(1160, 100, 'jewel');
@@ -300,7 +299,7 @@
     b.pit(1220, 78, 'house'); b.arc(1228, 176, 4, 18, 'silver', 22);
     b.ground(1298, 542);
     b.block(1360, 150, 52, 210, 'couch'); b.row(1380, 136, 5, 26, 'gold');
-    b.helpStep(1620, 26, 62); b.carrot(1633, 132, 'gold');
+    b.shelf(1620, 26, 62); b.carrot(1677, 150, 'gold');
     b.block(1740, 30, 28, 210, 'blocks');
     b.row(1790, 190, 2, 24, 'bronze');
 
@@ -309,7 +308,7 @@
     b.block(2010, 26, 24, 210, 'ball');
     b.plat(2100, 152, 66); b.row(2116, 134, 2, 22, 'gold');
     b.plat(2210, 116, 66); b.carrot(2243, 94, 'jewel');
-    b.helpStep(2400, 26, 62); b.carrot(2413, 132, 'gold');
+    b.shelf(2400, 26, 62); b.carrot(2457, 150, 'gold');
     b.block(2520, 30, 32, 210, 'blocks');
     b.cheer(2590, 'funny');
 
@@ -397,8 +396,8 @@
     L = LEVELS[i];
     lv = L.lv;
     lv.carrots.forEach((c) => { c.got = false; });
-    lv.props.forEach((p) => { if (p.kind === 'step') { p.state = 'hidden'; p.grow = 0; } });
-    lv.helpers.forEach((h) => { h.squash = 0; h.laugh = 0; });
+    lv.props.forEach((p) => { if (p.kind === 'shelf') { p.state = 'up'; p.t = 0; } });
+    lv.helpers.forEach((h) => { h.squash = 0; h.laugh = 0; if (h.homeX !== undefined) { h.x = h.homeX; h.run = 0; } });
     resetPlayer(40, lv.solids[0].y - PH);
     cam = { x: 0 };
     particles = []; pops = []; rescue = null;
@@ -456,7 +455,12 @@
 
   // Optional on-screen controls (shared/touchpad.js), off until the toggle turns them on:
   // a thumbstick bottom-left to hop around (and spin the land picker), HOP bottom-right.
+  // a tablet (Fire / Android / iPad, or any touch screen without a mouse) starts with the stick
+  // and HOP button showing, unless someone has already switched them ON or OFF
+  const looksLikeTablet = /Android|Silk|KF[A-Z]{2,}|iPad|iPhone|Mobile/i.test(navigator.userAgent) ||
+    (navigator.maxTouchPoints > 1 && !(window.matchMedia && matchMedia('(pointer: fine)').matches));
   const touchPad = MickleTouch.create({
+    defaultOn: looksLikeTablet,
     toggleParent: document.getElementById('topbar'),
     buttons: [{ id: 'hop', label: 'HOP' }],
     onPress: () => { ensureAudio(); if (player) player.holding = true; pressHop(); },
@@ -529,14 +533,15 @@
   }
 
   // ---------- World helpers ----------
-  function stepRect(st) {
-    const h = Math.max(1, Math.round(st.h * st.grow));
-    return { x: st.x, y: st.baseY - h, w: st.w, h, kind: 'block', style: 'blocks' };
+  // a bookshelf standing up, or lying on its back where it fell (pivoting on its front foot)
+  function shelfRect(sh) {
+    if (sh.state !== 'down') return { x: sh.x, y: sh.baseY - sh.h, w: sh.w, h: sh.h, kind: 'block', style: 'shelf' };
+    return { x: sh.x + sh.w, y: sh.baseY - sh.w, w: sh.h, h: sh.w, kind: 'block', style: 'shelfDown' };
   }
 
   function collisionSolids() {
     const out = lv.solids.slice();
-    for (const p of lv.props) if (p.kind === 'step' && p.state !== 'hidden') out.push(stepRect(p));
+    for (const p of lv.props) if (p.kind === 'shelf') out.push(shelfRect(p));
     return out;
   }
 
@@ -782,22 +787,33 @@
 
       // FunnyBunny builds a step as you come up to the tall toy (only while you're still
       // in front of where it goes, so it never pops up under you)
-      if (h.step && h.step.state === 'hidden') {
-        const gap = h.step.x - (player.x + PW);
-        if (gap > 2 && gap < 120) {
-          h.step.state = 'growing';
-          h.laugh = 1.4;
+      // FunnyBunny: you're coming, so she dashes over and shoves the bookshelf down
+      const sh = h.shelf;
+      if (sh && sh.state === 'up') {
+        const gap = sh.x - (player.x + PW);
+        if (gap > -4 && gap < 130) {
+          sh.state = 'run';
+          popup(h.x + 10, h.y - 14, 'WATCH THIS!', '#ffd08a');
+        }
+      } else if (sh && sh.state === 'run') {
+        h.x = Math.min(sh.x - h.w, h.x + 260 * dt);
+        h.run += dt;
+        if (h.x >= sh.x - h.w) {
+          sh.state = 'falling'; sh.t = 0;
+          h.laugh = 1.6; h.squash = 0.4;
           sfxLaugh();
-          popup(h.x + 10, h.y - 14, 'HERE YOU GO!', '#ffd08a');
+          popup(h.x + 10, h.y - 14, 'HA HA! TIMBER!', '#ffd08a');
         }
       }
     }
     for (const p of lv.props) {
-      if (p.kind === 'step' && p.state === 'growing') {
-        p.grow = Math.min(1, p.grow + dt * 2.5);
-        if (p.grow >= 1) {
-          p.state = 'up';
-          spawnParticles(p.x + p.w / 2, p.baseY - p.h, 10, '#ffe14f', 80);
+      if (p.kind === 'shelf' && p.state === 'falling') {
+        p.t += dt;
+        if (p.t >= 0.55) {
+          p.state = 'down';
+          sfxLand();
+          spawnParticles(p.x + p.w + p.h / 2, p.baseY - 4, 14, '#d9c9b0', 90);
+          for (const c of ['#e05f8f', '#4f9ed9', '#ffd23f', '#5fc24f']) spawnParticles(p.x + p.w + p.h * 0.7, p.baseY - 10, 1, c, 110);
         }
       }
     }
@@ -1055,13 +1071,13 @@
         ctx.fillStyle = i % 2 ? 'rgba(255,255,255,0.16)' : 'rgba(180,120,80,0.10)';
         ctx.fillRect(x, 0, 20, 210);
       }
-      for (let i = 0; i < 5; i++) {
-        const x = (((i * 260 + p1) % 1300) + 1300) % 1300 - 130;
-        fillRR(x, 40, 70, 54, 3, '#8a5a34');
-        fillRR(x + 5, 45, 60, 44, 2, '#cfe6f5');
-        circle(x + 24, 62, 7, '#ffe36a');
-        ctx.fillStyle = '#7ec46a';
-        ctx.beginPath(); ctx.moveTo(x + 10, 89); ctx.lineTo(x + 30, 60); ctx.lineTo(x + 50, 89); ctx.closePath(); ctx.fill();
+      // picture frames hang ON the wallpaper, so they scroll with it (same depth), and each
+      // spot on the wall keeps its own picture
+      const GAP = 230;
+      for (let n = Math.floor(-p2 / GAP) - 1, last = n + Math.ceil(W / GAP) + 2; n <= last; n++) {
+        const x = n * GAP + p2 + 40;
+        const pic = ((n * 5 + 3) % WALL_PICS.length + WALL_PICS.length) % WALL_PICS.length;
+        drawWallPicture(x, 34 + ((n * 7) % 3 + 3) % 3 * 8, pic);
       }
       ctx.fillStyle = '#a9724a';
       ctx.fillRect(0, 196, W, 16);
@@ -1307,6 +1323,26 @@
       ctx.fillStyle = '#ffffff';
       ctx.font = 'bold 9px monospace';
       ctx.fillText('A', s.x + s.w / 2 - 3, s.y + 11);
+    } else if (style === 'shelfDown') {
+      // drawn by the props loop, tipped over
+    } else if (style === 'shelf') {
+      // a tall wooden bookshelf full of books, seen from the side
+      fillRR(s.x, s.y, s.w, s.h, 2, '#8a5a34');
+      fillRR(s.x + 3, s.y + 3, s.w - 6, s.h - 6, 1, '#5e3a1f');
+      const rows = 3, rh = (s.h - 6) / rows;
+      const cols = ['#e05f8f', '#4f9ed9', '#ffd23f', '#5fc24f', '#a77bff', '#ff8a2a'];
+      for (let r = 0; r < rows; r++) {
+        const by = s.y + 3 + r * rh;
+        ctx.fillStyle = '#8a5a34';
+        ctx.fillRect(s.x + 2, by + rh - 2, s.w - 4, 3);
+        let bx = s.x + 4;
+        for (let b = 0; bx < s.x + s.w - 5; b++) {
+          const bw = 3 + ((b + r) % 3), bh = rh - 5 - ((b * 3 + r) % 4);
+          ctx.fillStyle = cols[(b + r * 2 + Math.floor(s.x)) % cols.length];
+          ctx.fillRect(bx, by + rh - 2 - bh, Math.min(bw, s.x + s.w - 4 - bx), bh);
+          bx += bw + 1;
+        }
+      }
     } else if (style === 'toy') {
       // teddy-ish tall toy (too tall to hop -- FunnyBunny builds you a step)
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
@@ -1333,6 +1369,64 @@
         ctx.fillRect(s.x + 5, s.y + 8, 4, 2);
       }
     }
+  }
+
+  // the living room's framed pictures: no two neighbours the same
+  const WALL_PICS = ['hills', 'carrot', 'boat', 'rainbow', 'night', 'flower', 'bunny', 'snowbell'];
+  function drawWallPicture(x, y, which) {
+    const kind = WALL_PICS[which];
+    const tall = kind === 'carrot' || kind === 'flower' || kind === 'bunny' || kind === 'snowbell';
+    const w = tall ? 50 : 70, h = tall ? 64 : 54;
+    fillRR(x - 1, y + 2, w + 2, h + 1, 3, 'rgba(0,0,0,0.12)');      // a soft shadow on the wall
+    fillRR(x, y, w, h, 3, which % 2 ? '#8a5a34' : '#c49a3e');
+    const ix = x + 5, iy = y + 5, iw = w - 10, ih = h - 10;
+    ctx.save();
+    ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.clip();
+    if (kind === 'hills') {
+      fillRR(ix, iy, iw, ih, 0, '#cfe6f5');
+      circle(ix + 18, iy + 14, 7, '#ffe36a');
+      ctx.fillStyle = '#7ec46a';
+      ctx.beginPath(); ctx.moveTo(ix + 2, iy + ih); ctx.lineTo(ix + 22, iy + 16); ctx.lineTo(ix + 42, iy + ih); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#5fae56';
+      ctx.beginPath(); ctx.moveTo(ix + 26, iy + ih); ctx.lineTo(ix + 44, iy + 22); ctx.lineTo(ix + iw + 4, iy + ih); ctx.closePath(); ctx.fill();
+    } else if (kind === 'carrot') {
+      fillRR(ix, iy, iw, ih, 0, '#fff3d6');
+      ctx.fillStyle = '#ff8a2a';
+      ctx.beginPath(); ctx.moveTo(ix + iw / 2 - 8, iy + 18); ctx.lineTo(ix + iw / 2 + 8, iy + 18); ctx.lineTo(ix + iw / 2, iy + ih - 4); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#5fc24f';
+      for (const a of [-6, 0, 6]) { ctx.beginPath(); ctx.ellipse(ix + iw / 2 + a, iy + 11, 2.5, 7, a / 14, 0, Math.PI * 2); ctx.fill(); }
+    } else if (kind === 'boat') {
+      fillRR(ix, iy, iw, ih, 0, '#bfe3ff');
+      fillRR(ix, iy + ih - 12, iw, 12, 0, '#4f9ed9');
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.moveTo(ix + 30, iy + 6); ctx.lineTo(ix + 30, iy + ih - 16); ctx.lineTo(ix + 46, iy + ih - 16); ctx.closePath(); ctx.fill();
+      fillRR(ix + 18, iy + ih - 16, 32, 6, 2, '#c45a3a');
+    } else if (kind === 'rainbow') {
+      fillRR(ix, iy, iw, ih, 0, '#e8f6ff');
+      const cols = ['#ff5f5f', '#ffb347', '#ffe14f', '#7ed957', '#4fb3ff', '#a77bff'];
+      ctx.lineWidth = 3.5;
+      cols.forEach((c, i) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(ix + iw / 2, iy + ih + 4, 26 - i * 3.6, Math.PI, 0); ctx.stroke(); });
+    } else if (kind === 'night') {
+      fillRR(ix, iy, iw, ih, 0, '#24305e');
+      circle(ix + iw - 14, iy + 12, 7, '#fff4c2'); circle(ix + iw - 11, iy + 10, 6, '#24305e');
+      ctx.fillStyle = '#fff4c2';
+      for (const [a, b] of [[8, 8], [20, 18], [12, 28], [30, 10], [26, 30]]) ctx.fillRect(ix + a, iy + b, 2, 2);
+    } else if (kind === 'flower') {
+      fillRR(ix, iy, iw, ih, 0, '#fde7f0');
+      ctx.strokeStyle = '#4f9e46'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(ix + iw / 2, iy + ih - 10); ctx.lineTo(ix + iw / 2, iy + 20); ctx.stroke();
+      for (let k = 0; k < 6; k++) circle(ix + iw / 2 + Math.cos(k) * 7, iy + 17 + Math.sin(k) * 7, 5, '#ff7fae');
+      circle(ix + iw / 2, iy + 17, 4, '#ffe14f');
+      fillRR(ix + iw / 2 - 8, iy + ih - 12, 16, 10, 2, '#4f8fd9');
+    } else {
+      // a family portrait: a bunny (or Snowbell herself) in a little oval
+      fillRR(ix, iy, iw, ih, 0, kind === 'bunny' ? '#f3e3c8' : '#d8ecff');
+      ctx.restore(); ctx.save();
+      ctx.beginPath(); ctx.rect(ix, iy, iw, ih); ctx.clip();
+      ctx.translate(ix + iw / 2, iy + ih - 6); ctx.scale(1.25, 1.25); ctx.translate(-(ix + iw / 2), -(iy + ih - 6));
+      drawBunny(ix + iw / 2, iy + ih - 6, kind === 'bunny' ? BUNNIES.funny : BUNNIES.snowbell, { face: 1, squash: 0, smile: true, earFlop: 0 });
+    }
+    ctx.restore();
   }
 
   function drawSlope(s) {
@@ -1364,7 +1458,22 @@
       else drawBlock(s);
     }
     for (const p of lv.props) {
-      if (p.kind === 'step' && p.state !== 'hidden') drawBlock(stepRect(p));
+      if (p.kind !== 'shelf') continue;
+      if (p.state === 'falling') {
+        // tips over forward round its front bottom corner, speeding up as it goes
+        const k = clamp(p.t / 0.55, 0, 1);
+        ctx.save();
+        ctx.translate(p.x + p.w, p.baseY);
+        ctx.rotate(k * k * Math.PI / 2);
+        drawBlock({ x: -p.w, y: -p.h, w: p.w, h: p.h, style: 'shelf' });
+        ctx.restore();
+      } else if (p.state === 'down') {
+        ctx.save();
+        ctx.translate(p.x + p.w, p.baseY);
+        ctx.rotate(Math.PI / 2);
+        drawBlock({ x: -p.w, y: -p.h, w: p.w, h: p.h, style: 'shelf' });
+        ctx.restore();
+      } else drawBlock(shelfRect(p));
     }
   }
 
@@ -1906,6 +2015,6 @@
   requestAnimationFrame(loop);
   // index.html#debug: test hooks for checking levels by script
   if (location.hash === '#debug') window.scqDebug = {
-    startLevel, step: updatePlay, get player() { return player; }, get lv() { return lv; }, get state() { return state; },
+    startLevel, step: updatePlay, render, get player() { return player; }, get lv() { return lv; }, get state() { return state; },
   };
 })();
