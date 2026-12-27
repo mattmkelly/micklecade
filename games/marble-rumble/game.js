@@ -2607,6 +2607,14 @@
       m.finished = false; m.ghost = 0; m.stuck = 0; m.mesh.visible = true;
       m.lane = (Math.random() - 0.5) * 2.6; m.laneTimer = 1 + Math.random() * 2;
       m.bonkCool = 0; m.boostCool = 0; m.airTime = 0; m.loaded = null;
+      // put the marble's picture (and its floor shadow) on the start line right away, so the
+      // fly-over shows everyone sitting there waiting instead of popping in at the countdown
+      m.mesh.position.copy(m.pos);
+      const ct = m.mesh.userData.contact, n = vecW(pieces[0].B, 0, 1, 0);
+      m.groundN = m.groundN || new THREE.Vector3(); m.groundN.copy(n); m.contactK = 1;
+      ct.position.copy(m.pos).addScaledVector(n, -R * 0.97);
+      ct.quaternion.setFromUnitVectors(UP, n);
+      ct.material.opacity = 1; ct.visible = true;
     });
     camYaw = Math.atan2(pieces[0].frames[0].fwd.x, pieces[0].frames[0].fwd.z);
     snapCam = true;
