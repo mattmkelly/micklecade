@@ -57,6 +57,7 @@
     block:  { name: 'PULLEY WHEEL', step: 0 },   // dropped on a lift: one more rope holds the load
     motor:  { name: 'MOTOR',       r: 16,    step: 0, spin: 2.4 },
     pulley: { name: 'PULLEY',      step: 0, half: 22, drop: 60, range: 34 },
+    weight: { name: 'WEIGHT',      step: 0, kg: 20 },   // dropped on an elevator's counterweight: 20 kg more
   };
   const GEAR_TEETH = 2.5;   // gears count as touching when their rims are this close
 
@@ -101,10 +102,14 @@
     // pegs: [x, y, arms] empty axles a gear snaps onto   chains: [x1, y1, x2, y2, crossed] join the gears on two axles
     // winches: [x, y, drumR, need, side, floorY, target] a drum on the gear at (x, y) winds a rope and lifts a crate
     //   (need = how strong it must turn, in motor strengths; side = which side of the drum the rope hangs, 1 = right)
+    //   [..., counterweight, mostWeights] makes it an ELEVATOR: the drum is the wheel at the top of the shaft, the car
+    //   hangs on one side and a counterweight on the other. They pull against each other, so the motor only has to
+    //   lift the DIFFERENCE between them (both in motor strengths, 1 = 20 kg).
     (level.pegs || []).forEach((q) => w.pegs.push({ x: q[0], y: q[1], arms: q[2] || 0 }));
     (level.chains || []).forEach((c) => w.chains.push({ ax: c[0], ay: c[1], bx: c[2], by: c[3], crossed: !!c[4], shift: 0 }));
     (level.winches || []).forEach((q) => w.winches.push({ x: q[0], y: q[1], dr: q[2] || 9, need: q[3] || 1, side: q[4] || 1, floor: q[5] || 232, target: q[6] || 80,
-      lift: 0, tq: 0, stallT: 0, wrongT: 0, stillT: 0, max: (q[5] || 232) - q[1] - 34 }));
+      lift: 0, tq: 0, stallT: 0, wrongT: 0, stillT: 0, max: (q[5] || 232) - q[1] - 34,
+      elev: q[7] !== undefined, cw: q[7] || 0, cwMax: q[8] || 4 }));
     (level.buttons || []).forEach((b) => w.buttons.push({ x: b[0], y: b[1], down: 0 }));
     (level.stars || []).forEach((s) => { w.stars.push({ x: s[0], y: s[1], got: false }); });
     const goals = level.goal ? (Array.isArray(level.goal) ? level.goal : [level.goal]) : [];
@@ -193,6 +198,11 @@
       let best = null, bd = 80;
       for (const q of w.pulleys) { const d = Math.hypot(p.x - (q.x + q.half), p.y - q.y - q.drop * 0.5); if (d < bd) { bd = d; best = q; } }
       if (best) best.n = Math.min(4, (best.n || 1) + 1);
+    } else if (p.kind === 'weight') {
+      // a weight dropped by an elevator goes onto its counterweight (it hangs on the other side of the top wheel)
+      let best = null, bd = 90;
+      for (const q of w.winches) if (q.elev) { const d = Math.abs(p.x - (q.x - q.side * q.dr)); if (d < bd) { bd = d; best = q; } }
+      if (best) best.cw = Math.min(best.cwMax, best.cw + 1);
     } else if (p.kind === 'pulley') {
       addPulley(w, p.x, p.y, 0, 0, 0, 'pulley');
     } else if (p.kind === 'bumper') {
@@ -538,6 +548,9 @@
   //   meshing gears turn opposite ways, w2 = -w1 * r1 / r2 and torque2 = torque1 * r2 / r1 (big gear: slow but strong)
   //   gears on one axle turn together (same speed, same torque): stack them and the gearing multiplies
   //   a chain (or belt) joins two axles far apart: same direction, and the same r1 / r2 trade as meshing gears
+  // how strong a winch's drum has to turn: the crate, or for an elevator the car minus its counterweight
+  // (too MUCH counterweight is just as bad: then the motor has to hold the weight back)
+  function winchNeed(q) { return q.elev ? Math.abs(q.need - q.cw) : q.need; }
   function gearAt(w, x, y) { let best = null; for (const g of w.gears) if (Math.hypot(g.x - x, g.y - y) < 2 && (!best || g.r > best.r)) best = g; return best; }
   function gearsStep(w, dt) {
     w.gears.forEach((g) => { g.w = g.motor && (!g.wait || w.powered) ? g.motor : 0; g.tq = g.w ? (g.strength || 1) : 0; g.set = !!g.w; g.stall = false; });
@@ -567,8 +580,9 @@
       const g = gearAt(w, q.x, q.y);
       q.gear = g; q.tq = g && g.set ? g.tq : 0;
       if (!g || !g.set || q.lift <= 0 && -q.side * g.w < 0) continue;      // not turning, or unwinding a rope that's already slack
-      if (q.tq < q.need - 1e-6) stall = true;
-      else f = Math.min(f, 1 - 0.5 * q.need / q.tq);
+      const need = winchNeed(q);
+      if (q.tq < need - 1e-6) stall = true;
+      else f = Math.min(f, 1 - 0.5 * need / q.tq);
     }
     w.stall = stall;
     w.gears.forEach((g) => { if (stall && g.set) { g.stall = true; g.w = 0; } else g.w *= f; g.ang += g.w * dt; });
@@ -610,5 +624,5 @@
     return { win: w.done === 'win', why: w.why, stars: w.stars.filter((s) => s.got).length, time: w.t };
   }
 
-  global.BoingPhys = { DT, G, FIELD, BALLS, MATS, PIECES, rad, lineOf, makeBall, makeWorld, addPiece, step, inGoal, runHeadless, trayOf, gearAt };
+  global.BoingPhys = { DT, G, FIELD, BALLS, MATS, PIECES, rad, lineOf, makeBall, makeWorld, addPiece, step, inGoal, runHeadless, trayOf, gearAt, winchNeed };
 })(typeof window !== 'undefined' ? window : globalThis);

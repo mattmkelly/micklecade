@@ -721,6 +721,7 @@
   // a winch: a drum on a gear's axle winds up a rope and lifts a crate. The label says how strong the drum turns
   // (its TORQUE, in motor strengths) next to how strong it has to be for this crate.
   function drawWinch(q) {
+    if (q.elev) { drawElevator(q); return; }
     const g = q.gear, cx = q.x + q.side * q.dr, top = q.floor - q.lift - 24;
     // where it has to get to
     const fy = q.floor - q.target;
@@ -747,6 +748,68 @@
     rr(q.x - tw / 2, ly - 5.5, tw, 11, 5); ctx.fillStyle = !q.tq ? 'rgba(15,23,42,.75)' : ok ? '#16a34a' : '#dc2626'; ctx.fill();
     text(lab, q.x, ly + 0.3, 6.5, '#fff', 'center', 900);
     if (q.tq) text('needs ×' + (+q.need.toFixed(1)), q.x, ly - 10, 5.5, '#475569', 'center', 800);
+  }
+  // an elevator: the drum is the big wheel at the top of the shaft. The car hangs on one side, the counterweight
+  // on the other; as the car goes up the counterweight comes down just as far.
+  function drawElevator(q) {
+    const g = q.gear, cx = q.x + q.side * q.dr, wx = q.x - q.side * q.dr;
+    const carTop = q.floor - q.lift - 34, wBot = q.floor - q.max + q.lift - 4;
+    const n = q.cw, wh = 7, wTop = wBot - Math.max(1, n) * wh;
+    // the shaft: two rails for the car, two for the weight
+    ctx.strokeStyle = '#94a3b8'; ctx.lineWidth = 1.4;
+    for (const x of [cx - 17, cx + 17, wx - 8, wx + 8]) { segPath(x, q.y + 6, x, q.floor); ctx.stroke(); }
+    // where it has to get to
+    const fy = q.floor - q.target;
+    ctx.save(); ctx.setLineDash([4, 3]); ctx.strokeStyle = '#16a34a'; ctx.lineWidth = 1.2;
+    segPath(cx - 24, fy, cx + 24, fy); ctx.stroke(); ctx.restore();
+    ctx.fillStyle = '#16a34a'; ctx.beginPath(); ctx.moveTo(cx + 24, fy); ctx.lineTo(cx + 24, fy - 10); ctx.lineTo(cx + 33, fy - 7); ctx.lineTo(cx + 24, fy - 4); ctx.fill();
+    // the ropes down both sides of the wheel
+    ctx.strokeStyle = '#a16207'; ctx.lineWidth = 1.5;
+    segPath(cx, q.y, cx, carTop); ctx.stroke();
+    segPath(wx, q.y, wx, wTop); ctx.stroke();
+    // the top wheel
+    ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(g ? g.ang : 0);
+    ctx.fillStyle = '#78350f'; ctx.beginPath(); ctx.arc(0, 0, q.dr + 1.2, 0, 7); ctx.fill();
+    ctx.fillStyle = '#d97706'; ctx.beginPath(); ctx.arc(0, 0, q.dr, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; segPath(-Math.cos(a) * q.dr, -Math.sin(a) * q.dr, Math.cos(a) * q.dr, Math.sin(a) * q.dr); ctx.stroke(); }
+    ctx.restore();
+    ctx.fillStyle = '#334155'; ctx.beginPath(); ctx.arc(q.x, q.y, 2.2, 0, 7); ctx.fill();
+    // the car: a little cage with a teddy riding in it
+    rr(cx - 15, carTop, 30, 34, 3); ctx.fillStyle = '#fde68a'; ctx.fill();
+    ctx.strokeStyle = '#b45309'; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.lineWidth = 0.8; for (const x of [cx - 5, cx + 5]) { segPath(x, carTop + 2, x, carTop + 32); ctx.stroke(); }
+    const ty = carTop + 24;
+    ctx.fillStyle = '#a16207';
+    ctx.beginPath(); ctx.arc(cx, ty, 5.5, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx, ty - 8, 4.2, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(cx - 3.4, ty - 11.4, 1.7, 0, 7); ctx.arc(cx + 3.4, ty - 11.4, 1.7, 0, 7); ctx.fill();
+    ctx.fillStyle = '#1f2937'; ctx.beginPath(); ctx.arc(cx - 1.4, ty - 8.6, 0.7, 0, 7); ctx.arc(cx + 1.4, ty - 8.6, 0.7, 0, 7); ctx.fill();
+    rr(cx - 12, carTop + 3, 24, 9, 2); ctx.fillStyle = '#fff'; ctx.fill();
+    text('CAR ' + Math.round(q.need * 20) + ' kg', cx, carTop + 7.8, 5.2, '#78350f', 'center', 900);
+    // the counterweight: a stack of iron weights, 20 kg each
+    if (!n) { ctx.strokeStyle = '#475569'; ctx.lineWidth = 1.2; ctx.setLineDash([2, 2]); rr(wx - 7, wBot - wh, 14, wh, 1.5); ctx.stroke(); ctx.setLineDash([]); }
+    for (let i = 0; i < n; i++) {
+      rr(wx - 7, wBot - (i + 1) * wh, 14, wh - 0.8, 1.5); ctx.fillStyle = i % 2 ? '#475569' : '#64748b'; ctx.fill();
+    }
+    text(n ? n * 20 + ' kg' : 'NO WEIGHT', wx - q.side * 11, wBot - Math.max(1, n) * wh / 2, 5.8, '#334155', q.side > 0 ? 'right' : 'left', 900);
+    // strength readout: what the motor has to lift is the car take away the counterweight
+    const need = P.winchNeed(q), ok = q.tq >= need - 1e-6;
+    const lab = q.tq ? 'STRENGTH ×' + (+q.tq.toFixed(1)) + (ok ? ' ✓' : ' ✗') : 'NEEDS ×' + (+need.toFixed(1));
+    ctx.font = font(6.5, 900); const tw = ctx.measureText(lab).width + 8, ly = q.y - (g ? g.r : q.dr) - 12;
+    rr(q.x - tw / 2, ly - 5.5, tw, 11, 5); ctx.fillStyle = !q.tq ? 'rgba(15,23,42,.75)' : ok ? '#16a34a' : '#dc2626'; ctx.fill();
+    text(lab, q.x, ly + 0.3, 6.5, '#fff', 'center', 900);
+    // and the sum, down by the floor: car take away counterweight is what the motor really lifts
+    const sum = Math.round(q.need * 20) + ' kg car − ' + n * 20 + ' kg weight = motor lifts ' + Math.round(need * 20) + ' kg';
+    ctx.font = font(5.6, 900); const sw = ctx.measureText(sum).width + 10, sx = cx + q.side * 24 + (q.side > 0 ? sw / 2 : -sw / 2), sy = q.y + 28;
+    rr(sx - sw / 2, sy - 5, sw, 10, 5); ctx.fillStyle = 'rgba(255,255,255,.92)'; ctx.fill();
+    ctx.strokeStyle = ok ? '#16a34a' : '#dc2626'; ctx.lineWidth = 1; ctx.stroke();
+    text(sum, sx, sy + 0.3, 5.6, '#334155', 'center', 900);
+  }
+  function drawWeight(x, y) {
+    for (let i = 0; i < 2; i++) { rr(x - 8, y - 4 + i * 5, 16, 4.4, 1.5); ctx.fillStyle = i ? '#475569' : '#64748b'; ctx.fill(); }
+    ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.arc(x, y - 5, 3, Math.PI, 0); ctx.stroke();
+    text('20', x, y - 1.6, 4, '#fff', 'center', 900);
   }
   function drawButton(bt) {
     const d = bt.down || 0;
@@ -887,6 +950,7 @@
     else if (p.kind === 'seesaw') drawSeesaw({ x: p.x, y: p.y, half: P.PIECES.seesaw.len, ang: 0 });
     else if (p.kind === 'gear' || p.kind === 'gearS' || p.kind === 'gearB' || p.kind === 'motor') drawGear({ x: p.x, y: p.y, r: P.PIECES[p.kind].r, motor: p.kind === 'motor' ? 1 : 0, ang: 0 }, true);
     else if (p.kind === 'block') drawBlock(p.x, p.y);
+    else if (p.kind === 'weight') drawWeight(p.x, p.y);
     else if (p.kind === 'pulley') drawPulley({ x: p.x, y: p.y, half: P.PIECES.pulley.half, drop: P.PIECES.pulley.drop, s: 0, v: 0 });
     ctx.globalAlpha = 1;
     if (sel) {
@@ -916,7 +980,7 @@
     }
     return null;
   }
-  function rotatable(kind) { return !!P.PIECES[kind].step && !['bumper', 'magnet', 'seesaw', 'gear', 'gearS', 'gearB', 'motor', 'pulley', 'block'].includes(kind); }
+  function rotatable(kind) { return !!P.PIECES[kind].step && !['bumper', 'magnet', 'seesaw', 'gear', 'gearS', 'gearB', 'motor', 'pulley', 'block', 'weight'].includes(kind); }
   function turn(p, dir) {
     const step = P.rad(P.PIECES[p.kind].step || 15);
     p.a += step * dir;
@@ -941,6 +1005,7 @@
       else if (kind === 'gearS') { drawGear({ x: 0, y: 0, r: 6, ang: 0 }, true); }
       else if (kind === 'gearB') { ctx.scale(0.42, 0.42); drawGear({ x: 0, y: 0, r: 27, ang: 0 }, true); }
       else if (kind === 'block') { ctx.scale(1.1, 1.1); drawBlock(0, 3); }
+      else if (kind === 'weight') { ctx.scale(1.2, 1.2); drawWeight(0, 2); }
       else if (kind === 'pulley') { ctx.scale(0.24, 0.24); drawPulley({ x: 0, y: -30, half: 34, drop: 60, s: 10, v: 0 }); }
     }
     ctx.restore();
@@ -1469,6 +1534,7 @@
         heavy: 'TOO HEAVY! The motor STALLED. Gear it down: a small gear turning a BIG one is slower but stronger.',
         wrong: 'It turned the WRONG way and let the rope out! One more gear flips the direction.',
         still: 'Nothing is turning the drum. Connect it to the motor!' }[w.why] || 'So close! Try again!';
+      if (LV.def.msgs && LV.def.msgs[w.why]) LV.msg = LV.def.msgs[w.why];
       sfx.oops();
     }
   }

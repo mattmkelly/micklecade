@@ -93,12 +93,16 @@
                 tip: 'Roll in and... BOOM! Fly across to the landing deck.' },
     xylophone: { name: 'XYLOPHONE', color: 0xff5ab4, star: true, len: 2,
                 tip: 'Rainbow bars! Every bar you roll on plays the next note of a song.' },
+    whirlpool: { name: 'WHIRLPOOL', color: 0x3b82f6, star: true, len: 2, dl: -2,
+                tip: 'Round and round the big bowl, faster and faster, then down the hole in the middle!' },
+    elevator: { name: 'ELEVATOR', color: 0x22c3a6, star: true, len: 2, dl: 2, tall: 1,
+                tip: 'Roll into the lift! A rope over a pulley and a heavy counterweight haul you up two levels.' },
   };
   // The builder's cards, sorted into labelled groups over two rows.
   const PIECE_GROUPS = [
     { name: 'BASICS',       color: '#9fd8ff', row: 0, pieces: ['straight', 'left', 'right', 'down', 'up'] },
-    { name: 'DOWNHILL',     color: '#7ee08a', row: 0, pieces: ['spiral', 'corkscrew', 'tube'] },
-    { name: 'UPHILL',       color: '#ffcc33', row: 0, pieces: ['conveyor', 'trampoline'] },
+    { name: 'DOWNHILL',     color: '#7ee08a', row: 0, pieces: ['spiral', 'corkscrew', 'tube', 'whirlpool'] },
+    { name: 'UPHILL',       color: '#ffcc33', row: 0, pieces: ['conveyor', 'trampoline', 'elevator'] },
     { name: 'ZOOM & FLY',   color: '#5ff3ff', row: 0, pieces: ['boost', 'jump', 'loop', 'cannon', 'portal'] },
     { name: 'TRICKY TRACK', color: '#c8a8ff', row: 1, pieces: ['fork', 'halfpipe', 'plank', 'ice', 'tiles', 'seesaw'] },
     { name: 'MUSIC',        color: '#ff8ad8', row: 1, pieces: ['xylophone'] },
@@ -952,6 +956,13 @@
   const HP_S = [-1, -0.96, -0.9, -0.82, -0.72, -0.6, -0.47, -0.35, 0.35, 0.47, 0.6, 0.72, 0.82, 0.9, 0.96, 1];
   const PLANK_W = 0.85;     // narrow plank half width
   const SEE_L = 2.6;        // seesaw plank half length
+  // elevator: the car fills the track between EL_B0 and EL_B1 and rises EL_TOP (two levels)
+  const EL_B0 = 1, EL_B1 = 7, EL_TOP = 2 * LH;
+  // whirlpool: a round bowl (centre WP_B, rim radius WP_R) that slopes down to a hole in the
+  // middle. The way in is a narrow chute that runs out OVER the rim, so a marble going round
+  // passes underneath it; through the hole you drop onto the way out, two levels down.
+  const WP_B = 6.4, WP_R = 3.8, WP_HOLE = 1.05, WP_RIM = -1.8, WP_DEEP = 2.0, WP_IN = -2.9, WP_INW = 0.85;
+  const wpY = (r) => { const k = Math.max(0, Math.min(1, (WP_R - r) / (WP_R - WP_HOLE))); return WP_RIM - WP_DEEP * k * k; };
   // fork: how wide it opens, the safe lane and the shortcut (centre, half width)
   const FORK_W = 3.8, SAFE_A = -2.0, SAFE_W = 1.7, CUT_A = 2.0, CUT_W = 0.75;
   // cannon: where it catches you, where the shot leaves the barrel, and how hard it fires
@@ -1090,6 +1101,53 @@
       const taperOut = (u) => fr(0, 0, 9.5 + 2.5 * u, 0, 1, PLANK_W + (HW - PLANK_W) * smooth(u));
       return { sweeps: [{ n: 6, at: taperIn }, { n: 1, at: mid, noWalls: true }, { n: 6, at: taperOut }],
         path: (t) => fr(0, 0, -h + 2 * S * t, 0, 1, PLANK_W), pillars: [mid(0.15), mid(0.5), mid(0.85)], star: mid(0.5) };
+    }
+    if (pl.type === 'whirlpool') {
+      // the way in narrows into a chute along the left side and runs gently downhill
+      const lead = (u) => {
+        const b = -h + 6 * u, k = smooth(u);
+        return fr(WP_IN * k, -0.05 * u, b, 0, 1, HW - (HW - WP_INW) * k);
+      };
+      const chute = (u) => fr(WP_IN, -0.05 - 0.1 * u, -h + 6 + (WP_B - (-h + 6)) * u, 0, 1, WP_INW);
+      // the bowl: rings from the hole out to the rim, each one sloping down toward the middle
+      const NR = 9, sweeps = [{ n: 10, at: lead }, { n: 4, at: chute }];
+      for (let i = 0; i < NR; i++) {
+        const r0 = WP_HOLE + (WP_R - WP_HOLE) * i / NR, r1 = WP_HOLE + (WP_R - WP_HOLE) * (i + 1) / NR;
+        const rc = (r0 + r1) / 2, w = (r1 - r0) / 2 + 0.01, ly = (wpY(r1) - wpY(r0)) / (r1 - r0);
+        sweeps.push({ n: 56, noWalls: true, at: (u) => {
+          const th = u * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+          return fr(rc * c, (wpY(r0) + wpY(r1)) / 2, WP_B + rc * sn, -sn, c, w, { la: c, lb: sn, ly });
+        } });
+      }
+      // a glass wall all round the rim (the chute runs in over the top of it)
+      sweeps.push({ n: 56, noFloor: true, glass: true, at: (u) => {
+        const th = u * Math.PI * 2, c = Math.cos(th), sn = Math.sin(th);
+        return fr((WP_R + 0.02) * c, WP_RIM, WP_B + (WP_R + 0.02) * sn, -sn, c, 0.02, { la: c, lb: sn });
+      } });
+      // the way out, underneath: a backstop behind where you land, then roll on out
+      const exit = (u) => fr(0, -2 * LH + 0.5 * (1 - u), WP_B - 1.4 + (12 - WP_B + 1.4) * u, 0, 1, HW);
+      // the computer marbles: in, round two and a half times getting closer to the middle, drop, out
+      const TURNS = 2.5;
+      const swirl = (u) => {
+        const r = 3.1 - (3.1 - 0.5) * u, th = Math.PI - u * TURNS * Math.PI * 2;
+        return fr(r * Math.cos(th), wpY(r), WP_B + r * Math.sin(th), Math.sin(th), -Math.cos(th), 0.5, { ride: true });
+      };
+      const path = (t) => t < 0.2 ? lead(t / 0.2) : t < 0.3 ? chute((t - 0.2) / 0.1)
+        : t < 0.8 ? swirl((t - 0.3) / 0.5) : exit(0.15 + 0.85 * (t - 0.8) / 0.2);
+      sweeps.push({ n: 1, at: exit });
+      return { sweeps, path, backstop: exit(0), pillars: [lead(0.3), exit(0.8)], star: swirl(0.25) };
+    }
+    if (pl.type === 'elevator') {
+      // roll in, the lift car (an obstacle that moves) carries you up two levels in a tall glass
+      // shaft, then roll out onto the deck at the top
+      const run = (u) => fr(0, 0, -h + (EL_B0 + h) * u, 0, 1, HW);
+      const shaft = (u) => fr(0, 0, EL_B0 + (EL_B1 - EL_B0) * u, 0, 1, HW);
+      const deck = (u) => fr(0, EL_TOP, EL_B1 + (12 - EL_B1) * u, 0, 1, HW);
+      const path = (t) => t < 0.3 ? run(t / 0.3) : t < 0.55 ? shaft((t - 0.3) / 0.25)
+        : t < 0.7 ? fr(0, EL_TOP * (t - 0.55) / 0.15, EL_B0 + (EL_B1 - EL_B0) * (0.8 + 0.2 * (t - 0.55) / 0.15), 0, 1, HW)
+        : deck((t - 0.7) / 0.3);
+      return { sweeps: [{ n: 1, at: run }, { n: 1, at: shaft, noFloor: true, glass: true, wallH: EL_TOP + 1.6 }, { n: 1, at: deck }],
+        path, pillars: [run(0.5), deck(0.5)], star: deck(0.55) };
     }
     if (pl.type === 'xylophone') {
       // walls only -- the floor is eight rainbow bars
@@ -1907,6 +1965,137 @@
       });
     },
 
+    // the whirlpool's look: a see-through neck under the hole down to the way out
+    whirlpool(piece, group, ghostMat) {
+      const B = piece.B;
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(WP_HOLE + 0.05, WP_HOLE + 0.35, 2 * LH + wpY(WP_HOLE) - 0.3, 24, 1, true),
+        ghostMat || MAT.glass);
+      const top = wpY(WP_HOLE), bot = -2 * LH + 0.3;
+      neck.position.copy(toW(B, 0, (top + bot) / 2, WP_B));
+      group.add(neck);
+    },
+
+    // A lift, like a real one: the car hangs from a rope that runs up over a pulley wheel and
+    // down to a heavy counterweight, so as the car goes up the weight comes down (and the wheel
+    // turns). It waits at the bottom with its gate open; roll in and up it goes. At the top it
+    // tips you gently out onto the deck, then goes back down for the next marble.
+    elevator(piece, group, ghostMat) {
+      const B = piece.B, q = quatOf(B);
+      const CB = (EL_B0 + EL_B1) / 2, CL = (EL_B1 - EL_B0) / 2;      // car middle and half-length
+      const WA = HW + 1.15;                                           // counterweight's side lane
+      const WHEEL_R = WA / 2, WHEEL_A = WA / 2, WHEEL_Y = EL_TOP + 4.4;
+      const right = vecW(B, 1, 0, 0), fwd = vecW(B, 0, 0, 1);
+      const mat = (m) => ghostMat || m;
+      const add = (geo, m, shadow) => { const x = new THREE.Mesh(geo, mat(m)); x.castShadow = !ghostMat && !!shadow; group.add(x); return x; };
+      // the tower: four posts round the shaft up to the wheel, and a beam the wheel hangs from
+      for (const sb of [EL_B0 - 0.25, EL_B1 + 0.25]) {
+        for (const sa of [-HW - 0.25, WA + 0.55]) {
+          const post = add(GEO.box, MAT.dark);
+          placeBox(post, toW(B, sa, (WHEEL_Y + 0.6) / 2 - 0.3, sb), right, UP, null, 0.22, WHEEL_Y + 0.6, 0.22);
+        }
+        const beam = add(GEO.box, MAT.dark);
+        placeBox(beam, toW(B, (WA + 0.55 - HW - 0.25) / 2, WHEEL_Y + 0.3, sb), right, UP, null, WA + HW + 1.0, 0.22, 0.22);
+      }
+      const axle = add(GEO.box, MAT.dark);
+      placeBox(axle, toW(B, WHEEL_A, WHEEL_Y, CB), right, UP, null, 0.16, 0.16, EL_B1 - EL_B0 + 0.6);
+      // the pulley wheel (turns as the rope runs over it), with spokes so you can see it go round
+      const wheel = new THREE.Group();
+      wheel.position.copy(toW(B, WHEEL_A, WHEEL_Y, CB));
+      wheel.quaternion.setFromUnitVectors(UP, fwd);
+      group.add(wheel);
+      const rim = new THREE.Mesh(GEO.cyl, mat(MAT.yellow)); rim.scale.set(WHEEL_R, 0.35, WHEEL_R); wheel.add(rim);
+      const hub = new THREE.Mesh(GEO.cyl, mat(MAT.dark)); hub.scale.set(WHEEL_R * 0.86, 0.38, WHEEL_R * 0.86); wheel.add(hub);
+      const spokes = new THREE.Group(); wheel.add(spokes);
+      for (let k = 0; k < 3; k++) {
+        const sp = new THREE.Mesh(GEO.box, mat(MAT.yellow));
+        sp.scale.set(WHEEL_R * 1.7, 0.42, 0.18); sp.rotation.y = k * Math.PI / 3; spokes.add(sp);
+      }
+      // the car: a yellow floor, a frame round it and a crossbar the rope ties to
+      const car = new THREE.Group(); group.add(car);
+      const carFloor = new THREE.Mesh(GEO.box, mat(MAT.yellow)); carFloor.castShadow = !ghostMat; car.add(carFloor);
+      const carBits = [];
+      for (const sa of [-1, 1]) for (const sb of [-1, 1]) carBits.push({ a: sa * (HW - 0.12), b: CB + sb * (CL - 0.12), y: 1.5, sx: 0.16, sy: 3.0, sz: 0.16 });
+      carBits.push({ a: 0, b: CB, y: 3.0, sx: HW * 2, sy: 0.18, sz: 0.2 });          // crossbar over the middle
+      for (const sa of [-1, 1]) carBits.push({ a: sa * (HW - 0.12), b: CB, y: 3.0, sx: 0.16, sy: 0.16, sz: CL * 2 });
+      const bitMeshes = carBits.map(() => { const x = new THREE.Mesh(GEO.box, mat(MAT.white)); car.add(x); return x; });
+      // the counterweight, in its own lane beside the shaft
+      const weight = add(GEO.box, MAT.dark, true);
+      // the ropes: car up to the wheel, and down from the other side of the wheel to the weight
+      const ropeMat = ghostMat || new THREE.MeshStandardMaterial({ color: 0x6b4a2a, roughness: 0.9 });
+      const ropeCar = new THREE.Mesh(GEO.cyl, ropeMat), ropeW = new THREE.Mesh(GEO.cyl, ropeMat);
+      group.add(ropeCar, ropeW);
+      // the gate across the way in, and the back wall above it (so nobody rolls out of the car)
+      const gateMesh = add(GEO.box, MAT.red);
+      const back = add(GEO.box, MAT.glass);   // see-through, so the camera behind you can still see
+      placeBox(back, toW(B, 0, (1.7 + EL_TOP + 1.6) / 2, EL_B0 - 0.15), right, UP, null, HW * 2, EL_TOP - 0.1, 0.3);
+      // under the deck: the shaft's front wall, flush with the deck, so you can only roll out at the top
+      const front = add(GEO.box, MAT.glass);
+      placeBox(front, toW(B, 0, EL_TOP / 2 - 0.05, EL_B1 + 0.15), right, UP, null, HW * 2, EL_TOP - 0.1, 0.3);
+
+      let y = 0, vy = 0, st = 'bottom', t = 0, gate = 0;
+      const tmp = new THREE.Vector3();
+      const onCar = (m) => {
+        if (!m.mesh.visible) return false;
+        const dx = m.pos.x - B.cx, dz = m.pos.z - B.cz, dy = m.pos.y - B.y0 - y;
+        const a = dx * B.rx + dz * B.rz, b = dx * B.fx + dz * B.fz;
+        return Math.abs(a) < HW && b > EL_B0 + 0.2 && b < EL_B1 && dy > -0.3 && dy < 1.6;
+      };
+      const carBox = {
+        kind: 'box', floor: true, c: new THREE.Vector3(), ax: [right.clone(), UP.clone(), fwd.clone()], h: [HW - 0.02, 0.15, CL - 0.02],
+        vel(p, out) { return out.set(0, vy, 0); },
+        update(time, dt) {
+          dt = dt || 0;
+          const racing = mode === 'race' || attract;
+          const riders = racing ? marbles.filter(onCar) : [];
+          t -= dt;
+          if (st === 'bottom') {
+            // somebody's in: shut the gate and go (in the builder it just goes up and down to show off)
+            if (riders.length ? t < -0.45 : !racing && t < -2.5) { st = 'up'; t = 0; }
+            if (!riders.length && racing) t = 0;
+          } else if (st === 'up') {
+            vy = 3.4; y += vy * dt;
+            if (y >= EL_TOP) { y = EL_TOP; vy = 0; st = 'top'; t = 1.4; if (riders.includes(player) && mode === 'race') sfxSelect(); }
+          } else if (st === 'top') {
+            // tip the riders out onto the deck, then head back down once the car is empty
+            for (const m of riders) m.vel.addScaledVector(fwd, 7 * dt);
+            if (t <= 0 && !riders.length) st = 'down';
+          } else if (st === 'down') {
+            vy = -4.2; y += vy * dt;
+            if (y <= 0) { y = 0; vy = 0; st = 'bottom'; t = 0; }
+          }
+          // the gate is open only while the car sits at the bottom
+          gate += ((st === 'bottom' ? 0 : 1) - gate) * Math.min(1, dt * 10);
+          gateBox.off = gate < 0.5;
+          toW(B, 0, -0.15 + y, CB, this.c);
+          carFloor.position.copy(this.c); carFloor.quaternion.copy(q); carFloor.scale.set(HW * 2 - 0.06, 0.3, CL * 2 - 0.06);
+          carBits.forEach((cb, i) => { bitMeshes[i].position.copy(toW(B, cb.a, y + cb.y, cb.b)); bitMeshes[i].quaternion.copy(q); bitMeshes[i].scale.set(cb.sx, cb.sy, cb.sz); });
+          // the weight goes down as the car goes up (the same rope runs over the wheel)
+          const wy = EL_TOP + 1.2 - y;
+          weight.position.copy(toW(B, WA, wy, CB)); weight.quaternion.copy(q); weight.scale.set(0.9, 1.6, 1.6);
+          const topY = WHEEL_Y;
+          const ropeTo = (mesh, a, y0) => {
+            const len = Math.max(0.05, topY - y0);
+            mesh.position.copy(toW(B, a, y0 + len / 2, CB)); mesh.scale.set(0.06, len, 0.06);
+          };
+          ropeTo(ropeCar, 0, y + 3.0);
+          ropeTo(ropeW, WA, wy + 0.8);
+          spokes.rotation.y = -y / WHEEL_R;
+          gateMesh.position.copy(toW(B, 0, -1.6 + gate * 2.4, EL_B0 - 0.15)); gateMesh.quaternion.copy(q);
+          gateMesh.scale.set(HW * 2 - 0.1, 1.6, 0.24);
+          gateMesh.visible = gate > 0.05;
+          void tmp;
+        },
+      };
+      const gateBox = { kind: 'box', c: toW(B, 0, 0.8, EL_B0 - 0.15), ax: [right.clone(), UP.clone(), fwd.clone()], h: [HW, 0.8, 0.12],
+        off: true, vel(p, out) { return out.set(0, 0, 0); }, update() {} };
+      const backBox = { kind: 'box', c: toW(B, 0, (1.7 + EL_TOP + 1.6) / 2, EL_B0 - 0.15), ax: [right.clone(), UP.clone(), fwd.clone()],
+        h: [HW, (EL_TOP - 0.1) / 2, 0.15], vel(p, out) { return out.set(0, 0, 0); }, update() {} };
+      const frontBox = { kind: 'box', c: toW(B, 0, EL_TOP / 2 - 0.05, EL_B1 + 0.15), ax: [right.clone(), UP.clone(), fwd.clone()],
+        h: [HW, (EL_TOP - 0.1) / 2, 0.15], vel(p, out) { return out.set(0, 0, 0); }, update() {} };
+      piece.obstacles.push(carBox, gateBox, backBox, frontBox);
+      carBox.update(0, 0);
+    },
+
     // eight rainbow bars, low note to high: each one rings when a marble rolls onto it.
     // Like a real xylophone the bars get shorter as the notes go up (they still span the track).
     xylophone(piece, group, ghostMat) {
@@ -2514,7 +2703,7 @@
     const weights = { straight: 2, left: 2, right: 2, down: 3, up: 0.6, boost: 1, loop: 1, jump: 1,
       spiral: 0.8, tube: 0.8, trampoline: 0.7, portal: 0.5, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 0.9, fan: 0.9, seesaw: 0.8, tiles: 0.8, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.6,
+      fork: 0.7, cannon: 0.6, xylophone: 0.6, elevator: 0.5, whirlpool: 0.6,
       spinner: 1, gates: 1, bumpers: 1, hammer: 1 };
     const w = (t) => weights[t] * (t === L.feature ? 3 : 1);
     const portalsIn = (types) => types.filter((t) => t === 'portal').length;
@@ -3237,7 +3426,7 @@
     const weights = { straight: 3, left: 2, right: 2, down: 4, up: 0.6, boost: 1, loop: 0.8, jump: 0.9,
       spiral: 0.8, tube: 0.7, trampoline: 0.7, portal: 0.6, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 1, fan: 1, seesaw: 0.9, tiles: 0.9, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.7,
+      fork: 0.7, cannon: 0.6, xylophone: 0.7, elevator: 0.5, whirlpool: 0.6,
       spinner: 1.2, gates: 1.2, bumpers: 1.2, hammer: 1.2 };
     let best = [];
     for (let tries = 0; tries < 12; tries++) {
@@ -4018,6 +4207,24 @@
       g.save(); g.rotate(t); g.lineWidth = s * 0.14;
       g.beginPath(); g.moveTo(-s * 0.48, 0); g.lineTo(s * 0.48, 0); g.stroke(); g.restore();
       g.beginPath(); g.moveTo(0, s * 0.05); g.lineTo(-s * 0.18, s * 0.42); g.lineTo(s * 0.18, s * 0.42); g.closePath(); g.fill();
+    } else if (type === 'whirlpool') {
+      // a bowl seen from above with a marble swirling in to the hole
+      g.lineWidth = s * 0.07;
+      g.beginPath(); g.arc(s * 0.06, -s * 0.02, s * 0.4, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.arc(s * 0.06, -s * 0.02, s * 0.1, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(-s * 0.48, s * 0.48); g.quadraticCurveTo(-s * 0.4, s * 0.2, -s * 0.3, s * 0.05); g.stroke();
+      const a = -performance.now() / 300, rr = s * (0.3 - 0.18 * ((performance.now() / 2400) % 1));
+      g.fillStyle = '#ffd400'; g.beginPath(); g.arc(s * 0.06 + Math.cos(a) * rr, -s * 0.02 + Math.sin(a) * rr, s * 0.07, 0, Math.PI * 2); g.fill();
+    } else if (type === 'elevator') {
+      // a car going up and down a shaft, its rope over a wheel to a weight going the other way
+      const k = (Math.sin(performance.now() / 600) + 1) / 2, cy = s * (0.3 - 0.55 * k);
+      g.lineWidth = s * 0.06;
+      g.beginPath(); g.arc(s * 0.12, -s * 0.42, s * 0.14, 0, Math.PI * 2); g.stroke();
+      g.beginPath(); g.moveTo(-s * 0.02, -s * 0.42); g.lineTo(-s * 0.02, cy - s * 0.12);
+      g.moveTo(s * 0.26, -s * 0.42); g.lineTo(s * 0.26, s * (-0.25 + 0.55 * k)); g.stroke();
+      g.fillRect(-s * 0.3, cy - s * 0.12, s * 0.56, s * 0.24);
+      g.fillRect(s * 0.18, s * (-0.25 + 0.55 * k), s * 0.16, s * 0.2);
+      g.fillStyle = '#ffd400'; g.beginPath(); g.arc(-s * 0.02, cy - s * 0.02, s * 0.07, 0, Math.PI * 2); g.fill();
     } else if (type === 'xylophone') {
       const RB = ['#ff3b3b', '#ff8a1f', '#ffd60a', '#3ddc54', '#1fc8c8', '#3b82ff', '#6a4bff', '#c04bff'];
       const lit = Math.floor(performance.now() / 180) % 8;
@@ -4297,6 +4504,9 @@
   if (location.hash === '#debug') window.mrDebug = {
     build(types) { lay = layout(types); rebuildTrack(true, lay); return pieces; },
     get pieces() { return pieces; }, marbles, player, stepMarble, spawnAt, toW, R, S, HW,
+    set mode(v) { mode = v; }, get mode() { return mode; },
+    race(types) { lay = layout(types); raceKind = 'custom'; startRace(); intro = null; stopDancing(); },
+    frame(dt) { frame(dt, performance.now()); }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
   };
   uiReady = true;
   setMode('menu');
