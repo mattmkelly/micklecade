@@ -272,7 +272,7 @@
     // the fort at the end: a lego staircase up to the flag
     b.block(2820, 60, 24, 210, 'lego'); b.row(2836, 172, 2, 24, 'silver');
     b.block(2880, 60, 48, 210, 'lego'); b.row(2896, 148, 2, 24, 'gold');
-    b.block(2940, 60, 72, 210, 'lego'); b.carrot(2970, 120, 'jewel');
+    b.block(2940, 60, 72, 210, 'fort'); b.carrot(2970, 120, 'jewel');
     b.cheer(3120, 'blackie');
     b.row(3160, 190, 5, 24, 'gold');
     b.goal(3300);
@@ -320,7 +320,7 @@
     b.row(3240, 190, 5, 24, 'silver');
     b.cheer(3370, 'funny');
     b.goal(3420);
-    return { key: 'house', name: 'THE BIG HOUSE', blurb: 'FunnyBunny builds you steps!', helper: 'funny', lv: b.lv };
+    return { key: 'house', name: 'THE BIG HOUSE', blurb: 'FunnyBunny knocks the bookshelves down!', helper: 'funny', lv: b.lv };
   }
 
   function makeLevel5() {
@@ -792,8 +792,6 @@
         }
       }
 
-      // FunnyBunny builds a step as you come up to the tall toy (only while you're still
-      // in front of where it goes, so it never pops up under you)
       // FunnyBunny: you're coming, so she dashes over and shoves the bookshelf down
       const sh = h.shelf;
       if (sh && sh.state === 'up') {
@@ -992,6 +990,39 @@
     ctx.restore();
   }
 
+  // ---------- Toy bricks (the Lego Fort) ----------
+  // mix a #rrggbb colour toward white (k > 0) or black (k < 0), or toward another colour
+  function tint(c, k, to) {
+    const n = parseInt(c.slice(1), 16);
+    let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+    const t = to ? parseInt(to.slice(1), 16) : (k > 0 ? 0xffffff : 0);
+    const tr = t >> 16, tg = (t >> 8) & 255, tb = t & 255, a = Math.abs(k);
+    r = Math.round(r + (tr - r) * a); g = Math.round(g + (tg - g) * a); b = Math.round(b + (tb - b) * a);
+    return '#' + ((1 << 24) | (r << 16) | (g << 8) | b).toString(16).slice(1);
+  }
+  const BRICK_COLS = ['#e0403a', '#3d7fe0', '#ffc928', '#3fae4a', '#ff8a24', '#f4f4f0', '#9a5fd6'];
+  const STUD = 16;   // stud spacing, so every brick lines up on the same grid
+  // one round stud on top of a brick: a little cylinder with a shiny top
+  function drawStud(x, y, c) {
+    fillRR(x, y - 4, 10, 5, 1.5, tint(c, -0.22));
+    ctx.fillStyle = c;
+    ctx.fillRect(x, y - 4, 6, 4);
+    ctx.fillStyle = tint(c, 0.3);
+    ctx.beginPath(); ctx.ellipse(x + 5, y - 4, 5, 1.8, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.7)';
+    ctx.fillRect(x + 2, y - 5, 2, 1);
+  }
+  // one row of bricks: shaded body, seams between bricks (staggered by `off`), studs if on top
+  function drawBrickRow(x, y, w, h, c, studs, off) {
+    fillRR(x, y, w, h, 1.5, c);
+    ctx.fillStyle = tint(c, 0.28); ctx.fillRect(x + 1, y, w - 2, 2);          // lit top edge
+    ctx.fillStyle = tint(c, -0.28); ctx.fillRect(x + 1, y + h - 2, w - 2, 2);  // shadowed bottom
+    ctx.fillStyle = tint(c, -0.14); ctx.fillRect(x + w - 3, y + 1, 3, h - 2);  // shaded right side
+    ctx.fillStyle = tint(c, -0.35);
+    for (let sx = x + (off || 0) + STUD * 2; sx < x + w - 6; sx += STUD * 2) ctx.fillRect(Math.round(sx), y + 1, 1, h - 2);
+    if (studs) for (let sx = x + 3; sx <= x + w - 12; sx += STUD) drawStud(sx, y, c);
+  }
+
   // ---------- Backgrounds ----------
   function drawSky() {
     const k = L.key;
@@ -1057,18 +1088,33 @@
         fillRR(cx, cy, 46, 13, 6, '#ffffff');
         fillRR(cx + 12, cy - 7, 26, 14, 7, '#ffffff');
       }
-      // a big lego wall in the distance
-      const cols = ['#d94f4f', '#4f8fd9', '#ffd23f', '#5fc24f'];
-      for (let i = 0; i < 14; i++) {
-        const x = (((i * 96 + p2) % 1344) + 1344) % 1344 - 96;
+      // a brick castle and town in the distance, faded into the sky (solid, not see-through)
+      const SKY = '#9fd3ff', SKY2 = '#c4e5ff';
+      const towerAt = (n) => ((n * 7919) % 13) / 13;   // a steady 'random' 0..1 for each spot
+      // far: a castle skyline with towers
+      for (let n = Math.floor(-p1 / 70) - 1, last = n + Math.ceil(W / 70) + 2; n <= last; n++) {
+        const x = n * 70 + p1, r = towerAt(n), h = 50 + Math.floor(r * 4) * 16;
+        const c = tint(BRICK_COLS[(n % 4 + 4) % 4], 0.72, SKY2);
+        const top = 196 - h;
+        fillRR(x, top, 54, h + 20, 1, c);
+        ctx.fillStyle = tint(c, -0.06);
+        for (let y = top + 12; y < 210; y += 12) ctx.fillRect(x, y, 54, 1);
+        for (let bx = x; bx < x + 54; bx += 18) ctx.fillRect(bx, top - 7, 10, 7);     // battlements
+        if (r > 0.5) { ctx.fillStyle = tint(c, -0.15); fillRR(x + 22, top + 14, 8, 12, 4, tint(c, -0.15)); }
+        if (r > 0.75) {                                                              // a flag on the tallest
+          ctx.fillStyle = tint('#6b5a48', 0.6, SKY2); ctx.fillRect(x + 26, top - 24, 2, 17);
+          ctx.fillStyle = tint('#e0403a', 0.55, SKY2);
+          ctx.beginPath(); ctx.moveTo(x + 28, top - 24); ctx.lineTo(x + 40, top - 20 + Math.sin(elapsed * 4 + n) * 1.5); ctx.lineTo(x + 28, top - 16); ctx.closePath(); ctx.fill();
+        }
+      }
+      // nearer: a low wall of bricks with studs, mixed colours
+      for (let n = Math.floor(-p2 / 64) - 1, last = n + Math.ceil(W / 64) + 2; n <= last; n++) {
+        const x = n * 64 + p2;
         for (let r = 0; r < 3; r++) {
-          const c = cols[(i + r) % cols.length];
-          ctx.globalAlpha = 0.26;
-          fillRR(x, 150 + r * 34, 92, 32, 3, c);
-          ctx.fillStyle = c;
-          ctx.fillRect(x + 14, 144 + r * 34, 18, 8);
-          ctx.fillRect(x + 58, 144 + r * 34, 18, 8);
-          ctx.globalAlpha = 1;
+          const c = tint(BRICK_COLS[((n * 3 + r * 5) % 7 + 7) % 7], 0.5, SKY);
+          const y = 176 + r * 12;
+          fillRR(x + (r % 2) * 32, y, 63, 11, 1, c);
+          if (r === 0) for (let sx = x + 3; sx < x + 60; sx += STUD) fillRR(sx, y - 3, 9, 4, 1.5, c);
         }
       }
     } else if (k === 'house') {
@@ -1158,7 +1204,12 @@
           ctx.beginPath(); ctx.moveTo(x, 214); ctx.lineTo(x, H); ctx.stroke();
         }
       } else if (p.style === 'lego') {
-        depths(p, '#27406e', '#101c33');
+        depths(p, '#2a4a7e', '#101c33');
+        // a few lost bricks lying down at the bottom of the gap
+        for (let i = 0, x = p.x + 6; x < p.x + p.w - 22; i++, x += 26) {
+          const c = tint(BRICK_COLS[(Math.floor(p.x / 9) + i * 2) % BRICK_COLS.length], -0.55);
+          drawBrickRow(x, H - 18 - (i % 2) * 6, 20, 9, c, true, 0);
+        }
       } else if (p.style === 'house') {
         depths(p, '#3d2a1e', '#160e0a');
         ctx.fillStyle = 'rgba(255,255,255,0.05)';
@@ -1199,14 +1250,16 @@
       ctx.lineWidth = 1;
       ctx.beginPath(); ctx.moveTo(s.x, s.y + 20); ctx.lineTo(s.x + s.w, s.y + 20); ctx.stroke();
     } else if (k === 'lego') {
-      ctx.fillStyle = '#4f9e3f';
-      ctx.fillRect(s.x, s.y, s.w, s.h);
-      ctx.fillStyle = '#3f8032';
-      ctx.fillRect(s.x, s.y + 10, s.w, s.h - 10);
-      ctx.fillStyle = '#5fc24f';
-      for (let x = s.x + 4; x < s.x + s.w - 6; x += 16) fillRR(x, s.y - 4, 10, 6, 2, '#5fc24f');
-      ctx.fillStyle = '#4f9e3f';
-      ctx.fillRect(s.x, s.y, s.w, 4);
+      // a big green baseplate on top of a wall of stacked bricks
+      drawBrickRow(s.x, s.y, s.w, 10, '#3fae4a', true, 0);
+      const g = ctx.createLinearGradient(0, s.y + 10, 0, s.y + s.h);
+      g.addColorStop(0, '#2f7f39'); g.addColorStop(1, '#1d4f25');
+      ctx.fillStyle = g; ctx.fillRect(s.x, s.y + 10, s.w, s.h - 10);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      for (let y = s.y + 22, r = 0; y < s.y + s.h; y += 12, r++) {
+        ctx.fillRect(s.x, y, s.w, 1);
+        for (let sx = s.x + (r % 2) * STUD + STUD; sx < s.x + s.w; sx += STUD * 2) ctx.fillRect(Math.round(sx), y - 11, 1, 11);
+      }
     } else if (k === 'house') {
       ctx.fillStyle = '#c98f62';
       ctx.fillRect(s.x, s.y, s.w, s.h);
@@ -1242,13 +1295,11 @@
       ctx.fillStyle = (Math.floor(elapsed * 3) % 2) ? '#4ff0ff' : '#2b6f7a';
       ctx.fillRect(s.x + 4, s.y + 3, 4, 3);
     } else if (k === 'lego') {
-      const cols = ['#d94f4f', '#4f8fd9', '#ffd23f'];
-      const c = cols[Math.floor(s.x / 97) % cols.length];
-      fillRR(s.x, s.y, s.w, s.h, 2, c);
-      ctx.fillStyle = c;
-      for (let x = s.x + 6; x < s.x + s.w - 8; x += 20) fillRR(x, s.y - 4, 12, 6, 2, c);
-      ctx.fillStyle = 'rgba(255,255,255,0.25)';
-      ctx.fillRect(s.x, s.y, s.w, 2);
+      // a flat plate floating in the air, studs on top
+      const c = BRICK_COLS[Math.floor(s.x / 97) % BRICK_COLS.length];
+      ctx.fillStyle = 'rgba(0,0,0,0.12)';
+      ctx.fillRect(s.x + 4, s.y + s.h + 1, s.w - 4, 3);
+      drawBrickRow(s.x, s.y, s.w, s.h, c, true, 0);
     } else if (k === 'house') {
       fillRR(s.x, s.y, s.w, s.h, 3, '#8a5a34');
       ctx.fillStyle = '#a9724a'; ctx.fillRect(s.x, s.y, s.w, 3);
@@ -1290,19 +1341,25 @@
       ctx.fillRect(s.x + 5, s.y + 5, s.w - 10, 4);
       ctx.fillStyle = '#2b6f7a';
       ctx.fillRect(s.x + 5, s.y + 12, s.w - 10, 3);
-    } else if (style === 'lego') {
-      const cols = ['#d94f4f', '#4f8fd9', '#ffd23f', '#5fc24f', '#ff8f3f'];
-      const c = cols[Math.floor(s.x / 71) % cols.length];
-      const rows = Math.max(1, Math.round(s.h / 16));
+    } else if (style === 'lego' || style === 'fort') {
+      // a stack of real-looking bricks: each row its own colour, seams staggered like a wall,
+      // studs only on the top row
+      const seed = Math.floor(s.x / 7);
+      const rows = Math.max(1, Math.round(s.h / 12));
       const rh = s.h / rows;
-      for (let r = 0; r < rows; r++) {
-        const y = s.y + r * rh;
-        fillRR(s.x, y, s.w, rh - 1, 2, c);
-        ctx.fillStyle = 'rgba(255,255,255,0.22)';
-        ctx.fillRect(s.x, y, s.w, 2);
-        ctx.fillStyle = 'rgba(0,0,0,0.18)';
-        ctx.fillRect(s.x, y + rh - 3, s.w, 2);
-        for (let x = s.x + 4; x < s.x + s.w - 7; x += 16) fillRR(x, y - 4, 11, 6, 2, c);
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
+      ctx.fillRect(s.x + 3, s.y + 3, s.w, s.h - 2);                              // soft shadow behind
+      for (let r = rows - 1; r >= 0; r--) {
+        const c = style === 'fort' ? (r % 2 ? '#d8d8d2' : '#c4c4bc') : BRICK_COLS[(seed + r * 3) % BRICK_COLS.length];
+        drawBrickRow(s.x, s.y + r * rh, s.w, rh + 0.5, c, r === 0, (r % 2) * STUD);
+      }
+      if (style === 'fort') {
+        // arrow-slit windows and a little flag on the corner
+        for (let wx = s.x + 14; wx < s.x + s.w - 10; wx += 22) fillRR(wx, s.y + 24, 5, 14, 2.5, '#3a3a44');
+        ctx.fillStyle = '#6b5a48'; ctx.fillRect(s.x + s.w - 8, s.y - 34, 2, 24);
+        const wave = Math.sin(elapsed * 5) * 2;
+        ctx.fillStyle = '#e0403a';
+        ctx.beginPath(); ctx.moveTo(s.x + s.w - 6, s.y - 34); ctx.lineTo(s.x + s.w + 10, s.y - 30 + wave); ctx.lineTo(s.x + s.w - 6, s.y - 25); ctx.closePath(); ctx.fill();
       }
     } else if (style === 'couch') {
       fillRR(s.x, s.y, s.w, s.h, 6, '#4f6fbf');
@@ -1351,7 +1408,7 @@
         }
       }
     } else if (style === 'toy') {
-      // teddy-ish tall toy (too tall to hop -- FunnyBunny builds you a step)
+      // teddy-ish tall toy
       const cx = s.x + s.w / 2, cy = s.y + s.h / 2;
       ctx.save();
       ctx.translate(cx, cy);
@@ -1504,7 +1561,14 @@
       ctx.fillRect(-9, -16, 4, 4);
       ctx.restore();
     } else {
-      // carrot flag on a pole over Snowbell's burrow
+      // carrot flag on a pole over Snowbell's burrow, with a soft glow behind the flag itself
+      const gcx = gx + 20, gcy = gy - 62, gr = 34;
+      const glow = ctx.createRadialGradient(gcx, gcy, 2, gcx, gcy, gr);
+      const a = 0.32 + 0.14 * Math.sin(elapsed * 4);
+      glow.addColorStop(0, 'rgba(255,225,79,' + a.toFixed(3) + ')');
+      glow.addColorStop(1, 'rgba(255,225,79,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(gcx - gr, gcy - gr, gr * 2, gr * 2);
       ctx.fillStyle = '#8a6236';
       ctx.fillRect(gx - 2, gy - 74, 4, 74);
       ctx.fillStyle = '#ff8f3f';
@@ -1517,9 +1581,6 @@
       ctx.fillStyle = '#ffd6a8';
       ctx.fillRect(gx + 8, gy - 65, 12, 3);
       circle(gx, gy - 78, 5, '#ffd23f');
-      ctx.globalAlpha = 0.25 + 0.15 * Math.sin(elapsed * 4);
-      circle(gx, gy - 62, 26, '#ffe14f');
-      ctx.globalAlpha = 1;
     }
   }
 
