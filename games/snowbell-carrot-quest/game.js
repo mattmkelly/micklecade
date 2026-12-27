@@ -620,7 +620,8 @@
     if (dir !== 0) {
       player.vx += dir * accel * dt;
       player.face = dir;
-      const cap = player.onSlope ? SLIDE_MAX : MOVE_SPEED;
+      // sliding down a cord can go fast; going back up it you hop up at walking speed
+      const cap = player.onSlope && player.sliding ? SLIDE_MAX : MOVE_SPEED;
       player.vx = clamp(player.vx, -cap, cap);
     } else if (player.onGround && !player.onSlope) {
       const f = FRICTION * dt;
@@ -700,16 +701,22 @@
       if (cx < s.x || cx > s.x + s.w) continue;
       const surf = slopeSurfaceY(s, cx);
       const bottom = player.y + PH;
-      if (player.vy >= -20 && bottom > surf - 3 && bottom < surf + 26) {
+      // already riding this cord: stay stuck to it going down, even when a slow frame (a tablet
+      // at 30 fps) moves her further than the cord drops -- that was making her hop down it
+      const riding = wasOnSlope === s && player.vy >= 0;
+      if ((riding && bottom > surf - 30 && bottom < surf + 30) ||
+          (player.vy >= -20 && bottom > surf - 3 && bottom < surf + 26)) {
         player.y = surf - PH;
         player.vy = 0;
         player.onGround = true;
         player.onSlope = s;
         const down = Math.sign(s.y2 - s.y1) || 1;
         player.vx = clamp(player.vx + down * SLIDE_ACCEL * dt, -SLIDE_MAX, SLIDE_MAX);
+        // going down (or just sitting on it) is a slide; walking back up it is hopping
+        player.sliding = player.vx * down >= -10;
         // a steady little trail of sparks, and one whoosh as you get on
         player.sparkT = (player.sparkT || 0) - dt;
-        if (player.sparkT <= 0 && Math.abs(player.vx) > 40) { player.sparkT = 0.07; spawnParticles(cx, surf, 1, '#7cf6ff', 30); }
+        if (player.sparkT <= 0 && player.sliding && Math.abs(player.vx) > 40) { player.sparkT = 0.07; spawnParticles(cx, surf, 1, '#7cf6ff', 30); }
         if (wasOnSlope !== s) sfxSlide();
       }
     }
@@ -722,7 +729,7 @@
 
     // hop bob while running along the ground
     // (no hopping while riding a cord slide: she just glides down it)
-    if (player.onGround && !player.onSlope && Math.abs(player.vx) > 10) player.hopT += dt * (6 + Math.abs(player.vx) / 26);
+    if (player.onGround && !(player.onSlope && player.sliding) && Math.abs(player.vx) > 10) player.hopT += dt * (6 + Math.abs(player.vx) / 26);
     else if (player.onGround) player.hopT = 0;
 
     if (player.squash > 0) player.squash = Math.max(0, player.squash - dt * 3);
@@ -1563,14 +1570,15 @@
   }
 
   function drawPlayer() {
-    const bob = player.onGround && !player.onSlope && Math.abs(player.vx) > 10 ? -Math.abs(Math.sin(player.hopT)) * 5 : 0;
+    const slid = player.onSlope && player.sliding;
+    const bob = player.onGround && !slid && Math.abs(player.vx) > 10 ? -Math.abs(Math.sin(player.hopT)) * 5 : 0;
     const air = !player.onGround;
     const squash = player.squash + (air ? clamp(-player.vy / 1400, -0.2, 0.12) : 0);
     drawBunny(player.x + PW / 2, player.y + PH + bob, BUNNIES.snowbell, {
       face: player.face,
       squash: -squash,
       smile: true,
-      earFlop: air ? -0.35 : player.onSlope ? -0.25 : Math.sin(player.hopT) * 0.3,   // ears swept back on a slide
+      earFlop: air ? -0.35 : slid ? -0.25 : Math.sin(player.hopT) * 0.3,   // ears swept back on a slide
     });
     if (player.bounceT > 0) {
       ctx.globalAlpha = player.bounceT;
