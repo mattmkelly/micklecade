@@ -1489,7 +1489,7 @@
       crowd.push({ x, h: 14 + rnd() * 9, ph: rnd() * TAU, hue: rnd(), up: 0, front: rnd() < 0.5 });
     }
   })();
-  const beams = [70, 150, 330, 410].map((x, i) => ({ x, base: (i < 2 ? 0.35 : -0.35), ang: 0, vel: 0, ph: i * 1.7, color: ['#ff4fd8', '#4ff0ff', '#4ff0ff', '#ff4fd8'][i] }));
+  const beams = [70, 150, 330, 410].map((x, i) => ({ x, base: (i < 2 ? 0.35 : -0.35), ang: 0, vel: 0, ph: i * 1.7 }));
   const slots = [{ x: 46, bounce: 0 }, { x: W - 46, bounce: 0 }];
 
   function feverOn() { return state === 'play' && players[0] && players[0].streak >= 50; }
@@ -1520,6 +1520,185 @@
     return b - Math.floor(b);
   }
 
+  // =========================================================================== Kit looks
+  // Every kit dresses the stage its own way: sky and light colours, the road and the marks that
+  // scroll on it, the shape of the notes, and what the pads are. The LANE colours never change --
+  // they are how you know which pad to hit.
+  const LOOKS = {
+    CLASSIC: { edge: '#ff4fd8', edge2: '#4ff0ff', sky: ['#1d0840', '#0c0424', '#170630'], road: 'rgba(8,4,22,0.82)', marks: null, note: null, pad: 'drum' },
+    TOMS: { edge: '#ff9a3d', edge2: '#ffd23d', sky: ['#4a1a08', '#1c0a08', '#33130a'], road: 'rgba(58,28,12,0.9)', marks: 'planks', note: 'hex', pad: 'tom' },
+    STEEL: { edge: '#4ff0ff', edge2: '#ffe14f', sky: ['#06485e', '#04182e', '#0a3a48'], road: 'rgba(4,42,66,0.88)', marks: 'waves', note: 'ring', pad: 'pan' },
+    PIANO: { edge: '#ffe14f', edge2: '#ffffff', sky: ['#2e2812', '#0c0b12', '#241d10'], road: 'rgba(6,6,10,0.92)', marks: 'keys', note: 'key', pad: 'key' },
+    BONGOS: { edge: '#6adf4a', edge2: '#ffb35a', sky: ['#124218', '#06170c', '#1c3410'], road: 'rgba(14,40,16,0.9)', marks: 'zigzag', note: 'diamond', pad: 'bongo' },
+    XYLOPHONE: { edge: '#ffffff', edge2: '#9dff6a', sky: ['#3a2470', '#1a1040', '#2c3468'], road: 'rgba(38,26,72,0.88)', marks: 'rainbow', note: 'bar', pad: 'bar' },
+    BELLS: { edge: '#ffd6f4', edge2: '#a8d8ff', sky: ['#16306e', '#081030', '#24407a'], road: 'rgba(14,26,66,0.88)', marks: 'snow', note: 'star', pad: 'bell' },
+    '8-BIT': { edge: '#7dff4f', edge2: '#ff4fd8', sky: ['#04240c', '#020804', '#062a10'], road: 'rgba(0,8,2,0.94)', marks: 'grid', note: 'pixel', pad: 'button' },
+  };
+  let look = LOOKS.CLASSIC;
+  // outlines, x across and y toward the player, 1 = the note's (or pad's) radius
+  const SHAPES = {
+    hex: [[-1.05, 0], [-0.55, -0.95], [0.55, -0.95], [1.05, 0], [0.55, 0.95], [-0.55, 0.95]],
+    key: [[-0.78, -1.3], [0.78, -1.3], [0.78, 1.3], [-0.78, 1.3]],
+    diamond: [[-1.15, 0], [0, -1.25], [1.15, 0], [0, 1.25]],
+    bar: [[-1.15, -0.5], [-1, -0.7], [1, -0.7], [1.15, -0.5], [1.15, 0.5], [1, 0.7], [-1, 0.7], [-1.15, 0.5]],
+    star: Array.from({ length: 10 }, (_, i) => {
+      const a = i / 10 * TAU - Math.PI / 2, r = i % 2 ? 0.66 : 1.3;
+      return [Math.cos(a) * r, Math.sin(a) * r];
+    }),
+    pixel: [[-0.6, -1], [0.6, -1], [0.6, -0.6], [1, -0.6], [1, 0.6], [0.6, 0.6], [0.6, 1], [-0.6, 1], [-0.6, 0.6], [-1, 0.6], [-1, -0.6], [-0.6, -0.6]],
+  };
+  function shapePath(pts, x, y, rx, ry) {
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i) ctx.lineTo(x + p[0] * rx, y + p[1] * ry); else ctx.moveTo(x + p[0] * rx, y + p[1] * ry); });
+    ctx.closePath();
+  }
+  // the sides of a solid standing between two outlines: one quad per edge, all wound the same
+  // way so a single fill leaves no holes
+  function sidePath(pts, b, t, rx, ry) {
+    ctx.beginPath();
+    for (let i = 0; i < pts.length; i++) {
+      let p = pts[i], q = pts[(i + 1) % pts.length];
+      if (p[0] > q[0]) { const s = p; p = q; q = s; }
+      ctx.moveTo(b.x + p[0] * rx, b.y + p[1] * ry); ctx.lineTo(b.x + q[0] * rx, b.y + q[1] * ry);
+      ctx.lineTo(t.x + q[0] * rx, t.y + q[1] * ry); ctx.lineTo(t.x + p[0] * rx, t.y + p[1] * ry);
+      ctx.closePath();
+    }
+  }
+  // add a flat floor patch to the current path
+  function addPatch(x0, x1, z0, z1) {
+    const a = proj(x0, z0, 0), b = proj(x1, z0, 0), c = proj(x1, z1, 0), d = proj(x0, z1, 0);
+    ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(d.x, d.y); ctx.closePath();
+  }
+  // the kit's pattern on the road, rolling toward the player exactly as fast as the notes.
+  // Kept faint on the road itself; the bold parts sit outside its edges, clear of the notes.
+  const ROAD_NEAR = zOfY(244);
+  function drawRoadMarks(scroll) {
+    if (!look.marks) return;
+    const n = C.lanes, half = HW[n] / 2;
+    const rows = (gap, fn) => {      // fn(z, row number) for every row on screen
+      const first = Math.floor((ROAD_NEAR + scroll) / gap);
+      for (let i = first; i * gap - scroll < ZMAX; i++) fn(i * gap - scroll, i);
+    };
+    // a strip of blocks down both edges of the road
+    const strip = (gap, w, colors, fill) => colors.forEach((col, c) => {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      rows(gap, (z, i) => {
+        if (((i % colors.length) + colors.length) % colors.length !== c) return;
+        const z0 = Math.max(z, ROAD_NEAR), z1 = Math.min(z + gap * fill, ZMAX);
+        if (z1 <= z0) return;
+        addPatch(-half - w, -half - 2, z0, z1); addPatch(half + 2, half + w, z0, z1);
+      });
+      ctx.fill();
+    });
+    if (look.marks === 'planks') {          // floorboards: staggered seams
+      const m = isPiano(n) ? 4 : n;
+      ctx.strokeStyle = 'rgba(255,176,96,0.3)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      rows(62, (z, i) => {
+        if (z < ROAD_NEAR) return;
+        for (let l = 0; l < m; l++) {
+          if ((l + i) & 1) continue;
+          const a = proj((l / m - 0.5) * HW[n], z, 0), b = proj(((l + 1) / m - 0.5) * HW[n], z, 0);
+          ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+        }
+      });
+      ctx.stroke();
+      strip(62, 9, ['#8a4a1c', '#5e2f12'], 0.94);
+    } else if (look.marks === 'waves') {    // ripples on blue water
+      ctx.strokeStyle = 'rgba(120,235,255,0.26)'; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      rows(70, (z, i) => {
+        if (z < ROAD_NEAR + 8) return;
+        for (let s = 0; s <= 24; s++) {
+          const p = proj((s / 24 - 0.5) * HW[n], z + Math.sin(s * 1.05 + i * 2) * 8, 0);
+          if (s) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
+        }
+      });
+      ctx.stroke();
+      strip(48, 8, ['#ffe9b0', '#f0c878'], 1);        // sandy banks
+    } else if (look.marks === 'keys') {     // piano keys down both sides
+      strip(30, 14, ['#f4f0ff', '#f4f0ff'], 0.9);
+      ctx.fillStyle = '#0c0a14';
+      ctx.beginPath();
+      rows(30, (z, i) => {
+        if ([2, 6].includes(((i % 7) + 7) % 7) || z + 22 < ROAD_NEAR || z + 37 > ZMAX) return;
+        const z0 = Math.max(z + 20, ROAD_NEAR), z1 = z + 37;
+        addPatch(-half - 9, -half - 2, z0, z1); addPatch(half + 2, half + 9, z0, z1);
+      });
+      ctx.fill();
+    } else if (look.marks === 'zigzag') {   // a jungle-drum pattern
+      const tri = (gap, off, col) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        rows(gap, (z) => {
+          const z0 = z + off, z1 = z0 + gap * 0.9;
+          if (z0 < ROAD_NEAR || z1 > ZMAX) return;
+          [-1, 1].forEach((sd) => {
+            const a = proj(sd * (half + 2), z0, 0), b = proj(sd * (half + 15), (z0 + z1) / 2, 0), c = proj(sd * (half + 2), z1, 0);
+            ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.closePath();
+          });
+        });
+        ctx.fill();
+      };
+      tri(84, 0, '#ffb35a'); tri(84, 42, '#e0503a');
+      ctx.strokeStyle = 'rgba(150,235,110,0.2)'; ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      rows(84, (z) => {
+        if (z < ROAD_NEAR + 14) return;
+        for (let s = 0; s <= 16; s++) {
+          const p = proj((s / 16 - 0.5) * HW[n], z + (s & 1 ? 12 : -12), 0);
+          if (s) ctx.lineTo(p.x, p.y); else ctx.moveTo(p.x, p.y);
+        }
+      });
+      ctx.stroke();
+    } else if (look.marks === 'rainbow') {  // toy-box blocks
+      strip(40, 11, ['#ff5a5a', '#ffb03d', '#ffe14f', '#5adf6a', '#4fa8ff', '#b46aff'], 0.82);
+    } else if (look.marks === 'snow') {     // twinkling snow, on the road and beside it
+      ctx.fillStyle = '#ffffff';
+      rows(34, (z, i) => {
+        if (z < ROAD_NEAR) return;
+        for (let j = 0; j < 2; j++) {
+          const r = Math.abs(Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1;
+          const p = proj((r - 0.5) * (HW[n] + 50), z, 0), s = 2.2 * p.k;
+          ctx.globalAlpha = 0.25 + 0.2 * Math.sin(fxNow() * 3 + i * 2 + j);
+          ctx.beginPath(); ctx.moveTo(p.x - s, p.y); ctx.lineTo(p.x, p.y - s); ctx.lineTo(p.x + s, p.y); ctx.lineTo(p.x, p.y + s); ctx.fill();
+        }
+      });
+      ctx.globalAlpha = 1;
+      strip(26, 6, ['#ffffff', '#ff8ab0'], 1);         // a candy-cane edge
+    } else if (look.marks === 'grid') {     // an old arcade screen
+      ctx.strokeStyle = 'rgba(125,255,79,0.17)'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      rows(40, (z) => {
+        if (z < ROAD_NEAR) return;
+        const a = proj(-half, z, 0), b = proj(half, z, 0);
+        ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
+      });
+      ctx.stroke();
+      strip(24, 12, ['#7dff4f', '#ff4fd8'], 0.6);
+    }
+  }
+  // a small moving picture of the track as a kit dresses it (song list, NEW KIT card):
+  // the real drawing code, shrunk; (x, y) is the middle of its top edge
+  function drawKitPreview(kitId, lanes, x, y, scale) {
+    const keep = [look, C.lanes, C.S], t = fxNow(), travel = 2.2;
+    look = LOOKS[kitId] || LOOKS.CLASSIC; C.lanes = lanes; C.S = null;
+    const s = Math.min(scale, scale * 270 / HW[lanes]);
+    ctx.save();
+    ctx.translate(x - CX * s, y - TOP_Y * s);
+    ctx.scale(s, s);
+    drawRoad(t, ZMAX / travel);
+    drawPads();
+    const step = 0.5, col = LANE_COLORS[lanes];
+    for (let k = Math.ceil((t + travel) / step); k * step >= t; k--) {
+      const lane = (k * 2 + (k >> 2)) % lanes, z = (k * step - t) / travel * ZMAX;
+      if (z <= ZMAX) drawPuck(laneWX(lane, lanes), z, noteRW(lanes, lane), col[lane], 1, 0);
+    }
+    ctx.restore();
+    look = keep[0]; C.lanes = keep[1]; C.S = keep[2];
+  }
+
   function drawBackground(hueShift) {
     const fever = feverOn();
     const g = ctx.createLinearGradient(0, 0, 0, H);
@@ -1529,9 +1708,9 @@
       g.addColorStop(0.6, '#12052a');
       g.addColorStop(1, hexA(hueHex(h + 120), 0.5));
     } else {
-      g.addColorStop(0, '#1d0840');
-      g.addColorStop(0.55, '#0c0424');
-      g.addColorStop(1, '#170630');
+      g.addColorStop(0, look.sky[0]);
+      g.addColorStop(0.55, look.sky[1]);
+      g.addColorStop(1, look.sky[2]);
     }
     ctx.fillStyle = '#08031a';
     ctx.fillRect(0, 0, W, H);
@@ -1548,7 +1727,7 @@
     const pulse = 1 - beatPhase();
     ctx.globalCompositeOperation = 'lighter';
     beams.forEach((b, i) => {
-      const col = fever ? hueHex(fxNow() * 120 + i * 90) : b.color;
+      const col = fever ? hueHex(fxNow() * 120 + i * 90) : i % 3 ? look.edge2 : look.edge;
       const len = 260;
       const ex = b.x + Math.sin(b.ang) * len, ey = 30 + Math.cos(b.ang) * len;
       const px = Math.cos(b.ang) * 26, py = -Math.sin(b.ang) * 26;
@@ -1574,7 +1753,7 @@
     for (let x = 0; x < W; x += 12) { ctx.moveTo(x, 25); ctx.lineTo(x + 6, 31); ctx.lineTo(x + 12, 25); }
     ctx.stroke();
     beams.forEach((b, i) => {
-      const col = fever ? hueHex(fxNow() * 120 + i * 90) : b.color;
+      const col = fever ? hueHex(fxNow() * 120 + i * 90) : i % 3 ? look.edge2 : look.edge;
       ctx.fillStyle = '#251a40';
       rr(b.x - 5, 27, 10, 7, 2);
       ctx.fill();
@@ -1592,7 +1771,7 @@
       // riser
       ctx.fillStyle = '#1f1238';
       rr(-34, 0, 68, 10, 2); ctx.fill();
-      ctx.strokeStyle = i ? '#4ff0ff' : '#ff4fd8';
+      ctx.strokeStyle = i ? look.edge2 : look.edge;
       ctx.globalAlpha = 0.6;
       ctx.lineWidth = 1;
       rr(-34, 0, 68, 10, 2); ctx.stroke();
@@ -1608,7 +1787,7 @@
       ctx.fillStyle = '#0b0718';
       circle(-15, -32, 3); ctx.fill();
       circle(-15, -12, 3); ctx.fill();
-      drawGlow(i ? '#4ff0ff' : '#ff4fd8', -24, -42, 4, 0.8);
+      drawGlow(i ? look.edge2 : look.edge, -24, -42, 4, 0.8);
       // mic stand
       ctx.strokeStyle = '#8a80b0';
       ctx.lineWidth = 1.4;
@@ -1657,11 +1836,12 @@
   }
   function highwayHalf(y) { return hwWidth(y, C.lanes) / 2 + 4; }
 
-  function drawHighway(now) {
+  function drawHighway(now) { drawRoad(now, C.D.travel ? zSpeed() : ZMAX / 1.8); }
+  function drawRoad(now, speed) {
     const n = C.lanes, cols = LANE_COLORS[n];
     const yBot = 244;
     // the road
-    ctx.fillStyle = 'rgba(8,4,22,0.82)';
+    ctx.fillStyle = look.road;
     ctx.beginPath();
     ctx.moveTo(edgeX(0, TOP_Y, n), TOP_Y);
     ctx.lineTo(edgeX(n, TOP_Y, n), TOP_Y);
@@ -1669,6 +1849,7 @@
     ctx.lineTo(edgeX(0, yBot, n), yBot);
     ctx.closePath();
     ctx.fill();
+    drawRoadMarks(now * speed);
     // a faint lane tint (piano: drawn per key, below)
     for (let l = 0; l < n && !isPiano(n); l++) {
       const lg = ctx.createLinearGradient(0, TOP_Y, 0, HIT_Y);
@@ -1705,7 +1886,7 @@
     const fever = feverOn();
     for (let i = 0; i <= n; i++) {
       const edge = i === 0 || i === n;
-      ctx.strokeStyle = edge ? (fever ? hueHex(fxNow() * 140 + i * 40) : '#ff4fd8') : 'rgba(185,176,224,0.35)';
+      ctx.strokeStyle = edge ? (fever ? hueHex(fxNow() * 140 + i * 40) : look.edge) : 'rgba(185,176,224,0.35)';
       ctx.lineWidth = edge ? 1.6 : 0.8;
       ctx.beginPath();
       for (let s = 0; s <= 14; s++) {
@@ -1739,7 +1920,7 @@
     const fever = feverOn();
     for (let w = 0; w <= nw; w++) {
       const edge = w === 0 || w === nw, octave = w === 7 && nw > 8;
-      ctx.strokeStyle = edge ? (fever ? hueHex(fxNow() * 140 + w * 40) : '#ff4fd8') : octave ? 'rgba(255,79,216,0.4)' : 'rgba(185,176,224,0.2)';
+      ctx.strokeStyle = edge ? (fever ? hueHex(fxNow() * 140 + w * 40) : look.edge) : octave ? 'rgba(255,79,216,0.4)' : 'rgba(185,176,224,0.2)';
       ctx.lineWidth = edge ? 1.6 : octave ? 1 : 0.6;
       ctx.beginPath();
       for (let s = 0; s <= 14; s++) {
@@ -1823,16 +2004,21 @@
   function drawPads() {
     const n = C.lanes, cols = LANE_COLORS[n], R = padR(n);
     if (isPiano(n)) { drawPianoKeys(cols); return; }
-    const SHELL = 9;
+    const SHELL = look.pad === 'tom' ? 17 : look.pad === 'bongo' ? 15 : 9;
+    if (look.pad === 'bar') {      // the two rails the xylophone bars lie on
+      ctx.fillStyle = '#7a4a24';
+      ctx.beginPath(); addPatch(-HW[n] / 2, HW[n] / 2, 17, 11); addPatch(-HW[n] / 2, HW[n] / 2, -11, -17); ctx.fill();
+    }
     for (let l = 0; l < n; l++) {
       const wx = laneWX(l, n), f = padFlash[l];
       const press = players[0] && players[0].down[l] ? 1 : 0;
+      if (look.pad === 'key' || look.pad === 'bar' || look.pad === 'button' || look.pad === 'bell') { drawOddPad(l, wx, R, cols[l], f, press); continue; }
       const top = SHELL - press * 2 - f * 1.5;      // the head dips when hit
       const base = proj(wx, 0, 0), head = proj(wx, 0, top);
       const rx = R * base.k, ry = R * base.k * flatOf(0);
       drawGlow(cols[l], head.x, head.y, R * 2.2, 0.35 + f * 0.6);
       // shell: the bottom ellipse, joined up to the head
-      ctx.fillStyle = '#1a1030';
+      ctx.fillStyle = { tom: '#8a4a1c', pan: '#8fa6b8', bongo: '#a8431f' }[look.pad] || '#1a1030';
       ctx.beginPath();
       ctx.ellipse(base.x, base.y, rx, ry, 0, 0, Math.PI);
       ctx.lineTo(head.x - rx, head.y);
@@ -1846,16 +2032,87 @@
       ctx.strokeStyle = cols[l];
       ctx.beginPath(); ctx.ellipse(head.x, head.y, rx - 1.5, ry - 0.8, 0, 0, TAU); ctx.stroke();
       const hg = ctx.createRadialGradient(head.x - rx * 0.3, head.y - ry * 0.4, 1, head.x, head.y, rx);
-      hg.addColorStop(0, f > 0 || press ? '#ffffff' : '#ece7ff');
-      hg.addColorStop(1, f > 0 || press ? hexA(cols[l], 0.9) : '#8d84b8');
+      const skin = { tom: ['#fff6e0', '#d8b88a'], pan: ['#5c7488', '#f0faff'], bongo: ['#f0c890', '#b87a40'] }[look.pad] || ['#ece7ff', '#8d84b8'];
+      hg.addColorStop(0, f > 0 || press ? '#ffffff' : skin[0]);
+      hg.addColorStop(1, f > 0 || press ? hexA(cols[l], 0.9) : skin[1]);
       ctx.fillStyle = hg;
       ctx.beginPath(); ctx.ellipse(head.x, head.y, Math.max(1, rx - 3.5), Math.max(1, ry - 2), 0, 0, TAU); ctx.fill();
+      if (look.pad === 'pan') {    // the dents a steel drum's notes are hammered into
+        ctx.strokeStyle = 'rgba(20,40,60,0.6)'; ctx.lineWidth = 1;
+        for (let k = 0; k < 5; k++) {
+          const a = k / 5 * TAU - Math.PI / 2;
+          ctx.beginPath(); ctx.ellipse(head.x + Math.cos(a) * rx * 0.5, head.y + Math.sin(a) * ry * 0.5, rx * 0.24, ry * 0.24, 0, 0, TAU); ctx.stroke();
+        }
+        continue;
+      }
+      if (look.pad === 'bongo' || look.pad === 'tom') {   // rope laced round the shell
+        ctx.strokeStyle = '#ffe9c0'; ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let k = 0; k <= 8; k++) {
+          const a = Math.PI - k / 8 * Math.PI, e = k & 1 ? base : head;
+          const px = e.x + Math.cos(a) * rx, py = e.y + Math.sin(a) * ry;
+          if (k) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        }
+        ctx.stroke();
+        continue;
+      }
       // tension lugs
       ctx.fillStyle = '#e8e2ff';
       for (let k = 0; k < 8; k++) {
         const a = k / 8 * TAU + 0.2;
         circle(head.x + Math.cos(a) * (rx - 1.5), head.y + Math.sin(a) * (ry - 0.8), 0.9); ctx.fill();
       }
+    }
+  }
+
+  // the pads that aren't drums: piano keys, xylophone bars, bells, arcade buttons
+  function drawOddPad(l, wx, R, col, f, press) {
+    const lit = f > 0 || press, b = proj(wx, 0, 0), fl = flatOf(0);
+    if (look.pad === 'bell') {     // a golden handbell with a band of the lane's colour
+      const sw = Math.sin(fxNow() * 40) * f * 0.12, rx = R * 0.98, ry = rx * fl, h = R * 0.95;
+      drawGlow(col, b.x, b.y - 4, R * 2.2, 0.35 + f * 0.6);
+      ctx.save();
+      ctx.translate(b.x, b.y + 3); ctx.rotate(sw);
+      const g = ctx.createLinearGradient(-rx, 0, rx, 0);
+      g.addColorStop(0, '#b8780c'); g.addColorStop(0.35, lit ? '#ffffff' : '#fff0a8'); g.addColorStop(1, '#a8640a');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(-rx, 0);
+      ctx.bezierCurveTo(-rx * 0.6, -h * 0.35, -rx * 0.75, -h, 0, -h);
+      ctx.bezierCurveTo(rx * 0.75, -h, rx * 0.6, -h * 0.35, rx, 0);
+      ctx.ellipse(0, 0, rx, ry * 0.7, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = col; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(0, 0, rx - 1, ry * 0.7, 0, 0, Math.PI); ctx.stroke();
+      ctx.fillStyle = col;
+      circle(0, -h - 2, 3.6); ctx.fill();
+      ctx.restore();
+      return;
+    }
+    const pts = SHAPES[look.pad === 'button' ? 'pixel' : look.pad];
+    let rx = R, ry = R * fl, h = 7;
+    if (look.pad === 'key') { rx = R * 1.25; ry *= 0.95; h = 6; }
+    else if (look.pad === 'bar') { rx = R * 0.98; ry *= 2.1 - l / Math.max(1, C.lanes - 1) * 0.75; h = 5; }   // long low bars to short high ones
+    else h = 9;
+    const t = proj(wx, 0, Math.max(1, h - (press || f > 0.3 ? h * 0.65 : 0)));
+    drawGlow(col, t.x, t.y, R * 2.2, 0.35 + f * 0.6);
+    sidePath(pts, b, t, rx, ry);
+    ctx.fillStyle = look.pad === 'key' ? '#8d84b8' : col; ctx.fill();
+    if (look.pad !== 'key') { ctx.fillStyle = 'rgba(4,2,12,0.55)'; ctx.fill(); }
+    shapePath(pts, t.x, t.y, rx, ry);
+    ctx.fillStyle = look.pad === 'key' && !lit ? '#f4f0ff' : col; ctx.fill();
+    if (lit && look.pad !== 'key') { ctx.fillStyle = 'rgba(255,255,255,0.5)'; ctx.fill(); }
+    ctx.strokeStyle = look.pad === 'key' ? '#4a4070' : '#ffffff'; ctx.lineWidth = 1.2; ctx.stroke();
+    if (look.pad === 'key') {      // its colour across the far end
+      ctx.fillStyle = col;
+      ctx.fillRect(t.x - rx * 0.74, t.y - ry * 1.25, rx * 1.48, ry * 0.75);
+    } else if (look.pad === 'bar') {
+      ctx.fillStyle = 'rgba(20,10,44,0.75)';
+      circle(t.x, t.y - ry * 0.45, 1.8); ctx.fill();
+      circle(t.x, t.y + ry * 0.45, 1.8); ctx.fill();
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.fillRect(t.x - rx * 0.6, t.y - ry * 0.65, rx * 0.3, ry * 0.3);
     }
   }
 
@@ -1890,7 +2147,44 @@
 
   // one note: a glowing puck sitting on the road at depth z
   const PUCK_H = 7;
+  function drawShapeNote(kind, wx, z, rw, col, alpha, flashK) {
+    const pts = SHAPES[kind], b = proj(wx, z, 0), t = proj(wx, z, PUCK_H);
+    const rx = rw * b.k, ry = rx * flatOf(z);
+    ctx.globalAlpha = alpha;
+    drawGlow(col, b.x, b.y, rx * 2, 0.55 * alpha);
+    ctx.globalAlpha = alpha;
+    sidePath(pts, b, t, rx, ry);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.fillStyle = 'rgba(10,4,30,0.45)'; ctx.fill();
+    shapePath(pts, t.x, t.y, rx, ry);
+    ctx.fillStyle = col; ctx.fill();
+    ctx.lineWidth = Math.max(0.8, 1.6 * b.k);
+    ctx.strokeStyle = '#ffffff'; ctx.stroke();
+    if (kind === 'key') {          // an ivory front end
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.fillRect(t.x - rx * 0.7, t.y + ry * 0.45, rx * 1.4, ry * 0.75);
+    } else if (kind === 'bar') {   // the two pegs
+      ctx.fillStyle = 'rgba(20,10,44,0.7)';
+      ctx.beginPath();
+      [-0.78, 0.78].forEach((u) => { ctx.moveTo(t.x + u * rx + rx * 0.12, t.y); ctx.ellipse(t.x + u * rx, t.y, rx * 0.12, ry * 0.2, 0, 0, TAU); });
+      ctx.fill();
+    } else if (kind === 'pixel') { // a little space invader
+      ctx.fillStyle = '#04140a';
+      ctx.fillRect(t.x - rx * 0.5, t.y - ry * 0.45, rx * 0.28, ry * 0.6);
+      ctx.fillRect(t.x + rx * 0.22, t.y - ry * 0.45, rx * 0.28, ry * 0.6);
+    } else {
+      ctx.fillStyle = 'rgba(255,255,255,0.45)';
+      shapePath(pts, t.x, t.y, rx * 0.45, ry * 0.45); ctx.fill();
+    }
+    if (flashK > 0.05) {
+      ctx.globalAlpha = alpha * flashK;
+      ctx.fillStyle = '#ffffff';
+      shapePath(pts, t.x, t.y, rx + 1, ry + 1); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
   function drawPuck(wx, z, rw, col, alpha, flashK) {
+    if (SHAPES[look.note]) { drawShapeNote(look.note, wx, z, rw, col, alpha, flashK); return; }
     const b = proj(wx, z, 0), t = proj(wx, z, PUCK_H);
     const rx = rw * b.k, ry = rw * b.k * flatOf(z);
     ctx.globalAlpha = alpha;
@@ -1910,6 +2204,10 @@
     ctx.lineWidth = Math.max(0.8, 1.6 * b.k);
     ctx.strokeStyle = '#ffffff';
     ctx.beginPath(); ctx.ellipse(t.x, t.y, Math.max(0.5, rx - 0.8), Math.max(0.3, ry - 0.5), 0, 0, TAU); ctx.stroke();
+    if (look.note === 'ring') {    // a steel-drum ring with the road showing through
+      ctx.fillStyle = '#04283e';
+      ctx.beginPath(); ctx.ellipse(t.x, t.y, rx * 0.48, ry * 0.48, 0, 0, TAU); ctx.fill(); ctx.stroke();
+    }
     ctx.fillStyle = 'rgba(255,255,255,0.55)';
     ctx.beginPath(); ctx.ellipse(t.x - rx * 0.3, t.y - ry * 0.25, rx * 0.3, ry * 0.3, 0, 0, TAU); ctx.fill();
     if (flashK > 0.05) {   // flash white as a wave's ring passes
@@ -2126,6 +2424,7 @@
   }
 
   function drawPlay() {
+    look = LOOKS[C.kit.id] || LOOKS.CLASSIC;
     const now = songNow();
     hot = [];
     ctx.save();
@@ -2207,17 +2506,20 @@
   }
   // the kit a song plays with: the one picked for it, else the one it likes best, else a
   // stand-in of the same sort until that kit is unlocked
+  // the kits to choose from at a level: drums can't play the tune on the piano levels
+  function openKits(d) { return KITS.filter((k) => kitUnlocked(k.id) && !(DIFFS[d].piano && k.type === 'drums')); }
   function songKitId(si) {
-    const S = PREPARED[si], sv = songSave(S.id);
-    if (sv.kit && kitUnlocked(sv.kit)) return sv.kit;
-    if (kitUnlocked(S.kit)) return S.kit;
+    const S = PREPARED[si], sv = songSave(S.id), open = openKits(save.diff).map((k) => k.id);
+    if (sv.kit && open.includes(sv.kit)) return sv.kit;
+    if (open.includes(S.kit)) return S.kit;
+    if (DIFFS[save.diff].piano) return 'PIANO';
     return kitById(S.kit).type === 'pitched' ? 'PIANO' : 'CLASSIC';
   }
 
   function curSave() { return songSave(PREPARED[selIndex].id); }
   function curKitIndex() { return Math.max(0, KITS.findIndex((k) => k.id === songKitId(selIndex))); }
   function setKit(delta) {
-    const open = KITS.filter((k) => kitUnlocked(k.id));
+    const open = openKits(save.diff);
     const at = Math.max(0, open.findIndex((k) => k.id === songKitId(selIndex)));
     const kit = open[(at + delta + open.length) % open.length];
     curSave().kit = kit.id;
@@ -2498,6 +2800,7 @@
   const demo = { last: -1 };
   function demoLane(k) { return DEMO_PAT[((k % DEMO_PAT.length) + DEMO_PAT.length) % DEMO_PAT.length]; }
   function drawTitle() {
+    look = LOOKS.CLASSIC;
     C.lanes = 4;
     const n = 4, t = fxNow();
     const beat = t / (DEMO_STEP * 2), beatK = beat - Math.floor(beat);
@@ -2626,6 +2929,7 @@
   }
 
   function drawSelect(dt) {
+    look = LOOKS[songKitId(selIndex)] || LOOKS.CLASSIC;     // the stage tries on the kit you pick
     C.lanes = DIFFS[save.diff].lanes;
     drawBackground();
     drawCrowd(false);
@@ -2723,10 +3027,16 @@
       hot.push({ x: CX, y: y - 10, w: w / 2 + 10, h: 20, fn: () => { selRow = row; onNext(); } });
     };
     const D = DIFFS[save.diff];
-    pill(1, 'LEVEL: ' + D.name + '  ·  ' + (D.piano ? D.tag + ' OF KEYS' : D.lanes + ' PADS'), D.color, () => setDiff(-1), () => setDiff(1));
+    pill(1, 'LEVEL: ' + D.name + '  ·  ' + (D.piano ? D.tag : D.lanes + ' PADS'), D.color, () => setDiff(-1), () => setDiff(1));
     const kit = KITS[curKitIndex()];
     const suggested = kitById(PREPARED[selIndex].kit) === kit;
     pill(2, 'KIT: ' + kit.name + (suggested ? '  ★' : ''), kit.color, () => setKit(-1), () => setKit(1));
+    // a moving peek at how this kit dresses the track
+    ctx.fillStyle = 'rgba(10,4,28,0.75)';
+    rr(350, 170, 120, 80, 8); ctx.fill();
+    ctx.strokeStyle = kit.color; ctx.lineWidth = 1.2;
+    rr(350, 170, 120, 80, 8); ctx.stroke();
+    drawKitPreview(kit.id, D.lanes, 410, 174, 0.34);
     // PLAY button
     const focus = selRow === 3, pulse = 0.5 + 0.5 * Math.sin(fxNow() * 5);
     drawGlow('#ff4fd8', CX, rowY[3], 50, 0.25 + (focus ? pulse * 0.35 : 0));
@@ -2810,13 +3120,7 @@
     bigText(isKit ? 'NEW KIT!' : 'NEW SONG!', 0, -46, 20, ['#ffffff', '#fff6b0', '#ffd23d'], '#ff4fd8', { depth: 2, track: 1 });
     if (isKit) {
       const kit = kitById(u.item[1]);
-      ctx.fillStyle = '#1a1030';      // a drum in the kit's colour
-      ctx.beginPath(); ctx.ellipse(0, 4, 26, 11, 0, 0, TAU); ctx.fill();
-      ctx.fillRect(-26, -6, 52, 10);
-      ctx.strokeStyle = kit.color; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(0, -6, 25, 10, 0, 0, TAU); ctx.stroke();
-      ctx.fillStyle = '#ece7ff';
-      ctx.beginPath(); ctx.ellipse(0, -6, 21, 8, 0, 0, TAU); ctx.fill();
+      drawKitPreview(kit.id, 3, 0, -32, 0.24);      // the track as this kit dresses it
       text(kit.name, 0, 30, '900 14px ' + LOGO_FONT, kit.color);
     } else {
       const S = PREPARED.find((q) => q.id === u.item[1]);
@@ -2885,7 +3189,7 @@
   }
   // change kit mid-song; the backing is rebuilt because the guide melody comes and goes with it
   function pauseKit(d) {
-    const open = KITS.filter((k) => kitUnlocked(k.id));
+    const open = openKits(C.d);
     const at = Math.max(0, open.indexOf(C.kit));
     const kit = open[(at + d + open.length) % open.length];
     C.kit = kit;
@@ -2968,6 +3272,7 @@
     else { save.latencyMs = null; writeSave(); leaveSync(); }      // back to automatic
   }
   function drawSync() {
+    look = LOOKS.CLASSIC;
     drawBackground();
     drawCrowd(false);
     drawCrowd(true);
@@ -3016,6 +3321,7 @@
 
   const RANKS = ['GOOD JAM!', 'COOL BEATS!', 'GREAT GROOVE!', 'AWESOME!', 'ROCK STAR!'];
   function drawResults() {
+    look = LOOKS[results.kit] || LOOKS.CLASSIC;
     C.lanes = DIFFS[results.d].lanes;
     const t = fxNow() - results.t0;
     const starsDone = 0.5 + results.stars * 0.35;
