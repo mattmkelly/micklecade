@@ -328,13 +328,11 @@
     b.ground(0, 520);
     b.row(110, 190, 5, 26, 'silver');
     b.block(330, 30, 28);
-    b.cheer(120, 'fuzzy'); b.cheer(180, 'buzzy');
 
     b.pit(520, 90, 'lava'); b.arc(528, 172, 5, 18, 'gold', 24);
     b.ground(610, 420);
     b.hop(760); b.carrot(774, 86, 'jewel'); b.row(730, 54, 3, 30, 'gold');
     b.block(900, 30, 30);
-    b.cheer(1000, 'blackie');
 
     b.pit(1030, 94, 'lava'); b.arc(1038, 168, 5, 20, 'gold', 26);
     b.ground(1124, 380);
@@ -346,7 +344,6 @@
     b.ground(1600, 440);
     b.hop(1720); b.row(1690, 58, 4, 28, 'gold'); b.carrot(1810, 100, 'jewel');
     b.block(1920, 30, 30);
-    b.cheer(1990, 'funny');
 
     b.pit(2040, 98, 'lava'); b.arc(2048, 168, 5, 22, 'gold', 26);
     b.ground(2138, 400);
@@ -362,10 +359,9 @@
 
     b.pit(3058, 96, 'lava'); b.arc(3066, 166, 5, 21, 'gold', 26);
     b.ground(3154, 646);
-    b.cheer(3220, 'fuzzy'); b.cheer(3270, 'buzzy'); b.cheer(3320, 'blackie'); b.cheer(3370, 'funny');
     b.row(3420, 190, 6, 24, 'gold');
     b.goal(3620);
-    return { key: 'volcano', name: 'VOLCANO LAND', blurb: 'All the bunnies help you!', helper: 'all', lv: b.lv };
+    return { key: 'volcano', name: 'VOLCANO LAND', blurb: 'All the bunnies run with you!', helper: 'all', parade: true, lv: b.lv };
   }
 
   const LEVELS = [makeLevel1(), makeLevel2(), makeLevel3(), makeLevel4(), makeLevel5()];
@@ -403,7 +399,97 @@
     particles = []; pops = []; rescue = null;
     safeSpot = { x: player.x, y: player.y };
     score = 0; carrotsGot = 0; elapsed = 0; bannerT = 2.2;
+    startParade();
     state = 'play';
+  }
+
+  // ---------- The bunny parade (Volcano Land) ----------
+  // Every helper bunny runs along behind Snowbell, each a little later on the exact path she
+  // took, so they hop where she hopped -- a big bunny celebration all the way to the tablet.
+  const PARADE = ['funny', 'buzzy', 'blackie', 'fuzzy'];
+  const PARADE_GAP = 0.24;          // seconds behind the one in front
+  let trail = [], parade = [], paradeShout = 2;
+  function startParade() {
+    trail = [];
+    parade = !L.parade ? [] : PARADE.map((kind, i) => ({
+      kind, x: Math.max(2, player.x - 8 * (i + 1)), y: player.y, face: 1, air: false, hopT: i, moving: false,
+      cheer: Math.random() * 6.28, jumpY: 0,
+    }));
+  }
+  function updateParade(dt) {
+    if (!parade.length) return;
+    trail.push({ t: elapsed, x: player.x, y: player.y, face: player.face, air: !player.onGround, moving: Math.abs(player.vx) > 10 });
+    while (trail.length > 2 && trail[0].t < elapsed - PARADE_GAP * (parade.length + 1)) trail.shift();
+    // every few seconds one of them shouts a cheer
+    paradeShout -= dt;
+    if (paradeShout <= 0) {
+      paradeShout = 3 + Math.random() * 3;
+      const b = parade[Math.floor(Math.random() * parade.length)];
+      const say = ['WHEE!', 'YAY!', 'GO SNOWBELL!', 'HOP HOP!', 'WOO-HOO!', 'PARTY!'];
+      popup(b.x + PW / 2, b.y - 8, say[Math.floor(Math.random() * say.length)], ['#ffe14f', '#ff8fb5', '#7cf6ff', '#a7ff7c'][PARADE.indexOf(b.kind)]);
+    }
+    parade.forEach((b, i) => {
+      b.cheer += dt * 3;
+      const want = elapsed - PARADE_GAP * (i + 1);
+      // find where Snowbell was back then (keep still at the start until she's that far ahead)
+      let pt = null;
+      for (let k = trail.length - 1; k >= 0; k--) if (trail[k].t <= want) { pt = trail[k]; break; }
+      if (!pt) return;
+      // stay a little behind her even when she stands still, instead of bunching up on top
+      // (but never step back over a gap to do it)
+      let tx = pt.x;
+      if (!pt.moving && !pt.air) {
+        const back = pt.x - 22 * (i + 1) * (pt.face || 1);
+        if (!inPit(back + PW / 2) && !inPit(back + 2) && !inPit(back + PW - 2)) tx = back;
+      }
+      b.x += (tx - b.x) * Math.min(1, dt * (pt.moving ? 14 : 5));
+      b.y += (pt.y - b.y) * Math.min(1, dt * 14);
+      b.face = pt.face; b.air = pt.air; b.moving = pt.moving;
+      if (b.moving && !b.air) b.hopT += dt * 14; else if (!b.air) b.hopT = i;
+      // now and then a happy little jump for joy when everyone is standing about
+      if (!b.moving && !b.air && Math.random() < dt * 0.6) b.jumpV = -120;
+      if (b.jumpV !== undefined) {
+        b.jumpY += b.jumpV * dt; b.jumpV += 600 * dt;
+        if (b.jumpY >= 0) { b.jumpY = 0; b.jumpV = undefined; }
+      }
+      if (b.moving && Math.random() < dt * 1.2) spawnParticles(b.x + PW / 2, b.y + PH, 1, ['#ffe14f', '#ff8fb5', '#7cf6ff', '#a7ff7c'][i], 40);
+    });
+  }
+  // while a helper fetches Snowbell, the others hop back to where she'll be set down and wait
+  function paradeWait(dt) {
+    parade.forEach((b, i) => {
+      const tx = safeSpot.x - 22 * (i + 1), ty = safeSpot.y;
+      const d = tx - b.x;
+      b.face = Math.sign(d) || b.face;
+      b.moving = Math.abs(d) > 2;
+      b.x += Math.sign(d) * Math.min(Math.abs(d), 220 * dt);
+      // a hop's arc toward the floor (they all came off the lava edge, so drop back onto it)
+      b.y += (ty - b.y) * Math.min(1, dt * 8);
+      b.air = Math.abs(ty - b.y) > 2;
+      if (b.moving && !b.air) b.hopT += dt * 14;
+    });
+  }
+  // after a rescue Snowbell is somewhere new: the parade carries on from right behind her
+  function regroupParade() {
+    if (!parade.length) return;
+    trail = [];
+    parade.forEach((b, i) => {
+      if (Math.abs(b.x - (player.x - 22 * (i + 1))) > 60) {
+        b.x = player.x - 22 * (i + 1); b.y = player.y;
+        spawnParticles(b.x + PW / 2, b.y + PH / 2, 5, '#ffffff', 50);
+      }
+    });
+  }
+  function drawParade() {
+    for (let i = parade.length - 1; i >= 0; i--) {
+      const b = parade[i];
+      if (b.x < cam.x - 40 || b.x > cam.x + W + 40) continue;
+      const bob = b.moving && !b.air ? -Math.abs(Math.sin(b.hopT)) * 5 : 0;
+      drawBunny(b.x + PW / 2, b.y + PH + bob + (b.jumpY || 0), BUNNIES[b.kind], {
+        face: b.face, squash: b.air ? -0.1 : 0, smile: true,
+        earFlop: b.air || b.jumpY < 0 ? -0.35 : Math.sin(b.moving ? b.hopT : b.cheer) * 0.3,
+      });
+    }
   }
 
   // ---------- Input ----------
@@ -604,6 +690,7 @@
       if (r.t > 0.45) {
         player.x = r.toX; player.y = r.toY; player.vy = 0; player.vx = 0;
         rescue = null;
+        regroupParade();
       }
     }
   }
@@ -613,7 +700,7 @@
     elapsed += dt;
     if (bannerT > 0) bannerT -= dt;
 
-    if (rescue) { updateRescue(dt); updateFx(dt); updateCamera(dt); return; }
+    if (rescue) { updateRescue(dt); paradeWait(dt); updateFx(dt); updateCamera(dt); return; }
 
     const dir = moveInput();
     const accel = player.onGround ? GROUND_ACCEL : AIR_ACCEL;
@@ -742,6 +829,7 @@
     }
 
     updateHelpers(dt);
+    updateParade(dt);
     updateCarrots();
     updateFx(dt);
     updateCamera(dt);
@@ -2047,6 +2135,7 @@
         drawCarrot(c);
       }
       drawHelpers();
+      drawParade();
       drawPlayer();
       drawRescue();
       drawFx();
@@ -2084,6 +2173,6 @@
   requestAnimationFrame(loop);
   // index.html#debug: test hooks for checking levels by script
   if (location.hash === '#debug') window.scqDebug = {
-    startLevel, step: updatePlay, render, get player() { return player; }, get lv() { return lv; }, get state() { return state; },
+    startLevel, step: updatePlay, render, get parade() { return parade; }, get player() { return player; }, get lv() { return lv; }, get state() { return state; },
   };
 })();
