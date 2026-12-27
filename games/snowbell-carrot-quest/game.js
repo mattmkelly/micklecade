@@ -85,7 +85,8 @@
   };
   const sfxRescue  = () => { beep(300, 0.1, 'triangle', 0.13); beep(500, 0.1, 'triangle', 0.13, 0.09); beep(760, 0.16, 'triangle', 0.12, 0.18); };
   const sfxLaugh   = () => { beep(620, 0.07, 'square', 0.12); beep(520, 0.07, 'square', 0.12, 0.08); beep(680, 0.07, 'square', 0.12, 0.16); beep(560, 0.1, 'square', 0.12, 0.24); };
-  const sfxSlide   = () => beep(300, 0.25, 'sawtooth', 0.07);
+  // one soft whoosh as you get on a cord slide (it used to buzz at random all the way down)
+  const sfxSlide   = () => { beep(520, 0.12, 'triangle', 0.07); beep(390, 0.22, 'triangle', 0.06, 0.08); };
   const sfxGoal    = () => { [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.18, 'triangle', 0.15, i * 0.11)); };
   const sfxTablet  = () => { [523, 659, 784, 1047, 1319, 1047, 1319, 1568].forEach((f, i) => beep(f, 0.22, 'triangle', 0.15, i * 0.16)); };
   const sfxMenu    = () => beep(700, 0.05, 'square', 0.09);
@@ -660,6 +661,10 @@
       // wall, snapping the player all the way back past it.
       if (s.kind === 'plat' || s.kind === 'slope' || wasOnSlope) continue;
       if (overlap(player, s)) {
+        // only a few pixels taller than your feet (the top of a cord slide meeting the ground,
+        // a little lip): step up onto it instead of being stopped by it
+        const lip = player.y + player.h - s.y;
+        if (s.kind !== 'plat' && lip > 0 && lip <= 8 && player.vy >= 0) { land(s); continue; }
         if (player.vx > 0) player.x = s.x - player.w;
         else if (player.vx < 0) player.x = s.x + s.w;
         player.vx = 0;
@@ -697,8 +702,10 @@
         player.onSlope = s;
         const down = Math.sign(s.y2 - s.y1) || 1;
         player.vx = clamp(player.vx + down * SLIDE_ACCEL * dt, -SLIDE_MAX, SLIDE_MAX);
-        if (Math.random() < 0.12) spawnParticles(cx, surf, 1, '#7cf6ff', 30);
-        if (Math.random() < 0.03) sfxSlide();
+        // a steady little trail of sparks, and one whoosh as you get on
+        player.sparkT = (player.sparkT || 0) - dt;
+        if (player.sparkT <= 0 && Math.abs(player.vx) > 40) { player.sparkT = 0.07; spawnParticles(cx, surf, 1, '#7cf6ff', 30); }
+        if (wasOnSlope !== s) sfxSlide();
       }
     }
 
@@ -709,7 +716,8 @@
     }
 
     // hop bob while running along the ground
-    if (player.onGround && Math.abs(player.vx) > 10) player.hopT += dt * (6 + Math.abs(player.vx) / 26);
+    // (no hopping while riding a cord slide: she just glides down it)
+    if (player.onGround && !player.onSlope && Math.abs(player.vx) > 10) player.hopT += dt * (6 + Math.abs(player.vx) / 26);
     else if (player.onGround) player.hopT = 0;
 
     if (player.squash > 0) player.squash = Math.max(0, player.squash - dt * 3);
@@ -1446,14 +1454,14 @@
   }
 
   function drawPlayer() {
-    const bob = player.onGround && Math.abs(player.vx) > 10 ? -Math.abs(Math.sin(player.hopT)) * 5 : 0;
+    const bob = player.onGround && !player.onSlope && Math.abs(player.vx) > 10 ? -Math.abs(Math.sin(player.hopT)) * 5 : 0;
     const air = !player.onGround;
     const squash = player.squash + (air ? clamp(-player.vy / 1400, -0.2, 0.12) : 0);
     drawBunny(player.x + PW / 2, player.y + PH + bob, BUNNIES.snowbell, {
       face: player.face,
       squash: -squash,
       smile: true,
-      earFlop: air ? -0.35 : Math.sin(player.hopT) * 0.3,
+      earFlop: air ? -0.35 : player.onSlope ? -0.25 : Math.sin(player.hopT) * 0.3,   // ears swept back on a slide
     });
     if (player.bounceT > 0) {
       ctx.globalAlpha = player.bounceT;
@@ -1896,4 +1904,8 @@
     requestAnimationFrame(loop);
   }
   requestAnimationFrame(loop);
+  // index.html#debug: test hooks for checking levels by script
+  if (location.hash === '#debug') window.scqDebug = {
+    startLevel, step: updatePlay, get player() { return player; }, get lv() { return lv; }, get state() { return state; },
+  };
 })();
