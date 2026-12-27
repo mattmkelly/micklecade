@@ -2588,6 +2588,49 @@
 
   // Before the countdown: a helicopter flies over the whole run, then swoops down to sit right
   // behind your marble on the start line, like the start of a big race. START skips it.
+  // While the helicopter flies over, the marbles warm up on the start line like sprinters
+  // before a big race: each one has its own little move, and they settle down before 3, 2, 1.
+  const DANCE_Q = new THREE.Quaternion(), DANCE_E = new THREE.Euler();
+  const DANCES = [
+    // the hip wiggle: sway side to side, rocking with it, then a quick double hop
+    (t) => { const k = t % 4; const hop = k > 3 ? Math.abs(Math.sin((k - 3) * Math.PI * 2)) * 0.5 : 0;
+      return { x: Math.sin(t * Math.PI * 2) * 0.35, y: hop, roll: Math.sin(t * Math.PI * 2) * 0.45, sq: hop > 0.05 ? -0.12 : 0 }; },
+    // the bouncer: springy hops, squashing flat on every landing
+    (t) => { const ph = (t * 1.6) % 1, up = Math.sin(ph * Math.PI);
+      return { y: up * 0.7, sq: ph < 0.12 || ph > 0.9 ? 0.22 : -0.1 * up }; },
+    // the twirl: a slow spin on the spot, then a big pop up
+    (t) => { const k = t % 3; const pop = k > 2.3 ? Math.sin((k - 2.3) / 0.7 * Math.PI) : 0;
+      return { y: pop * 0.9, yaw: t * 4 + pop * 6, sq: k > 2.15 && k < 2.3 ? 0.25 : -pop * 0.12 }; },
+    // shake it out: a fast jiggle, rocking forward and back like shaking out the legs
+    (t) => { const burst = Math.sin(t * 1.3) > 0;
+      return { x: burst ? Math.sin(t * 40) * 0.08 : 0, z: Math.sin(t * 3) * 0.25, pitch: Math.sin(t * 3) * 0.5,
+        y: burst ? Math.abs(Math.sin(t * 20)) * 0.12 : 0 }; },
+  ];
+  function danceMarbles() {
+    const B = pieces[0].B;
+    // ease in after a moment and calm down for the last second, so they're still at the countdown
+    const amt = Math.max(0, Math.min(1, (intro.t - 0.3) * 1.5, (INTRO_LEN - 1 - intro.t)));
+    for (const m of marbles) {
+      const d = DANCES[m.i % DANCES.length](intro.t + m.i * 0.37);
+      const x = (d.x || 0) * amt, y = (d.y || 0) * amt, z = (d.z || 0) * amt, sq = (d.sq || 0) * amt;
+      m.mesh.position.copy(m.pos).add(vecW(B, x, y, z, tmpD));
+      m.mesh.position.y -= sq * R;                                  // a squash sits it lower, a stretch higher
+      // roll is round the track's forward line, pitch round its sideways line
+      DANCE_E.set(0, Math.atan2(B.fx, B.fz) + (d.yaw || 0) * amt, 0, 'YXZ');
+      DANCE_Q.setFromEuler(DANCE_E);
+      m.mesh.quaternion.copy(DANCE_Q).multiply(tmpQ4.setFromEuler(DANCE_E2.set((d.pitch || 0) * amt, 0, -(d.roll || 0) * amt)));
+      m.mesh.scale.set(1 + sq * 0.6, 1 - sq, 1 + sq * 0.6);
+      const ct = m.mesh.userData.contact;
+      ct.material.opacity = Math.max(0.25, 1 - y * 0.9);
+      ct.scale.setScalar(Math.max(0.6, 1 - y * 0.4));
+      ct.position.set(m.mesh.position.x, m.pos.y - R * 0.97, m.mesh.position.z);
+    }
+  }
+  const tmpQ4 = new THREE.Quaternion(), DANCE_E2 = new THREE.Euler();
+  function stopDancing() {
+    for (const m of marbles) { m.mesh.scale.setScalar(1); m.mesh.userData.contact.scale.setScalar(1); }
+  }
+
   const INTRO_LEN = 11;   // seconds: a slow, calm fly-over (START skips it)
   let intro = null;
   function startIntro() {
@@ -2600,7 +2643,7 @@
     const side = new THREE.Vector3(run.z, 0, -run.x);
     intro = { t: 0, pts, off: side.multiplyScalar(13).addScaledVector(run, -7).setY(16), over: null };
   }
-  function skipIntro() { if (intro) { intro = null; snapCam = true; sfxPlace(); } }
+  function skipIntro() { if (intro) { intro = null; stopDancing(); snapCam = true; sfxPlace(); } }
   function lineUp() {
     marbles.forEach((m, i) => {
       spawnAt(m, pieces[0], SPAWNS[i][0], SPAWNS[i][1]);
@@ -2609,7 +2652,7 @@
       m.bonkCool = 0; m.boostCool = 0; m.airTime = 0; m.loaded = null;
       // put the marble's picture (and its floor shadow) on the start line right away, so the
       // fly-over shows everyone sitting there waiting instead of popping in at the countdown
-      m.mesh.position.copy(m.pos);
+      m.mesh.position.copy(m.pos); m.mesh.quaternion.identity(); m.mesh.scale.setScalar(1);
       const ct = m.mesh.userData.contact, n = vecW(pieces[0].B, 0, 1, 0);
       m.groundN = m.groundN || new THREE.Vector3(); m.groundN.copy(n); m.contactK = 1;
       ct.position.copy(m.pos).addScaledVector(n, -R * 0.97);
@@ -2641,7 +2684,7 @@
   }
 
   function hideRace() {
-    results = null; intro = null;
+    results = null; intro = null; stopDancing();
     marbles.forEach((m) => { m.mesh.visible = false; m.mesh.userData.contact.visible = false; });
   }
   function backToBuild() {
@@ -4118,7 +4161,7 @@
     // name tags over the other marbles
     for (const m of marbles) {
       if (m === player || !m.mesh.visible || (results && results.shown)) continue;
-      const p = tmpQ.copy(m.pos).setY(m.pos.y + 0.8).project(camera);
+      const p = tmpQ.copy(m.mesh.position).setY(m.mesh.position.y + 0.8).project(camera);
       if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) continue;
       const d = m.pos.distanceTo(camera.position);
       if (d > 30) continue;
@@ -4236,7 +4279,7 @@
     for (const pc of pieces) if (pc.finishAnim) pc.finishAnim(obstacleTime);
     if (intro && mode === 'race' && !attract) {
       intro.t += dt;
-      if (intro.t >= INTRO_LEN) intro = null;          // sitting behind the marble now: on to 3, 2, 1
+      if (intro.t >= INTRO_LEN) { intro = null; stopDancing(); } else danceMarbles();          // sitting behind the marble now: on to 3, 2, 1
     } else if (mode === 'race' || attract) updateRace(dt);
     if (mode === 'marbles') drawShowroom(now);
     updateParticles(dt);
