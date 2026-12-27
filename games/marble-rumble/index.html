@@ -288,21 +288,26 @@
   .pod .cheer-wrap canvas { width: 100%; transform-origin: 50% 50%; }
   /* hops and squashes move the holder (squashing from the bottom, so it lands on the block);
      spins and rocks turn the marble itself round its own middle, like a real ball */
-  .p1 .cheer-wrap { animation: cheer-jump 1.1s ease-in-out infinite; }
-  .p1 .cheer-wrap canvas { animation: cheer-spin 1.1s ease-in-out infinite; }
+  .p1 .cheer-wrap { animation: cheer-jump 1.3s ease-in-out infinite; }
+  .p1 .cheer-wrap canvas { animation: cheer-spin 1.3s ease-in-out infinite; }
   .p2 .cheer-wrap { animation: cheer-hop 0.8s ease-in-out infinite; }
   .p2 .cheer-wrap canvas { animation: cheer-lean 0.8s ease-in-out infinite; }
   .p3 .cheer-wrap { animation: cheer-bob 1.3s ease-in-out infinite; }
   .p3 .cheer-wrap canvas { animation: cheer-rock 1.3s ease-in-out infinite; }
-  @keyframes cheer-jump {   /* big jumps for joy, a squash on landing */
-    0%, 100% { transform: translateY(0) scale(1.12, .86); }
-    12% { transform: translateY(0) scale(.92, 1.1); }
-    45% { transform: translateY(-62%); }
-    78% { transform: translateY(0) scale(.95, 1.06); }
+  /* one jump, timed like a real one: crouch, spring up, slow at the top, speed up falling,
+     squash on landing, settle. The spin fits inside the time off the ground. */
+  @keyframes cheer-jump {
+    0%   { transform: translateY(0) scale(1, 1); animation-timing-function: ease-out; }
+    14%  { transform: translateY(0) scale(1.16, .84); animation-timing-function: ease-in; }     /* crouch */
+    22%  { transform: translateY(-6%) scale(.9, 1.12); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }  /* spring off */
+    50%  { transform: translateY(-62%) scale(1, 1); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }    /* top: hangs */
+    76%  { transform: translateY(0) scale(.92, 1.08); animation-timing-function: ease-out; }    /* touchdown */
+    84%  { transform: translateY(0) scale(1.14, .86); animation-timing-function: ease-in-out; } /* squash */
+    100% { transform: translateY(0) scale(1, 1); }
   }
-  @keyframes cheer-spin {   /* ...with a full spin while it's up */
-    0%, 12% { transform: rotate(0deg); }
-    78%, 100% { transform: rotate(360deg); }
+  @keyframes cheer-spin {
+    0%, 22% { transform: rotate(0deg); animation-timing-function: cubic-bezier(.3, .1, .7, .9); }
+    76%, 100% { transform: rotate(360deg); }
   }
   @keyframes cheer-hop {    /* happy little hops */
     0%, 50%, 100% { transform: translateY(0) scale(1.06, .92); }
