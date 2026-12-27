@@ -4642,7 +4642,10 @@
       if (ed.brush !== 'road') paintCell(c[0], c[1], true);
     } else if (mode === 'race' && race && !race.results && !paused) {
       // no on-screen controls: hold the left or right side of your half of the screen to steer
-      steerTouches[e.pointerId] = { pi: twoUp() && p.y > H / 2 ? 1 : 0, dir: p.x < W / 2 ? -1 : 1 };
+      // (with the stick showing, player 1 steers only with the stick: a stray touch does nothing)
+      const pi = twoUp() && p.y > H / 2 ? 1 : 0;
+      if (pi === 0 && touch.enabled()) return;
+      steerTouches[e.pointerId] = { pi, dir: p.x < W / 2 ? -1 : 1 };
       try { stage.setPointerCapture(e.pointerId); } catch (err) {}
     }
   });
