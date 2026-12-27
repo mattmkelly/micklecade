@@ -3533,7 +3533,11 @@
       const m = order[p];
       if (!m) continue;
       const d = make('div', 'pod p' + (p + 1) + (m === player ? ' me' : ''));
-      d.append(swatchCanvas(m === player ? marbleSpec(save.marble) : m.rc, 96, false), make('div', 'pname', m.rc.name), make('div', 'block', String(p + 1)));
+      // the marble cheers (CSS: a different move for each place) and shouts now and then
+      const wrap = make('div', 'cheer-wrap');
+      wrap.append(swatchCanvas(m === player ? marbleSpec(save.marble) : m.rc, 96, false),
+        make('span', 'shout', [['WOOHOO!', 'I WON!', 'YEAH!'], ['WHEE!', 'YAY!', 'SO CLOSE!'], ['HOORAY!', 'NICE!', 'WOO!']][p][Math.floor(Math.random() * 3)]));
+      d.append(wrap, make('div', 'pname', m.rc.name), make('div', 'block', String(p + 1)));
       pod.appendChild(d);
     }
     const body = $('result-body');

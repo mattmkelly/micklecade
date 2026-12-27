@@ -283,6 +283,43 @@
   .pod .pname { font-weight: 900; font-style: italic; font-size: .85em; margin: .2em 0 .25em; text-shadow: 0 .1em .3em #000; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pod.me .pname { color: var(--gold); }
   .pod .block { width: 100%; display: flex; justify-content: center; padding-top: .2em; border-radius: .6em .6em .2em .2em; font-weight: 900; font-size: 1.7em; }
+  /* the marbles cheer on the podium, each in its own way, with a little shout now and then */
+  .pod .cheer-wrap { position: relative; width: 58%; display: flex; justify-content: center; }
+  .pod .cheer-wrap canvas { width: 100%; transform-origin: 50% 100%; }
+  .p1 .cheer-wrap canvas { animation: cheer-jump 1.1s ease-in-out infinite; }
+  .p2 .cheer-wrap canvas { animation: cheer-hop 0.8s ease-in-out infinite; }
+  .p3 .cheer-wrap canvas { animation: cheer-rock 1.3s ease-in-out infinite; }
+  @keyframes cheer-jump {   /* big jumps for joy, a squash on landing and a spin at the top */
+    0%, 100% { transform: translateY(0) scale(1.12, .86); }
+    12% { transform: translateY(0) scale(.92, 1.1); }
+    45% { transform: translateY(-62%) rotate(180deg) scale(1); }
+    78% { transform: translateY(0) rotate(360deg) scale(.95, 1.06); }
+  }
+  @keyframes cheer-hop {    /* happy little hops, leaning side to side */
+    0%, 100% { transform: translateY(0) rotate(-14deg) scale(1.06, .92); }
+    25% { transform: translateY(-30%) rotate(0deg); }
+    50% { transform: translateY(0) rotate(14deg) scale(1.06, .92); }
+    75% { transform: translateY(-30%) rotate(0deg); }
+  }
+  @keyframes cheer-rock {   /* a proud wiggle, rocking on the spot with a tiny bounce */
+    0%, 100% { transform: rotate(-20deg); }
+    25% { transform: translateY(-12%) rotate(0deg); }
+    50% { transform: rotate(20deg); }
+    75% { transform: translateY(-12%) rotate(0deg); }
+  }
+  .pod .shout { position: absolute; top: -.6em; left: 50%; z-index: 2; pointer-events: none; white-space: nowrap;
+    font-weight: 900; font-style: italic; font-size: .8em; color: #fff; text-shadow: 0 .1em .25em #000;
+    opacity: 0; animation: cheer-shout 2.6s ease-out infinite; }
+  .p1 .shout { color: var(--gold); }
+  .p2 .shout { animation-delay: .9s; }
+  .p3 .shout { animation-delay: 1.7s; }
+  @keyframes cheer-shout {
+    0% { opacity: 0; transform: translate(-50%, 0) scale(.5); }
+    10% { opacity: 1; transform: translate(-50%, -.6em) scale(1.15); }
+    40% { opacity: 1; transform: translate(-50%, -1em) scale(1); }
+    55%, 100% { opacity: 0; transform: translate(-50%, -1.4em) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) { .pod .cheer-wrap canvas, .pod .shout { animation: none; } }
   .p1 .block { height: 3.1em; background: linear-gradient(#ffe36a, #c99400); color: #5a3a00; }
   .p2 .block { height: 2.2em; background: linear-gradient(#f2f6fa, #96a3b2); color: #2a3440; }
   .p3 .block { height: 1.5em; background: linear-gradient(#ffb060, #b0601e); color: #4a2000; }
@@ -508,6 +545,6 @@
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js?v=27"></script>
+  <script src="game.js?v=28"></script>
 </body>
 </html>
