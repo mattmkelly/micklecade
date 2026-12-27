@@ -2236,7 +2236,23 @@
   }
   function setDiff(d) {
     save.diff = (save.diff + d + DIFFS.length) % DIFFS.length;
+    rememberDiff();
     writeSave();
+  }
+  // the title offers two ways to play, pads or piano, both open from the start; each one goes
+  // back to the level last used that way
+  let titlePick = 0;       // 0 = pads, 1 = piano
+  function rememberDiff() {
+    titlePick = DIFFS[save.diff].piano ? 1 : 0;
+    save[titlePick ? 'pianoDiff' : 'padDiff'] = save.diff;
+  }
+  function enterSelect(piano) {
+    const last = piano ? save.pianoDiff : save.padDiff;
+    save.diff = DIFFS[last] && !!DIFFS[last].piano === piano ? last : DIFFS.findIndex((D) => !!D.piano === piano);
+    rememberDiff();
+    writeSave();
+    state = 'select';
+    drumFill();
   }
   let lockShake = 0;
   function play() {
@@ -2255,7 +2271,9 @@
       return;
     }
     if (state === 'title') {
-      if (k === 'ok') { state = 'select'; drumFill(); }
+      if (k === 'ok') enterSelect(titlePick === 1);
+      else if (k === 'left') titlePick = 0;
+      else if (k === 'right') titlePick = 1;
       else if (k === 'back') { if (window.MickleMenu) MickleMenu.backToArcade(); }
       return;
     }
@@ -2573,11 +2591,16 @@
     text('★ A NEON ROCK SHOW ★', CX, RY, '900 8px ' + LOGO_FONT, '#ffffff');
 
     drawConfetti();
-    // start button under the pads
+    // two start buttons under the pads: the pads, or the piano
     const pulse = 0.5 + 0.5 * Math.sin(t * 5);
-    glossyButton(CX - 72, 240, 144, 20, '▶ TAP TO ROCK!', '#ff4fd8', true, pulse);
+    glossyButton(CX - 142, 240, 136, 20, '▶ TAP TO ROCK!', '#ff4fd8', true, titlePick === 0 ? pulse : 0);
+    glossyButton(CX + 6, 240, 136, 20, '♪ PLAY PIANO!', '#b45cff', true, titlePick === 1 ? pulse : 0);
+    ctx.strokeStyle = '#ffe14f'; ctx.lineWidth = 2;               // the one the keys / controller will start
+    rr(titlePick ? CX + 6 : CX - 142, 240, 136, 20, 10); ctx.stroke();
     text('A MICKLEKIDS GAME', CX, 266, '6px monospace', 'rgba(185,176,224,0.7)');
     hot = [];
+    hot.push({ x: CX - 146, y: 234, w: 146, h: 30, fn: () => enterSelect(false) });
+    hot.push({ x: CX, y: 234, w: 146, h: 30, fn: () => enterSelect(true) });
     // SYNC: fix up the timing on a tablet whose sound comes out late
     glossyButton(W - 74, 6, 66, 16, '\u23F1 SYNC', '#4ff0ff', false);
     hot.push({ x: W - 78, y: 2, w: 74, h: 24, fn: goSync });
@@ -3386,6 +3409,7 @@
   selIndex = clamp(save.song | 0, 0, PREPARED.length - 1);
   selAnim = selIndex;
   save.diff = clamp(save.diff | 0, 0, DIFFS.length - 1);
+  rememberDiff();
   save.volume = clamp(save.volume == null ? 1 : save.volume | 0, 0, VOLUMES.length - 1);
 
   // SOUND: QUIET / MEDIUM / LOUD -- a button that shared/menu.js moves into the ☰ menu
