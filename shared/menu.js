@@ -36,21 +36,27 @@
   var btn, panel, turn, frames = [];
 
   var CSS = [
-    '.mc-menu-btn { position: fixed; z-index: 70; width: 34px; height: 34px; padding: 0; border-radius: 9px;',
-    '  border: 2px solid rgba(255,255,255,.75); background: rgba(10,6,24,.55); color: #fff;',
-    '  font: bold 20px/1 "Courier New", Courier, monospace; cursor: pointer; touch-action: manipulation;',
-    '  -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: center; }',
-    '.mc-menu-btn:hover, .mc-menu-btn:focus-visible { outline: none; border-color: #ffe14f; color: #ffe14f; }',
+    // the ☰ button: a round, bright, chunky button that shows up on light and dark games alike
+    '.mc-menu-btn { position: fixed; z-index: 70; width: 40px; height: 40px; padding: 0; border-radius: 50%;',
+    '  border: 3px solid #fff; background: linear-gradient(145deg, #ff5fd8, #8a3cff); color: #fff;',
+    '  box-shadow: 0 3px 0 rgba(0,0,0,.3), 0 4px 12px rgba(0,0,0,.35); cursor: pointer; touch-action: manipulation;',
+    '  -webkit-tap-highlight-color: transparent; display: flex; align-items: center; justify-content: center;',
+    '  transition: transform .1s, box-shadow .1s; box-sizing: border-box; }',
+    '.mc-menu-btn svg { width: 56%; height: 56%; display: block; }',
+    '.mc-menu-btn:hover, .mc-menu-btn:focus-visible { outline: none; transform: scale(1.08); box-shadow: 0 3px 0 rgba(0,0,0,.3), 0 0 0 3px #ffe14f; }',
+    '.mc-menu-btn:active { transform: translateY(2px) scale(.96); box-shadow: 0 1px 0 rgba(0,0,0,.3); }',
     '.mc-menu-btn.nudge { animation: mc-menu-nudge .6s ease-in-out 4; }',
-    '@keyframes mc-menu-nudge { 50% { border-color: #ffe14f; color: #ffe14f; box-shadow: 0 0 16px #ffe14f; } }',
+    '@keyframes mc-menu-nudge { 50% { transform: scale(1.18); box-shadow: 0 0 0 4px #ffe14f, 0 0 18px #ffe14f; } }',
     '.mc-menu-back { position: fixed; inset: 0; z-index: 80; background: rgba(5,3,15,.66);',
     '  display: flex; align-items: center; justify-content: center; padding: 10px; }',
     '.mc-menu-back[hidden] { display: none; }',
+    // one even gap between every part of the panel (title, KEEP PLAYING, tiles, HOW TO PLAY, BACK)
     '.mc-menu-panel { position: relative; width: min(440px, 100%); max-height: 100%; overflow: auto; padding: 16px;',
+    '  display: flex; flex-direction: column; gap: 12px;',
     '  border-radius: 22px; border: 4px solid #ff4fd8; background: linear-gradient(#22124a, #150c30);',
     '  box-shadow: 0 0 34px rgba(255,79,216,.5); box-sizing: border-box;',
     '  font-family: \'Trebuchet MS\', \'Arial Rounded MT Bold\', Verdana, sans-serif; color: #fff; text-align: center; }',
-    '.mc-menu-panel h2 { margin: 2px 48px 14px; font-size: 1.35rem; letter-spacing: 2px; line-height: 1.15; color: #ffe14f; text-shadow: 0 0 10px rgba(255,225,79,.7); }',
+    '.mc-menu-panel h2 { margin: 2px 48px 0; font-size: 1.35rem; letter-spacing: 2px; line-height: 1.15; color: #ffe14f; text-shadow: 0 0 10px rgba(255,225,79,.7); }',
     '.mc-menu-x { position: absolute; top: 10px; right: 10px; width: 44px; height: 44px; border-radius: 50%; border: 3px solid rgba(255,255,255,.8);',
     '  background: rgba(255,255,255,.12) center / 22px no-repeat; cursor: pointer; padding: 0; }',
     '.mc-menu-panel .mc-tile { display: flex !important; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 58px;',
@@ -64,7 +70,7 @@
     '.mc-menu-panel .mc-tile:hover, .mc-menu-panel .mc-tile:focus-visible { outline: none; filter: brightness(1.15); box-shadow: 0 0 0 3px #ffe14f; }',
     '.mc-menu-panel .mc-tile:active { transform: translateY(3px); border-bottom-width: 2px !important; }',
     '.mc-menu-panel .mc-tile[hidden] { display: none !important; }',
-    '.mc-menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }',
+    '.mc-menu-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }',
     '.mc-menu-grid .mc-tile { font-size: .9rem !important; }',
     '.mc-menu-grid .mc-tile.mc-wide { grid-column: 1 / -1; }',
     '@media (max-width: 360px) { .mc-menu-grid { grid-template-columns: 1fr; } }',
@@ -77,8 +83,8 @@
     '.mc-c-touch { background: #9a5fd6 !important; }',
     '.mc-c-help { background: #e0a400 !important; }',
     '.mc-c-game { background: #1fa39a !important; }',
-    '.mc-c-home { background: #e0408f !important; margin-top: 10px !important; }',
-    '.mc-menu-how { margin-top: 12px; border-radius: 16px; background: rgba(255,255,255,.07); text-align: center; }',
+    '.mc-c-home { background: #e0408f !important; }',
+    '.mc-menu-how { border-radius: 16px; background: rgba(255,255,255,.07); text-align: center; }',
     '.mc-menu-how > summary { list-style: none; cursor: pointer; padding: 12px; font-weight: bold; font-size: 1rem; color: #ffe14f; letter-spacing: 1px; }',
     '.mc-menu-how > summary::-webkit-details-marker { display: none; }',
     '.mc-menu-how > summary::after { content: \' ▾\'; }',
@@ -90,7 +96,7 @@
     '.mc-i-restart { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 12a8 8 0 1 0 2.6-5.9\'/%3E%3Cpath d=\'M4 4v5h5\'/%3E%3C/svg%3E\"); }',
     '.mc-i-home { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M3 11l9-7 9 7\'/%3E%3Cpath d=\'M5 10v10h5v-6h4v6h5V10\'/%3E%3C/svg%3E\"); }',
     '.mc-i-full { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5\'/%3E%3C/svg%3E\"); }',
-    '.mc-i-touch { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'8\' cy=\'15\' r=\'4.5\'/%3E%3Ccircle cx=\'18\' cy=\'9\' r=\'3\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-touch { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M10 13V6.5a1.6 1.6 0 0 1 3.2 0V12\'/%3E%3Cpath d=\'M13.2 11.2a1.6 1.6 0 0 1 3.2 0v1\'/%3E%3Cpath d=\'M16.4 12a1.6 1.6 0 0 1 3.2 0v3a6 6 0 0 1-6 6h-1.2a5 5 0 0 1-4-2l-2.9-3.8a1.6 1.6 0 0 1 2.5-2L10 15\'/%3E%3Cpath d=\'M6.5 5.5a5 5 0 0 1 10 0\' stroke-width=\'2\'/%3E%3C/svg%3E\"); }',
     '.mc-i-help { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'9\'/%3E%3Cpath d=\'M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7\'/%3E%3Ccircle cx=\'12\' cy=\'17\' r=\'.6\' fill=\'white\'/%3E%3C/svg%3E\"); }',
     '.mc-i-sound { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M4 10h4l5-4v12l-5-4H4z\' fill=\'white\'/%3E%3Cpath d=\'M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11\'/%3E%3C/svg%3E\"); }',
     '.mc-i-music { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M9 18V6l10-2v12\'/%3E%3Ccircle cx=\'6.5\' cy=\'18\' r=\'2.5\' fill=\'white\'/%3E%3Ccircle cx=\'16.5\' cy=\'16\' r=\'2.5\' fill=\'white\'/%3E%3C/svg%3E\"); }',
@@ -151,11 +157,12 @@
     if (i < 0) { btn.style.display = 'none'; return; }
     var r = frames[i].getBoundingClientRect();
     var at = ats[Math.min(i, ats.length - 1)];
-    var size = Math.round(Math.max(24, Math.min(40, r.width * 0.036)));
+    // big enough for a small finger (bigger again on touch screens), but not so big it covers the game
+    var touchy = global.matchMedia && matchMedia('(pointer: coarse)').matches;
+    var size = Math.round(Math.max(touchy ? 40 : 30, Math.min(touchy ? 50 : 44, r.width * 0.042)));
     var clamp = function (v, lo, hi) { return Math.max(lo, Math.min(hi, v)); };
     btn.style.display = '';
     btn.style.width = btn.style.height = size + 'px';
-    btn.style.fontSize = Math.round(size * 0.6) + 'px';
     btn.style.left = clamp(r.left + (at[0] || 0) * r.width, r.left + 8, r.right - 8 - size) + 'px';
     btn.style.top = clamp(r.top + (at[1] || 0) * r.height, r.top + 8, r.bottom - 8 - size) + 'px';
     // upright window, wide game, and room above it: suggest turning the tablet
@@ -178,7 +185,8 @@
     btn.type = 'button';
     btn.className = 'mc-menu-btn';
     btn.setAttribute('aria-label', 'Menu');
-    btn.innerHTML = '&#9776;';
+    btn.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><g stroke="#fff" stroke-width="3.4" stroke-linecap="round">' +
+      '<path d="M5 6.5h14M5 12h14M5 17.5h14"/></g></svg>';
     btn.addEventListener('click', function () { if (isOpen()) close(); else open(); });
     shield(btn);
 
