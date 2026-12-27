@@ -95,6 +95,8 @@
                 tip: 'Rainbow bars! Every bar you roll on plays the next note of a song.' },
     whirlpool: { name: 'WHIRLPOOL', color: 0x3b82f6, star: true, len: 2, dl: -2,
                 tip: 'Round and round the big bowl, faster and faster, then down the hole in the middle!' },
+    drums:    { name: 'DRUMS', color: 0xf97316, star: true, len: 5,
+                tip: 'BOOM! BOOM! Bounce from drum to drum. Big drums bounce you higher!' },
     elevator: { name: 'ELEVATOR', color: 0x22c3a6, star: true, len: 2, dl: 2, tall: 1,
                 tip: 'Roll into the lift! A rope over a pulley and a heavy counterweight haul you up two levels.' },
   };
@@ -105,7 +107,7 @@
     { name: 'UPHILL',       color: '#ffcc33', row: 0, pieces: ['conveyor', 'trampoline', 'elevator'] },
     { name: 'ZOOM & FLY',   color: '#5ff3ff', row: 0, pieces: ['boost', 'jump', 'loop', 'cannon', 'portal'] },
     { name: 'TRICKY TRACK', color: '#c8a8ff', row: 1, pieces: ['fork', 'halfpipe', 'plank', 'ice', 'tiles', 'seesaw'] },
-    { name: 'MUSIC',        color: '#ff8ad8', row: 1, pieces: ['xylophone'] },
+    { name: 'MUSIC',        color: '#ff8ad8', row: 1, pieces: ['xylophone', 'drums'] },
     { name: 'OBSTACLES',    color: '#ff8a8a', row: 1, pieces: ['spinner', 'gates', 'bumpers', 'hammer', 'flippers', 'fan'] },
   ];
   const PALETTE = PIECE_GROUPS.flatMap((g) => g.pieces);
@@ -232,6 +234,16 @@
     { name: 'ROW, ROW, ROW YOUR BOAT', notes: [0, 0, 0, 1, 2, 2, 1, 2, 3, 4,
       7, 7, 7, 4, 4, 4, 2, 2, 2, 0, 0, 0, 4, 3, 2, 1, 0] },
   ];
+  // DRUMS: five drums down a long run. Each launch is exact, so a bounce always lands on the next
+  // drum (and a miss just rolls into it). Bigger drums: a deeper BOOM and a higher bounce.
+  const DRUM_GAP = 6, DRUM_B = [4, 10, 16, 22, 28], DRUM_VY = [8, 10, 12, 10, 8.5];
+  const DRUM_R = [2.1, 2.45, 2.8, 2.45, 2.2], DRUM_COL = [0xff3b5c, 0x3b82ff, 0xffc21a, 0x22c55e, 0xa855f7];
+  function drumHit(k, vol = 0.32) {
+    const f = 150 - DRUM_VY[k] * 7;          // big drum, low note
+    sweep(f * 1.6, f * 0.45, 0.32, 'sine', vol);
+    sweep(f * 3.2, f * 1.2, 0.09, 'triangle', vol * 0.45);
+    beep(f * 5.1, 0.05, 'square', vol * 0.08);
+  }
   const xylo = { song: 0, pos: 0, races: 0 };
   function xyloReset() { xylo.song = xylo.races++ % XYLO_SONGS.length; xylo.pos = 0; }
   function xyloNext() {
@@ -268,7 +280,10 @@
   const sfxFinish = () => [523, 659, 784, 1047].forEach((f, i) => beep(f, 0.18, 'square', 0.09, i * 0.11));
 
   // ---------- three.js setup ----------
-  const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true });
+  // logarithmic depth: the kid's room is huge (a bed, walls and blocks hundreds of units away) and
+  // with ordinary depth, faces close together far off flickered through each other (z-fighting),
+  // worst on tablets
+  const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, logarithmicDepthBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -277,7 +292,8 @@
   scene.background = new THREE.Color(0x8fd8ff);
   scene.fog = new THREE.Fog(0x8fd8ff, 90, 260);
 
-  const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 900);
+  // near plane 0.3, not 0.1: depth precision is much better far away, so flat things laid on others don't flicker
+  const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.3, 900);
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x5a7a3a, 1.7);
   scene.add(hemi);
@@ -558,7 +574,11 @@
       MAT[k].color.setHex(w.obs[i]);
       MAT[k].emissive.setHex(w.obsGlow && i < 2 ? w.obs[i] : 0);
       MAT[k].emissiveIntensity = 0.45;
+      MAT[k].roughness = w.id === 'park' || w.id === 'toys' ? 0.85 : 0.45;   // soft and squishy-looking
     });
+    MAT.rail.roughness = w.id === 'park' || w.id === 'toys' ? 0.9 : 0.4;
+    // soft rails glow a touch from inside so the cushions stay bright, not grey, in shade
+    if (!w.railGlow) { MAT.rail.emissive.setHex(w.id === 'park' || w.id === 'toys' ? w.rail : 0); MAT.rail.emissiveIntensity = w.id === 'park' ? 0.28 : w.id === 'toys' ? 0.18 : 0.7; }
     buildDecor();
   }
 
@@ -696,7 +716,8 @@
         });
       }), roughness: 1 }));
       rug.rotation.x = -Math.PI / 2;
-      rug.position.y = G0 + 0.05;
+      rug.position.y = G0 + 0.25;   // well clear of the floor so it doesn't flicker from far off
+      rug.material.polygonOffset = true; rug.material.polygonOffsetFactor = -2; rug.material.polygonOffsetUnits = -2;
       rug.receiveShadow = true;
       g.add(rug);
       // the bedroom walls, with a window
@@ -723,7 +744,7 @@
         for (const [x, y, r] of [[14, 12, 6], [22, 10, 8], [30, 13, 5], [46, 26, 6], [53, 24, 7]]) { c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
         c.fillStyle = '#ffe14f'; c.beginPath(); c.arc(54, 8, 5, 0, Math.PI * 2); c.fill();
       }) }));
-      win.position.set(0, G0 + 150, -ROOM + 0.5);
+      win.position.set(0, G0 + 150, -ROOM + 2.5);
       g.add(win);
       const frameMat = dmat({ color: 0xffffff });
       for (const [x, y, w, h] of [[0, 205, 170, 8], [0, 95, 170, 8], [-80, 150, 8, 118], [80, 150, 8, 118], [0, 150, 6, 110], [0, 150, 160, 6]]) {
@@ -1157,6 +1178,15 @@
       return { sweeps: [{ n: 1, at: run }, { n: 1, at: shaft, noFloor: true, glass: true, wallH: EL_TOP + 1.6 }, { n: 1, at: deck }],
         path, pillars: [run(0.5), deck(0.5)], star: deck(0.55) };
     }
+    if (pl.type === 'drums') {
+      const at = (u) => fr(0, 0, -h + 5 * S * u, 0, 1, HW);
+      const uOf = (b) => (b + h) / (5 * S);
+      return { sweeps: [{ n: 1, at, glass: true, wallH: 3.9 }], path: at,
+        pillars: [at(uOf(-2.5)), at(uOf(19)), at(uOf(34.5))],
+        star: fr(0, 1.7, 12, 0, 1, HW),
+        pads: DRUM_B.map((b, k) => ({ a0: -HW, a1: HW, b0: b - 1.7, b1: b + 1.7, bounce: DRUM_VY[k], drum: k, exact: true,
+          speed: DRUM_GAP / (2 * DRUM_VY[k] / GRAVITY) })) };
+    }
     if (pl.type === 'xylophone') {
       // walls only -- the floor is eight rainbow bars
       const at = (u) => fr(0, 0, -h + 2 * S * u, 0, 1, HW);
@@ -1224,6 +1254,35 @@
     arr.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z,
       p0.x, p0.y, p0.z, p2.x, p2.y, p2.z, p3.x, p3.y, p3.z);
   }
+  // a strip with its own normals: smooth (curved, like a cushion) when normals are given, else flat facets
+  const tmpE1 = new THREE.Vector3(), tmpE2 = new THREE.Vector3();
+  function pushQuadN(S2, p0, p1, p2, p3, n0, n1, n2, n3) {
+    pushQuad(S2.pos, p0, p1, p2, p3);
+    if (!n0) {
+      const n = tmpE1.subVectors(p1, p0).cross(tmpE2.subVectors(p3, p0)).normalize();
+      n0 = n1 = n2 = n3 = n;
+    }
+    for (const n of [n0, n1, n2, n0, n2, n3]) S2.nrm.push(n.x, n.y, n.z);
+  }
+  function meshFromN(S2, material, shadows) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(S2.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(S2.nrm, 3));
+    const m = new THREE.Mesh(g, material);
+    if (shadows) { m.receiveShadow = true; m.castShadow = true; }
+    return m;
+  }
+  // Park and the kid's room are soft and squishy: pillow edges, fat round cushion rails
+  const softWorld = () => world.id === 'park' || world.id === 'toys';
+  const softMats = {};
+  function softMat(type) {
+    const key = world.id + ':' + type;
+    if (!softMats[key]) {
+      const o = world.floor(PIECES[type].color), c = new THREE.Color(o.color || PIECES[type].color);
+      softMats[key] = new THREE.MeshStandardMaterial({ color: c.multiplyScalar(0.86), roughness: 0.92, side: THREE.DoubleSide });
+    }
+    return softMats[key];
+  }
   function quadTris(list, p0, p1, p2, p3, piece) {
     const t1 = new THREE.Triangle(p0.clone(), p1.clone(), p2.clone());
     const t2 = new THREE.Triangle(p0.clone(), p2.clone(), p3.clone());
@@ -1232,7 +1291,53 @@
   }
   // Boxes are symmetric, so the third axis is worked out here (keeps the basis right-handed).
   const tmpZ = new THREE.Vector3();
+  // Cushion shapes for the soft worlds: a unit box / cylinder whose edges are rounded as if it were
+  // really sx by sy by sz (the mesh keeps its scale, so moving parts that rescale still work)
+  const roundCache = {};
+  function roundUnitBox(sx, sy, sz) {
+    const key = 'b' + [sx, sy, sz].map((v) => Math.round(v * 20)).join(',');
+    if (roundCache[key]) return roundCache[key];
+    const r = Math.min(0.24, Math.min(sx, sy, sz) * 0.42), g = new THREE.BoxGeometry(sx, sy, sz, 6, 6, 6);
+    const P2 = g.attributes.position, N2 = g.attributes.normal, h = [sx / 2, sy / 2, sz / 2], v = [0, 0, 0];
+    for (let i = 0; i < P2.count; i++) {
+      v[0] = P2.getX(i); v[1] = P2.getY(i); v[2] = P2.getZ(i);
+      // move the grid lines out toward the edges, so the rounding has room for a few steps
+      for (let k = 0; k < 3; k++) {
+        const t = Math.abs(v[k]) / h[k], sg = Math.sign(v[k]);
+        v[k] = t <= 1 / 3 + 1e-6 ? sg * t * 3 * (h[k] - r) : sg * (h[k] - r + r * (t - 1 / 3) * 1.5);
+      }
+      const c = v.map((x, k) => Math.max(-(h[k] - r), Math.min(h[k] - r, x)));
+      let dx = v[0] - c[0], dy = v[1] - c[1], dz = v[2] - c[2];
+      const len = Math.hypot(dx, dy, dz) || 1;
+      dx /= len; dy /= len; dz /= len;
+      P2.setXYZ(i, (c[0] + dx * r) / sx, (c[1] + dy * r) / sy, (c[2] + dz * r) / sz);
+      N2.setXYZ(i, dx, dy, dz);
+    }
+    return (roundCache[key] = g);
+  }
+  function roundUnitCyl(rad, ht) {
+    const key = 'c' + Math.round(rad * 20) + ',' + Math.round(ht * 20);
+    if (roundCache[key]) return roundCache[key];
+    const r = Math.min(0.26, rad * 0.45, ht * 0.45), hh = ht / 2, pts = [new THREE.Vector2(0, -hh)];
+    for (let k = 0; k <= 4; k++) { const t = -Math.PI / 2 + k / 4 * Math.PI / 2; pts.push(new THREE.Vector2(rad - r + Math.cos(t) * r, -hh + r + Math.sin(t) * r)); }
+    for (let k = 0; k <= 4; k++) { const t = k / 4 * Math.PI / 2; pts.push(new THREE.Vector2(rad - r + Math.cos(t) * r, hh - r + Math.sin(t) * r)); }
+    pts.push(new THREE.Vector2(0, hh));
+    const g = new THREE.LatheGeometry(pts, 20);
+    g.scale(1 / rad, 1 / ht, 1 / rad);
+    g.computeVertexNormals();
+    return (roundCache[key] = g);
+  }
+  // swap every plain box and cylinder in a group for its cushion version
+  function cushionUp(group) {
+    group.traverse((o) => {
+      if (!o.isMesh || o.userData.round) return;
+      const sc = o.scale;
+      if (o.geometry === GEO.box) { o.geometry = roundUnitBox(Math.abs(sc.x), Math.abs(sc.y), Math.abs(sc.z)); o.userData.round = 'box'; }
+      else if (o.geometry === GEO.cyl) { o.geometry = roundUnitCyl(Math.abs(sc.x), Math.abs(sc.y)); o.userData.round = 'cyl'; }
+    });
+  }
   function placeBox(mesh, center, ax, ay, az, sx, sy, sz) {
+    if (mesh.userData.round === 'box') mesh.geometry = roundUnitBox(sx, sy, sz);
     mesh.position.copy(center);
     tmpZ.crossVectors(ax, ay).normalize();
     mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(ax, ay, tmpZ));
@@ -1285,6 +1390,41 @@
       const s = side * (f.w + out);
       return toW(B, f.a + f.la * s + f.na * up, f.y + (f.ly || 0) * s + f.ny * up, f.b + f.lb * s + f.nb * up);
     };
+    const soft = !ghostMat && softWorld();
+    const EDGE_R = soft ? 0.16 : 0.07, RAIL_R = soft ? 0.19 : 0.085, RAIL_N = 8;
+    const edgeS = { pos: [], nrm: [] }, railS = { pos: [], nrm: [] };
+    const Nw = (f) => vecW(B, f.na, f.ny, f.nb).normalize();
+    const Lw = (f, side) => vecW(B, f.la * side, (f.ly || 0) * side, f.lb * side).normalize();
+    // the slab's outside edge, top to bottom: round over (soft) or a single chamfer, down the side,
+    // then a small chamfer onto the bottom
+    function edgeProfile(f, side, up) {
+      const E = P(f, side, up, 0), N = Nw(f), L = Lw(f, side), out = [];
+      const C = E.clone().addScaledVector(N, -EDGE_R);
+      const segs = soft ? 4 : 1;
+      for (let k = 0; k <= segs; k++) {
+        const t = k / segs * Math.PI / 2;
+        out.push({ p: C.clone().addScaledVector(N, EDGE_R * Math.cos(t)).addScaledVector(L, EDGE_R * Math.sin(t)),
+          n: soft ? N.clone().multiplyScalar(Math.cos(t)).addScaledVector(L, Math.sin(t)) : null });
+      }
+      const depth = 0.3 + up;
+      out.push({ p: E.clone().addScaledVector(L, EDGE_R).addScaledVector(N, -(depth - 0.05)), n: soft ? L.clone() : null });
+      out.push({ p: E.clone().addScaledVector(L, EDGE_R - 0.05).addScaledVector(N, -depth), n: soft ? L.clone().sub(N).normalize() : null });
+      return out;
+    }
+    function railTube(f0, f1, side, h0, h1) {
+      const W0 = P(f0, side, h0, 0), W1 = P(f1, side, h1, 0);
+      const N0 = Nw(f0), N1 = Nw(f1), L0 = Lw(f0, side), L1 = Lw(f1, side);
+      // round the wall-top line; the hard worlds' 8 flat sides read as a chamfered bar
+      const ring = (Wp, N, L, k) => {
+        const t = (k + (soft ? 0 : 0.5)) / RAIL_N * Math.PI * 2, n = N.clone().multiplyScalar(Math.cos(t)).addScaledVector(L, Math.sin(t));
+        return { p: Wp.clone().addScaledVector(n, RAIL_R), n };
+      };
+      for (let k = 0; k < RAIL_N; k++) {
+        const a0 = ring(W0, N0, L0, k), b0 = ring(W0, N0, L0, k + 1), a1 = ring(W1, N1, L1, k), b1 = ring(W1, N1, L1, k + 1);
+        if (side < 0) pushQuadN(railS, a0.p, b0.p, b1.p, a1.p, soft ? a0.n : null, soft ? b0.n : null, soft ? b1.n : null, soft ? a1.n : null);
+        else pushQuadN(railS, a0.p, a1.p, b1.p, b0.p, soft ? a0.n : null, soft ? a1.n : null, soft ? b1.n : null, soft ? b0.n : null);
+      }
+    }
     let first = null, last = null;
     for (const sw of shape.sweeps) {
       const fs = [];
@@ -1329,13 +1469,21 @@
             }
           }
         }
-        // slab underneath and its outside edges
+        // slab underneath. Its top edges round over like a pillow in the soft worlds, and get a neat
+        // chamfer everywhere else; the bottom edges are chamfered too.
         if (!sw.noFloor) {
-          const ul0 = P(f0, -1, -0.25, 0.08), ul1 = P(f1, -1, -0.25, 0.08);
-          const ur0 = P(f0, 1, -0.25, 0.08), ur1 = P(f1, 1, -0.25, 0.08);
+          const ul0 = P(f0, -1, -0.3, EDGE_R - 0.05), ul1 = P(f1, -1, -0.3, EDGE_R - 0.05);
+          const ur0 = P(f0, 1, -0.3, EDGE_R - 0.05), ur1 = P(f1, 1, -0.3, EDGE_R - 0.05);
           pushQuad(under, ul0, ur0, ur1, ul1);
-          pushQuad(under, l0, l1, ul1, ul0);
-          pushQuad(under, r0, ur0, ur1, r1);
+          for (const side of [-1, 1]) {
+            const e0s = side < 0 ? e0 : pr0[pr0.length - 1][1], e1s = side < 0 ? e1 : pr1[pr1.length - 1][1];
+            const prof0 = edgeProfile(f0, side, e0s), prof1 = edgeProfile(f1, side, e1s);
+            for (let k = 0; k < prof0.length - 1; k++) {
+              const a0 = prof0[k], a1 = prof1[k], b0 = prof0[k + 1], b1 = prof1[k + 1];
+              if (side < 0) pushQuadN(edgeS, a0.p, a1.p, b1.p, b0.p, a0.n, a1.n, b1.n, b0.n);
+              else pushQuadN(edgeS, a0.p, b0.p, b1.p, a1.p, a0.n, b0.n, b1.n, a1.n);
+            }
+          }
         }
         if (!sw.noWalls) for (const side of [-1, 1]) {
           const p0 = side < 0 ? l0 : r0, p1 = side < 0 ? l1 : r1;
@@ -1343,8 +1491,8 @@
           const w0 = P(f0, side, h0, 0), w1 = P(f1, side, h1, 0);
           pushQuad(sw.roof || sw.glass ? glass : walls, p0, p1, w1, w0);
           quadTris(piece.tris, p0, p1, w1, w0, piece);
-          // rails along the wall tops, leaning outward a touch
-          pushQuad(rails, w0, w1, P(f1, side, h1, 0.14), P(f0, side, h0, 0.14));
+          // a rail along the wall top: a fat round cushion in the soft worlds, a chamfered bar elsewhere
+          railTube(f0, f1, side, h0, h1);
         }
       }
     }
@@ -1365,7 +1513,9 @@
     if (glass.length) group.add(meshFrom(glass, ghostMat || MAT.glass));
     if (!ghostMat) {
       group.add(meshFrom(rails, MAT.rail, true));
-      group.add(meshFrom(under, MAT.dark, true));
+      if (railS.pos.length) group.add(meshFromN(railS, MAT.rail, true));
+      group.add(meshFrom(under, soft ? softMat(pl.type) : MAT.dark, true));
+      if (edgeS.pos.length) group.add(meshFromN(edgeS, soft ? softMat(pl.type) : MAT.dark, true));
       // support pillars down to the ground
       const tops = shape.pillars.map((f) => toW(B, f.a, f.y - 0.25, f.b)).filter((t) => t.y - GROUND_Y >= 0.2);
       if (world.pillar === 'blocks') group.add(blockPillars(tops, idx));
@@ -1388,7 +1538,7 @@
       const rise = pd.rise || 0, run = pd.b1 - pd.b0;
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(pd.a1 - pd.a0 - (pd.belt ? 0.3 : 0), Math.hypot(run, rise)),
         ghostMat || (pd.belt ? MAT.belt : MAT.boost));
-      plane.position.copy(toW(B, (pd.a0 + pd.a1) / 2, 0.03 + rise / 2, (pd.b0 + pd.b1) / 2));
+      plane.position.copy(toW(B, (pd.a0 + pd.a1) / 2, 0.05 + rise / 2, (pd.b0 + pd.b1) / 2));
       // tilted to lie on a sloping floor
       const along = vecW(B, 0, rise, run).normalize();
       plane.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(vecW(B, 1, 0, 0), along,
@@ -1414,6 +1564,7 @@
     if (pl.type === 'start') addStartGate(piece, group, ghostMat);
     const maker = OBSTACLES[pl.type];
     if (maker) maker(piece, group, ghostMat || null);
+    if (maker && !ghostMat && softWorld()) cushionUp(group);   // soft worlds: squishy obstacles too
     if (def.star && !ghostMat) {
       // stars on plain pieces sit left, middle or right, so it's worth steering for them
       const f = shape.star;
@@ -1441,7 +1592,8 @@
       vel: (p, o) => o.set(0, 0, 0),
       update(time) {
         toW(B, 0, 0.45 - this.open * 0.95, 0.8, this.c);
-        placeBox(mesh, this.c, this.ax[0], this.ax[1], this.ax[2], HW * 2, 0.9, 0.2);
+        // a touch narrower than the track, so its ends don't flicker against the side walls
+        placeBox(mesh, this.c, this.ax[0], this.ax[1], this.ax[2], HW * 2 - 0.08, 0.9, 0.2);
         this.off = this.open > 0.5;
       },
     };
@@ -2105,6 +2257,61 @@
     },
 
     // eight rainbow bars, low note to high: each one rings when a marble rolls onto it.
+    // Five big drums set into the track: a skin flush with the floor, a gold hoop, and the shell
+    // hanging down under the track with criss-cross tension cords. A skin dips when it's hit.
+    drums(piece, group, ghostMat) {
+      const B = piece.B, q = quatOf(B), up = vecW(B, 0, 1, 0);
+      piece.drumHit = DRUM_B.map(() => 0);
+      const skins = [];
+      if (!MAT.drumSkin) {
+        MAT.drumSkin = new THREE.MeshStandardMaterial({ color: 0xfff6e6, roughness: 0.75, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+        MAT.drumHoop = new THREE.MeshStandardMaterial({ color: 0xffd24a, roughness: 0.3, metalness: 0.6 });
+        MAT.drumCord = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.8 });
+      }
+      DRUM_B.forEach((b, k) => {
+        const r = DRUM_R[k], c = toW(B, 0, 0, b), depth = 1.2 + DRUM_VY[k] * 0.12;
+        const skin = new THREE.Mesh(GEO.cyl, ghostMat || MAT.drumSkin);
+        skin.scale.set(r, 0.06, r); skin.quaternion.copy(q); skin.position.copy(c).addScaledVector(up, 0.035);
+        skin.receiveShadow = !ghostMat;
+        group.add(skin); skins.push(skin);
+        const hoop = new THREE.Mesh(new THREE.TorusGeometry(r, 0.11, 8, 36), ghostMat || MAT.drumHoop);
+        hoop.quaternion.copy(q).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI / 2));
+        hoop.position.copy(c).addScaledVector(up, 0.06);
+        group.add(hoop);
+        if (ghostMat) return;
+        const shellMat = new THREE.MeshStandardMaterial({ color: DRUM_COL[k], roughness: 0.35, metalness: 0.15 });
+        const shell = new THREE.Mesh(GEO.cyl, shellMat);
+        shell.scale.set(r * 0.92, depth, r * 0.92); shell.quaternion.copy(q);
+        shell.position.copy(c).addScaledVector(up, -0.32 - depth / 2);
+        shell.castShadow = true;
+        group.add(shell);
+        const low = new THREE.Mesh(new THREE.TorusGeometry(r * 0.94, 0.1, 8, 36), MAT.drumHoop);
+        low.quaternion.copy(hoop.quaternion); low.position.copy(c).addScaledVector(up, -0.32 - depth);
+        group.add(low);
+        // zig-zag cords round the shell
+        const NZ = 10;
+        for (let z = 0; z < NZ; z++) {
+          const t0 = z / NZ * Math.PI * 2, t1 = (z + 0.5) / NZ * Math.PI * 2, rr = r * 0.95;
+          const pA = toW(B, Math.cos(t0) * rr, -0.4, b + Math.sin(t0) * rr), pB = toW(B, Math.cos(t1) * rr, -0.24 - depth, b + Math.sin(t1) * rr);
+          const cord = new THREE.Mesh(GEO.cyl, MAT.drumCord);
+          cord.scale.set(0.04, pA.distanceTo(pB), 0.04);
+          cord.position.copy(pA).add(pB).multiplyScalar(0.5);
+          cord.quaternion.setFromUnitVectors(UP, pB.clone().sub(pA).normalize());
+          group.add(cord);
+        }
+      });
+      piece.obstacles.push({
+        off: true,
+        update(time, dt) {
+          skins.forEach((sk, k) => {
+            const h2 = piece.drumHit[k] = Math.max(0, piece.drumHit[k] - (dt || 0) * 3.5);
+            const dip = h2 * Math.cos(h2 * 14) * 0.16;
+            sk.position.copy(toW(B, 0, 0.035 - dip, DRUM_B[k]));
+          });
+        },
+      });
+    },
+
     // Like a real xylophone the bars get shorter as the notes go up (they still span the track).
     xylophone(piece, group, ghostMat) {
       const B = piece.B, q = quatOf(B);
@@ -2354,7 +2561,9 @@
   }
 
   // which world is showing: a story level's own, otherwise the one picked in the builder
+  let debugWorld = null, debugCam = null;   // #debug only: look at the run in another world
   function worldNow() {
+    if (debugWorld) return debugWorld;
     if (attract) return LEVELS[attractLevel - 1].world;
     if (mode === 'levels') return LEVELS[levelSel - 1].world;   // (25 levels, 9 to a row)
     if (mode === 'race' && raceKind === 'story') return LEVELS[storyLevel - 1].world;
@@ -2395,13 +2604,15 @@
 
   // ---------- Marbles ----------
   // swirl stripes across a 2:1 picture (it wraps round the sphere)
-  function swirls(g, w, lineW, colorAt) {
+  // The slant climbs exactly `periods` stripes across the picture, so the two ends meet with no seam
+  // (two when the colours take turns, so the right colour lines up too).
+  function swirls(g, w, lineW, colorAt, periods = 1) {
     g.lineWidth = lineW;
-    for (let i = -1; i < 4; i++) {
-      g.strokeStyle = colorAt(i);
+    for (let i = -1 - 2 * periods; i < 5; i++) {
+      g.strokeStyle = colorAt(((i % 2) + 2) % 2 ? 1 : 0, i);
       g.beginPath();
       for (let x = 0; x <= w; x += 4) {
-        const y = i * 18 + 10 + Math.sin(x / w * Math.PI * 4) * 8 + x * 0.1;
+        const y = i * 18 + 10 + Math.sin(x / w * Math.PI * 4) * 8 + x / w * 18 * periods;
         if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
       }
       g.stroke();
@@ -2427,7 +2638,7 @@
       } else if (spec.kind === 'lava') {
         g.fillStyle = '#2a0600'; g.fillRect(0, 0, w, h);
         g.shadowColor = '#ff8a00'; g.shadowBlur = 6;
-        swirls(g, w, 4, (i) => i % 2 ? '#ff5a1f' : '#ffc02e');
+        swirls(g, w, 4, (odd) => odd ? '#ff5a1f' : '#ffc02e', 2);
       } else if (spec.kind === 'gold') {
         const gr = g.createLinearGradient(0, 0, 0, h);
         gr.addColorStop(0, '#8a6100'); gr.addColorStop(0.5, '#ffe27a'); gr.addColorStop(1, '#b8860b');
@@ -2446,15 +2657,7 @@
   function marbleTexture(color, stripe) {
     return canvasTexture(128, 64, (g, w, h) => {
       g.fillStyle = color; g.fillRect(0, 0, w, h);
-      g.strokeStyle = stripe; g.lineWidth = 7;
-      for (let i = -1; i < 4; i++) {
-        g.beginPath();
-        for (let x = 0; x <= w; x += 4) {
-          const y = i * 18 + 10 + Math.sin(x / w * Math.PI * 4) * 8 + x * 0.1;
-          if (x === 0) g.moveTo(x, y); else g.lineTo(x, y);
-        }
-        g.stroke();
-      }
+      swirls(g, w, 7, () => stripe);
       // no painted-on shine: it rolled round with the marble like a white spot. The light makes the real one.
     });
   }
@@ -2630,7 +2833,8 @@
       // launches scale with the world's gravity, so they land in the same place everywhere
       const k = Math.sqrt(gravScale);
       if (pd.bounce) {
-        if (m.vel.y > 2 || dy > R + 0.3) continue;
+        // a drum catches you even as you bounce off the skin from a big drop
+        if (m.vel.y > (pd.drum !== undefined ? pd.bounce * 0.5 : 2) || dy > R + 0.3) continue;
         const side = (m.vel.x * B.rx + m.vel.z * B.rz) * 0.5;
         m.vel.x += B.fx * (pd.speed * k - fwd) - B.rx * side;
         m.vel.z += B.fz * (pd.speed * k - fwd) - B.rz * side;
@@ -2638,7 +2842,8 @@
         m.grounded = false;
         m.airTime = COYOTE;
         pc.boing = 1;
-        if (!m.ai || near(m)) sfxBoing();
+        if (pd.drum !== undefined) { if (pc.drumHit) pc.drumHit[pd.drum] = 1; if (!m.ai || near(m)) drumHit(pd.drum, m.ai ? 0.14 : 0.32); }
+        else if (!m.ai || near(m)) sfxBoing();
         continue;
       }
       const want = pd.exact ? pd.speed * k : Math.max(pd.speed, fwd);
@@ -2711,7 +2916,7 @@
     const weights = { straight: 2, left: 2, right: 2, down: 3, up: 0.6, boost: 1, loop: 1, jump: 1,
       spiral: 0.8, tube: 0.8, trampoline: 0.7, portal: 0.5, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 0.9, fan: 0.9, seesaw: 0.8, tiles: 0.8, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.6, elevator: 0.5, whirlpool: 0.6,
+      fork: 0.7, cannon: 0.6, xylophone: 0.6, drums: 0.6, elevator: 0.5, whirlpool: 0.6,
       spinner: 1, gates: 1, bumpers: 1, hammer: 1 };
     const w = (t) => weights[t] * (t === L.feature ? 3 : 1);
     const portalsIn = (types) => types.filter((t) => t === 'portal').length;
@@ -3278,6 +3483,7 @@
   const wantPos = new THREE.Vector3(), wantLook = new THREE.Vector3();
 
   function updateCamera(dt) {
+    if (debugCam) { camera.position.copy(debugCam[0]); camera.lookAt(debugCam[1]); return; }
     if (mode !== 'race' && !attract) {
       if (mode !== 'build') buildYawTarget += dt * 0.12;   // menus slowly turn round the track on show
       buildYaw += (buildYawTarget - buildYaw) * Math.min(1, dt * 6);
@@ -3454,7 +3660,7 @@
     const weights = { straight: 3, left: 2, right: 2, down: 4, up: 0.6, boost: 1, loop: 0.8, jump: 0.9,
       spiral: 0.8, tube: 0.7, trampoline: 0.7, portal: 0.6, ice: 0.8,
       corkscrew: 0.7, halfpipe: 0.8, conveyor: 0.5, flippers: 1, fan: 1, seesaw: 0.9, tiles: 0.9, plank: 0.7,
-      fork: 0.7, cannon: 0.6, xylophone: 0.7, elevator: 0.5, whirlpool: 0.6,
+      fork: 0.7, cannon: 0.6, xylophone: 0.7, drums: 0.7, elevator: 0.5, whirlpool: 0.6,
       spinner: 1.2, gates: 1.2, bumpers: 1.2, hammer: 1.2 };
     let best = [];
     for (let tries = 0; tries < 12; tries++) {
@@ -3502,7 +3708,7 @@
   const nameBox = $('nameBox');
   // the arcade keeps names to 10 letters (shared/scores.js), so the box does too --
   // what you type is exactly what shows on the scoreboards
-  const NAME_MAX = 10;
+  const NAME_MAX = 20;
   nameBox.maxLength = NAME_MAX;
   nameBox.value = playerName() === 'YOU' ? '' : playerName();
   let shownName = nameBox.value;   // what the box held when it was last filled in or saved
@@ -3653,6 +3859,33 @@
     $('marble-grid').children[i].focus({ preventScroll: true });
   }
   // the big marble on the left, slowly rolling
+  const SHOW_N = 200, showCv = document.createElement('canvas'), showPix = {};
+  showCv.width = showCv.height = SHOW_N;
+  const showCtx = showCv.getContext('2d'), showOut = showCtx.createImageData(SHOW_N, SHOW_N);
+  function showBall(spec, turn) {
+    const key = spec.id || spec.name;
+    if (!showPix[key]) {
+      const img = marbleTex(spec).image, c = document.createElement('canvas');
+      c.width = img.width; c.height = img.height;
+      const cg = c.getContext('2d'); cg.drawImage(img, 0, 0);
+      showPix[key] = { w: c.width, h: c.height, d: cg.getImageData(0, 0, c.width, c.height).data };
+    }
+    const T = showPix[key], o = showOut.data, half = SHOW_N / 2, tilt = 0.4, ct = Math.cos(tilt), st = Math.sin(tilt);
+    for (let py = 0; py < SHOW_N; py++) for (let px = 0; px < SHOW_N; px++) {
+      const i = (py * SHOW_N + px) * 4, x = (px + 0.5 - half) / half, y = (half - py - 0.5) / half, d2 = x * x + y * y;
+      if (d2 >= 1) { o[i + 3] = 0; continue; }
+      const z = Math.sqrt(1 - d2), y2 = y * ct - z * st, z2 = y * st + z * ct;
+      let u = (Math.atan2(x, z2) / (Math.PI * 2) + turn) % 1;
+      if (u < 0) u += 1;
+      const v = 0.5 - Math.asin(Math.max(-1, Math.min(1, y2))) / Math.PI;
+      const ti = ((Math.min(T.h - 1, v * T.h | 0)) * T.w + (u * T.w | 0)) * 4;
+      // soft edge so the rim isn't jaggy
+      const a = Math.min(1, (1 - Math.sqrt(d2)) * half);
+      o[i] = T.d[ti]; o[i + 1] = T.d[ti + 1]; o[i + 2] = T.d[ti + 2]; o[i + 3] = 255 * a;
+    }
+    showCtx.putImageData(showOut, 0, 0);
+    return showCv;
+  }
   function drawShowroom(now) {
     const cv = $('showroom'), g = cv.getContext('2d');
     const spec = MARBLES[marbleSel], open = unlocked(spec);
@@ -3661,11 +3894,10 @@
     g.fillStyle = 'rgba(0,0,0,0.35)';
     g.beginPath(); g.ellipse(cx, cy + r + 10, r * 0.8, r * 0.14, 0, 0, Math.PI * 2); g.fill();
     g.save();
-    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
-    const img = marbleTex(spec).image, off = (now / 1000 * 0.12 % 1) * r * 4;
+    // a real turning ball: every pixel looks its spot up on the marble's wrap-round picture
     g.imageSmoothingEnabled = true;
-    g.drawImage(img, cx - r * 2 + off, cy - r, r * 4, r * 2);
-    g.drawImage(img, cx - r * 6 + off, cy - r, r * 4, r * 2);
+    g.drawImage(showBall(spec, now / 1000 * 0.75), cx - r, cy - r, r * 2, r * 2);
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.clip();
     const shine = g.createRadialGradient(cx - r * 0.35, cy - r * 0.4, r * 0.1, cx, cy, r * 1.1);
     shine.addColorStop(0, 'rgba(255,255,255,0.6)'); shine.addColorStop(0.4, 'rgba(255,255,255,0)'); shine.addColorStop(1, 'rgba(0,0,0,0.4)');
     g.fillStyle = shine; g.fillRect(cx - r, cy - r, r * 2, r * 2);
@@ -3990,9 +4222,9 @@
     // screen pixels to world: the further away the camera, the further one drag goes
     const r = stage.getBoundingClientRect(), k = viewDist() * 1.5 / r.width;
     const fx = Math.sin(buildYaw), fz = Math.cos(buildYaw);
-    // dragging moves the ground with your finger
-    buildPanTarget.x += (fz * dx - fx * dy / Math.sin(buildTilt)) * k;
-    buildPanTarget.z += (-fx * dx - fz * dy / Math.sin(buildTilt)) * k;
+    // sideways the ground follows your finger; pulling down flies you forward (up flies back)
+    buildPanTarget.x += (fz * dx + fx * dy / Math.sin(buildTilt)) * k;
+    buildPanTarget.z += (-fx * dx + fz * dy / Math.sin(buildTilt)) * k;
     const lim = 260;
     buildPanTarget.x = Math.max(-lim, Math.min(lim, buildPanTarget.x));
     buildPanTarget.z = Math.max(-lim, Math.min(lim, buildPanTarget.z));
@@ -4108,6 +4340,15 @@
 
   // ---------- HUD ----------
   function font(px) { return 'italic 900 ' + px + 'px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif'; }
+  // a long name splits onto two lines: at a space near the middle, or just in half
+  function nameLines(name) {
+    name = String(name || '');
+    if (name.length <= 11) return [name];
+    const mid = name.length / 2;
+    let cut = -1;
+    for (let i = 0; i < name.length; i++) if (name[i] === ' ' && (cut < 0 || Math.abs(i - mid) < Math.abs(cut - mid))) cut = i;
+    return cut > 0 ? [name.slice(0, cut), name.slice(cut + 1)] : [name.slice(0, Math.ceil(mid)), name.slice(Math.ceil(mid))];
+  }
   function text(str, x, y, px, color, align = 'left', glow) {
     hctx.font = font(px);
     hctx.textAlign = align;
@@ -4319,6 +4560,17 @@
       g.fillRect(-s * 0.3, cy - s * 0.12, s * 0.56, s * 0.24);
       g.fillRect(s * 0.18, s * (-0.25 + 0.55 * k), s * 0.16, s * 0.2);
       g.fillStyle = '#ffd400'; g.beginPath(); g.arc(-s * 0.02, cy - s * 0.02, s * 0.07, 0, Math.PI * 2); g.fill();
+    } else if (type === 'drums') {
+      const hit = Math.floor(performance.now() / 260) % 3;
+      for (let k = 0; k < 3; k++) {
+        const x = (k - 1) * s * 0.34, w = s * (k === 1 ? 0.3 : 0.24), y = s * 0.22 + (k === hit ? s * 0.03 : 0);
+        g.fillStyle = ['#ff3b5c', '#ffc21a', '#3b82ff'][k];
+        g.fillRect(x - w / 2, y, w, s * 0.22);
+        g.fillStyle = '#fff6e6'; g.beginPath(); g.ellipse(x, y, w / 2, s * 0.06, 0, 0, Math.PI * 2); g.fill();
+      }
+      // a marble hopping drum to drum
+      const t = (performance.now() / 780) % 1, bx = (t - 0.5) * s * 0.68, by = s * 0.14 - Math.sin(t * Math.PI * 2 % Math.PI) * s * 0.5;
+      g.fillStyle = '#fff'; g.beginPath(); g.arc(bx, Math.min(by, s * 0.12), s * 0.08, 0, Math.PI * 2); g.fill();
     } else if (type === 'xylophone') {
       const RB = ['#ff3b3b', '#ff8a1f', '#ffd60a', '#3ddc54', '#1fc8c8', '#3b82ff', '#6a4bff', '#c04bff'];
       const lit = Math.floor(performance.now() / 180) % 8;
@@ -4505,7 +4757,7 @@
       if (p.z > 1 || Math.abs(p.x) > 1.1 || Math.abs(p.y) > 1.1) continue;
       const d = m.pos.distanceTo(camera.position);
       if (d > 30) continue;
-      text(m.rc.name, (p.x + 1) / 2 * W, (1 - p.y) / 2 * H, 8, m.rc.color, 'center');
+      nameLines(m.rc.name).forEach((ln, i, all) => text(ln, (p.x + 1) / 2 * W, (1 - p.y) / 2 * H - (all.length - 1 - i) * 9, 8, m.rc.color, 'center'));
     }
 
     const place = marbles.slice().sort((a, b) => progressOf(b) - progressOf(a)).indexOf(player);
@@ -4635,7 +4887,10 @@
     get pieces() { return pieces; }, marbles, player, stepMarble, spawnAt, toW, R, S, HW,
     set mode(v) { mode = v; }, get mode() { return mode; },
     race(types) { lay = layout(types); raceKind = 'custom'; startRace(); intro = null; stopDancing(); },
-    frame(dt) { frame(dt, performance.now()); }, get path() { return path; }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
+    frame(dt) { frame(dt, performance.now()); },
+    world(id) { debugWorld = id; rebuildTrack(true, lay); },
+    shot(px, py, pz, lx, ly, lz, fov) { if (fov) { camera.fov = fov; camera.updateProjectionMatrix(); } debugCam = px === undefined ? null : [new THREE.Vector3(px, py, pz), new THREE.Vector3(lx, ly, lz)]; if (debugCam) { camera.position.copy(debugCam[0]); camera.lookAt(debugCam[1]); } renderer.render(scene, camera); },
+    get scene() { return scene; }, THREE, get path() { return path; }, get finishOrder() { return finishOrder; }, get raceTime() { return raceTime; },
   };
   uiReady = true;
   setMode('menu');

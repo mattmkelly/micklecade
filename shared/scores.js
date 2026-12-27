@@ -16,7 +16,7 @@
   var PLAYERS_KEY = 'micklecade.players';
   var SCORES_KEY = 'micklecade.scores';
   var KEEP = 10;
-  var NAME_MAX = 10;
+  var NAME_MAX = 20;   // long names wrap onto two lines where a game shows them
   var GUEST = 'GUEST';
 
   function read(key, fallback) {

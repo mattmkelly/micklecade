@@ -173,7 +173,7 @@
   .player-chip { display: flex; align-items: center; gap: .55em; padding: .3em 1em .3em .3em; border-radius: 999px; text-align: left; }
   .player-chip canvas { width: 2.4em; height: 2.4em; }
   .player-chip small { display: block; color: var(--muted); font-size: .7em; font-weight: 800; letter-spacing: .1em; }
-  .player-chip b { font-size: 1.05em; font-weight: 900; font-style: italic; }
+  .player-chip b { display: block; font-size: 1.05em; font-weight: 900; font-style: italic; max-width: 9em; line-height: 1.05; overflow-wrap: anywhere; }
 
   .modes { margin-top: auto; display: grid; grid-template-columns: 1.35fr 1fr 1fr 1fr; gap: .8em; }
   .mode-tile {
@@ -280,7 +280,7 @@
   .podium { display: flex; align-items: flex-end; justify-content: center; gap: .4em; padding-top: .4em; }
   .pod { display: flex; flex-direction: column; align-items: center; width: 7.6em; }
   .pod canvas { width: 58%; height: auto; position: relative; z-index: 1; filter: drop-shadow(0 .3em .3em rgba(0, 0, 0, .45)); }
-  .pod .pname { font-weight: 900; font-style: italic; font-size: .85em; margin: .2em 0 .25em; text-shadow: 0 .1em .3em #000; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pod .pname { font-weight: 900; font-style: italic; font-size: .85em; margin: .2em 0 .25em; text-shadow: 0 .1em .3em #000; max-width: 100%; line-height: 1.05; overflow-wrap: anywhere; }
   .pod.me .pname { color: var(--gold); }
   .pod .block { width: 100%; display: flex; justify-content: center; padding-top: .2em; border-radius: .6em .6em .2em .2em; font-weight: 900; font-size: 1.7em; }
   /* the marbles cheer on the podium, each in its own way, with a little shout now and then */
@@ -458,7 +458,7 @@
             </div>
             <div class="picker glass">
               <div class="label">YOUR NAME</div>
-              <input id="nameBox" type="text" maxlength="10" autocomplete="off" spellcheck="false" placeholder="TYPE YOUR NAME">
+              <input id="nameBox" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="TYPE YOUR NAME">
               <div id="name-chips" class="chips"></div>
               <div class="label">YOUR MARBLE</div>
               <div id="marble-grid" class="grid"></div>
@@ -565,6 +565,6 @@
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/touchpad.js"></script>
   <script src="../../shared/menu.js"></script>
-  <script src="game.js?v=39"></script>
+  <script src="game.js?v=50"></script>
 </body>
 </html>

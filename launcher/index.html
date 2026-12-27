@@ -72,7 +72,7 @@
   .player-badge { all: unset; cursor: pointer; text-align: right; font-weight: 600; font-size: clamp(.9rem, 2.6vh, 1.2rem);
     display: flex; align-items: center; gap: 10px; touch-action: manipulation; max-width: 50vw; }
   .player-badge > span:first-child { min-width: 0; }
-  .player-badge .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .player-badge .name { display: block; line-height: 1.05; overflow-wrap: anywhere; }
   .player-badge small { display: block; font-size: .7em; color: rgba(255,255,255,.6); font-weight: 400; white-space: nowrap; }
   /* FULL SCREEN (added by shared/fullscreen.js): restyled here as a glass button in the
      dashboard look -- #topbar beats the script's own styles, so games keep theirs */
@@ -225,7 +225,7 @@
     padding: 12px 10px; cursor: pointer; }
   .picker button:focus { outline: none; }
   .picker button:hover, .picker button:focus-visible, .picker button.focused { border-color: var(--neon-pink); box-shadow: 0 0 14px var(--neon-pink); }
-  .prow .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .prow .pname { flex: 1; min-width: 0; line-height: 1.05; overflow-wrap: anywhere; }
   .prow .pname.current { color: var(--neon-yellow); border-color: var(--neon-yellow); }
   .prow .premove { margin-left: 4px; padding: 12px 8px; color: #8a7fc0; border-color: #3a2e6e; }
   .picker .new-player { width: 100%; margin-top: 14px; color: var(--neon-cyan); }
@@ -386,7 +386,7 @@
       <div class="player-list"></div>
       <button class="new-player" type="button">+ NEW PLAYER</button>
       <form hidden>
-        <input type="text" maxlength="10" placeholder="YOUR NAME" autocomplete="off" spellcheck="false" aria-label="Your name">
+        <input type="text" maxlength="20" placeholder="YOUR NAME" autocomplete="off" spellcheck="false" aria-label="Your name">
         <button type="submit">OK</button>
       </form>
       <button class="close" type="button">CLOSE</button>
