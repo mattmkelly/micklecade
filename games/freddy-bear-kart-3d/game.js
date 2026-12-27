@@ -3772,7 +3772,10 @@
     let pitch = Math.atan((T.hy[(i + 2) % T.N] - T.hy[mod(i - 2, T.N)]) / (4 * T.SP)) * along;
     let roll = T.bank[i] * along * on;
     if (T.arena && !k.air) {
-      const A = T.arena, Hf = (x, z) => arenaFloor(A, x, z, k.ay + 0.5), fx = Math.sin(k.h), fz = Math.cos(k.h);
+      // (a spot past the edge of a bridge or up a wall is a drop or a step, not a slope: against a
+      // bridge's rail the far side's 'floor' is the grass way below, which tipped the kart onto its side)
+      const A = T.arena, y0 = arenaFloor(A, k.x, k.z, k.ay + 0.5), fx = Math.sin(k.h), fz = Math.cos(k.h);
+      const Hf = (x, z) => { const y = arenaFloor(A, x, z, k.ay + 0.5); return Math.abs(y - y0) > 1.5 ? y0 : y; };
       pitch = Math.atan((Hf(k.x + fx * 1.5, k.z + fz * 1.5) - Hf(k.x - fx * 1.5, k.z - fz * 1.5)) / 3);
       roll = Math.atan((Hf(k.x + fz * 1.5, k.z - fx * 1.5) - Hf(k.x - fz * 1.5, k.z + fx * 1.5)) / 3);
     }
