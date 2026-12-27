@@ -4,9 +4,34 @@
 (() => {
   const canvas = document.getElementById('game');
 
-  const W = 480, H = 270;
-  // Draw in 480x270 coordinates; HiRes gives the canvas a screen-sized pixel buffer so it stays sharp.
+  // The picture is always 270 tall; its width follows the window's shape (400..640), so on a
+  // Fire tablet, a phone or a monitor the game fills the whole window edge to edge instead of
+  // sitting in a 16:9 box with empty (or blurred) space around it. Upright, it stays 480 wide.
+  const H = 270;
+  let W = 480;
+  const shapeW = () => {
+    const a = window.innerWidth / Math.max(1, window.innerHeight);
+    return a < 1 ? 480 : Math.max(400, Math.min(640, Math.round(H * a / 2) * 2));
+  };
+  W = shapeW();
+  // HiRes gives the canvas a screen-sized pixel buffer so it stays sharp.
   const ctx = HiRes.setup(canvas, W, H);
+  function fitWindow() {
+    const nw = shapeW();
+    if (nw !== W) { W = nw; ctx.setFrame(W, H); }
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const k = Math.min(vw / W, vh / H);
+    let cw = W * k, ch = H * k;
+    // within a few pixels of the window: stretch the last bit (a hair, unseen) so it touches every edge
+    if (vw - cw < vw * 0.02) cw = vw;
+    if (vh - ch < vh * 0.02) ch = vh;
+    canvas.style.width = Math.floor(cw) + 'px';
+    canvas.style.height = Math.floor(ch) + 'px';
+  }
+  fitWindow();
+  window.addEventListener('resize', fitWindow);
+  window.addEventListener('orientationchange', () => setTimeout(fitWindow, 120));
+  document.addEventListener('fullscreenchange', fitWindow);
 
   const SAVE_KEY = 'snowbellCarrotQuest.save';
 
