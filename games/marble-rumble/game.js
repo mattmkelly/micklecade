@@ -3626,6 +3626,7 @@
   // and JUMP button showing, unless someone has already picked ON or OFF (same check as Kart 3D)
   const looksLikeTablet = /Android|Silk|KF[A-Z]{2,}|iPad|iPhone|Mobile/i.test(navigator.userAgent) ||
     (navigator.maxTouchPoints > 1 && !(window.matchMedia && matchMedia('(pointer: fine)').matches));
+  let touchShown = true;
   const touch = MickleTouch.create({
     defaultOn: looksLikeTablet,
     toggleParent: document.getElementById('topbar'),
@@ -4210,6 +4211,9 @@
   }
   function frame(dt, now) {
     pollPad();
+    // the stick and JUMP button only show while you're actually racing or building, not over menus
+    const wantTouch = !uiActive() && howto.hidden && !attract;
+    if (wantTouch !== touchShown) { touchShown = wantTouch; touch.show(wantTouch); }
     obstacleTime += dt;
     toastT -= dt;
     clearArmed -= dt;
