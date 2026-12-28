@@ -11,7 +11,7 @@
   const screen = document.getElementById('screen');
   const PREF_KEY = 'dreamClay.save', GAL_KEY = 'dreamClay.gallery';
   const SCENE_KEY = { sculpt: 'dreamClay.sculpt', monster: 'dreamClay.monster' };
-  const GAL_MAX = 12, FLOOR = -1.6, UNDO_MAX = 40;
+  const FLOOR = -1.6, UNDO_MAX = 40;
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
@@ -1092,39 +1092,36 @@
     redraw = true;
     return c;
   }
-  function gallery() { const g = load(GAL_KEY); return Array.isArray(g) ? g : []; }
+  const shelf = MickleKeep.open(GAL_KEY, { picture: (e) => e.img, info: (e) => ({ mode: e.mode }) });
+  let storing = false;
   function saveSheet() {
     const c = picture(480, 270); if (!c) return;
     const img = c.toDataURL('image/jpeg', 0.85);
-    const g = gallery();
     const entry = { id: ST.galId || Date.now(), at: Date.now(), mode: ST.mode, img, scene: serialize() };
-    const i = g.findIndex((x) => x.id === entry.id);
-    if (i >= 0) g.splice(i, 1);
-    g.unshift(entry);
     const toDevice = () => { const big = picture(1280, 720); if (big) saveToDevice(big.toDataURL('image/png')); };
-    const r = MickleKeep.save(GAL_KEY, g, GAL_MAX);
-    if (r.ok) { savedSheet(entry, toDevice); return; }
-    // MY CLAY is full: show what would have to go, and only delete it after a yes
-    const drop = r.drop, one = drop === 1;
-    openSheet('<h2>MY CLAY IS FULL</h2>' +
-      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest clay has' : 'your ' + drop + ' oldest clays have') + ' to go for good:</p><div class="olds">' +
-        MickleKeep.oldest(g, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
-        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
-      '<div class="btns"><button class="go nav" data-s="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button><button class="go blue nav" data-s="device">SAVE TO DEVICE</button>' +
-      (drop ? '<button class="go red nav" data-s="yes">DELETE ' + (one ? 'IT' : 'THEM') + ' &amp; SAVE</button>' : '') + '</div>', (s) => {
-      if (s === 'device') { toDevice(); return; }
-      closeSheet();
-      if (s === 'yes' && MickleKeep.saveWithout(GAL_KEY, g, drop)) savedSheet(entry, toDevice);
-      else toast('Not in MY CLAY. Your old ones are safe.', 3000);
+    if (storing) return;
+    storing = true;
+    const same = ST.mode;
+    shelf.save(entry).then((r) => {
+      storing = false;
+      if (ST.screen !== 'studio' || ST.mode !== same) return;
+      if (r) { savedSheet(entry, toDevice, r.before && r.before.img !== img ? r.before : null); return; }
+      // the tablet itself is full. Nothing is deleted to make room: that's for the kid to choose
+      openSheet('<h2>THIS TABLET IS FULL</h2><img src="' + img + '" alt=""><p>This one is not in MY CLAY yet. Delete some old ones there, then save it again.</p>' +
+        '<div class="btns"><button class="go nav" data-s="ok">OK</button><button class="go blue nav" data-s="device">SAVE TO DEVICE</button></div>', (s) => {
+        if (s === 'device') toDevice(); else closeSheet();
+      });
     });
   }
-  function savedSheet(entry, toDevice) {
+  // old: the version this one was saved over
+  function savedSheet(entry, toDevice, old) {
     const img = entry.img;
     ST.galId = entry.id; saveNow();
     sfx.pop();
-    openSheet('<h2>SAVED TO MY CLAY!</h2><img src="' + img + '" alt="">' +
-      '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button><button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button></div>', (s) => {
-      if (s === 'ok') closeSheet();
+    openSheet('<h2>' + (old ? 'YOUR CLAY IS UPDATED!' : 'SAVED TO MY CLAY!') + '</h2><img src="' + img + '" alt="">' +
+      '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button>' + (old ? '<button class="go orange nav" data-s="old">KEEP THE OLD ONE TOO</button>' : '') + '<button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button></div>', (s, b) => {
+      if (s === 'old') { b.remove(); shelf.saveOld(old).then((ok) => toast(ok ? 'Both are in MY CLAY!' : 'This tablet is full, so the old one could not be kept.', 3000)); }
+      else if (s === 'ok') closeSheet();
       else if (s === 'gallery') goGallery();
       else if (s === 'device') toDevice();
     });
@@ -1137,7 +1134,7 @@
   }
   function saveToDevice(url) {
     const d = new Date(), p = (n) => (n < 10 ? '0' : '') + n;
-    const name = 'dreamclay-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.png';
+    const name = 'dreamclay-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.png';
     const blob = urlToBlob(url);
     let share = false;
     try { share = IOS && !!navigator.canShare && navigator.canShare({ files: [new File([blob], name, { type: blob.type })] }); } catch (e) { share = false; }
@@ -1155,25 +1152,36 @@
   function goGallery() {
     saveNow(); closeSheet();
     ST.screen = 'gallery'; cur = { name: 'gallery' };
-    const g = gallery();
     screen.innerHTML = '<div class="gal-scr"><div class="gal-head"><h2>MY CLAY</h2><button class="go ghost nav" data-g="back">BACK</button></div>' +
-      (g.length ? '<div class="gal">' + g.map((x) => '<div class="gcard"><button class="nav" data-g="open" data-id="' + x.id + '" style="display:block;width:100%"><img src="' + x.img + '" alt=""></button>' +
-        '<span class="tag">' + (x.mode === 'monster' ? 'MONSTER' : 'SCULPT') + '</span><button class="del nav" data-g="del" data-id="' + x.id + '" aria-label="Delete">&#10005;</button></div>').join('') + '</div>'
-        : '<div class="empty">Nothing saved yet.<br>Press SAVE in SCULPT or MONSTER MAKER!</div>') + '</div>';
+      '<div class="empty">Opening...</div></div>';
+    const wait = screen.querySelector('.empty');
+    shelf.list().then((g) => {
+      if (!wait.isConnected) return;
+      if (!g.length) { wait.innerHTML = 'Nothing saved yet.<br>Press SAVE in SCULPT or MONSTER MAKER!'; return; }
+      wait.outerHTML = '<div class="gal">' + g.map((x) => '<div class="gcard"><button class="nav" data-g="open" data-id="' + x.id + '" style="display:block;width:100%"><img src="' + x.thumb + '" alt="" loading="lazy" decoding="async"></button>' +
+        '<span class="tag">' + (x.mode === 'monster' ? 'MONSTER' : 'SCULPT') + '</span><button class="del nav" data-g="del" data-id="' + x.id + '" aria-label="Delete">&#10005;</button></div>').join('') + '</div>';
+      MickleKeep.select({ gal: screen.querySelector('.gal'), item: '.gcard', idOf: (el) => el.querySelector('[data-id]').dataset.id, head: screen.querySelector('.gal-head'), host: screen.querySelector('.gal-scr'),
+        chip: 'go blue nav', remove: shelf.remove, done: () => { if (ST.screen === 'gallery') goGallery(); },
+        ask: (title, text, keep, gone, yes) => openSheet('<h2>' + title + '</h2><p>' + text + '</p><div class="btns"><button class="go nav" data-s="no">' + keep + '</button><button class="go red nav" data-s="yes">' + gone + '</button></div>',
+          (s) => { closeSheet(); if (s === 'yes') { sfx.bloop(); yes(); } }) });
+      navFirst();
+    });
     screen.firstChild.addEventListener('click', (e) => {
       const b = e.target.closest('[data-g]'); if (!b) return;
       sfx.click();
       if (b.dataset.g === 'back') { goTitle(); return; }
-      const id = +b.dataset.id, entry = gallery().find((x) => x.id === id); if (!entry) return;
-      if (b.dataset.g === 'del') {
-        openSheet('<h2>DELETE THIS?</h2><img src="' + entry.img + '" alt=""><p>It will be gone for good.</p><div class="btns"><button class="go red nav" data-s="yes">DELETE</button><button class="go ghost nav" data-s="no">KEEP IT</button></div>', (s) => {
-          closeSheet();
-          if (s === 'yes') { put(GAL_KEY, gallery().filter((x) => x.id !== id)); sfx.bloop(); goGallery(); }
-        });
-        return;
-      }
-      put(SCENE_KEY[entry.mode], Object.assign({}, entry.scene, { galId: entry.id }));
-      goStudio(entry.mode);
+      shelf.get(b.dataset.id).then((entry) => {
+        if (!entry || ST.screen !== 'gallery' || sheet) return;
+        if (b.dataset.g === 'del') {
+          openSheet('<h2>DELETE THIS?</h2><img src="' + entry.img + '" alt=""><p>It will be gone for good.</p><div class="btns"><button class="go red nav" data-s="yes">DELETE</button><button class="go ghost nav" data-s="no">KEEP IT</button></div>', (s) => {
+            closeSheet();
+            if (s === 'yes') { sfx.bloop(); shelf.remove(b.dataset.id).then(() => { if (ST.screen === 'gallery') goGallery(); }); }
+          });
+          return;
+        }
+        put(SCENE_KEY[entry.mode], Object.assign({}, entry.scene, { galId: entry.id }));
+        goStudio(entry.mode);
+      });
     });
     navFirst();
   }

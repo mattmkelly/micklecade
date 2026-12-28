@@ -193,6 +193,7 @@
   .arrow { align-self: center; font-size: 1.5em; opacity: .6; }
   .endbar { display: flex; gap: .6em; justify-content: center; flex-wrap: wrap; padding: .9em 0 .3em; }
   .books { display: grid; grid-template-columns: repeat(4, 1fr); gap: .8em; }
+  .books.mk-on { padding-bottom: 160px; }
   .book { display: flex; flex-direction: column; gap: .3em; padding: .5em; border-radius: 1em; background: rgba(0,0,0,.2); text-align: left; }
   .book .pic { width: 100%; height: auto; }
   .book b { font-size: .95em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -206,8 +207,6 @@
   .sheet .card { max-width: 30em; padding: 1.4em 1.6em; text-align: center; background: rgba(15, 80, 76, .95); }
   .sheet h2 { margin: 0 0 .4em; font-size: 1.6em; font-weight: 900; }
   .sheet p { margin: 0 0 1em; font-weight: 700; opacity: .9; }
-  .sheet .olds { display: flex; gap: .5em; justify-content: center; margin-bottom: 1em; }
-  .sheet .olds img { height: 6em; min-width: 0; border-radius: .3em; background: #fff; }
   .sheet .btns { display: flex; gap: .7em; justify-content: center; }
 
   /* ---- how to play ---- */
@@ -280,7 +279,7 @@
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/voice.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="1,0" data-portrait="fill"></script>
-  <script src="../../shared/keep.js"></script>
-  <script src="game.js?v=3"></script>
+  <script src="../../shared/keep.js?v=2"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>

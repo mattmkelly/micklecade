@@ -205,7 +205,7 @@
   .act.on { background: linear-gradient(#fcd34d, #f59e0b); }
 
   /* ---- gallery ---- */
-  .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; padding: .2em .3em 1em; align-content: start; }
+  .gal { flex: 1; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; padding: .2em .3em 1em; align-content: start; }
   .gal button { border-radius: .4em; overflow: hidden; box-shadow: 0 0 0 .3em #fff8ec, 0 .5em 1em rgba(0,0,0,.4); margin: .3em; }
   .gal img { width: 100%; aspect-ratio: 3 / 2; display: block; object-fit: cover; }
   .empty { color: #fde7c7; font-weight: 800; font-size: 1.3em; text-align: center; margin-top: 4em; }
@@ -216,8 +216,6 @@
   .sheet h2 { margin: 0; font-size: 1.7em; font-weight: 900; text-align: center; }
   .sheet p { margin: 0; text-align: center; font-weight: 700; font-size: 1em; opacity: .85; }
   .sheet img { max-width: 100%; max-height: 16em; border-radius: .3em; box-shadow: 0 .3em 1em rgba(0,0,0,.4); }
-  .sheet .olds { display: flex; gap: .5em; justify-content: center; }
-  .sheet .olds img { max-height: 7em; min-width: 0; }
   .sheet .btns { display: flex; gap: .7em; flex-wrap: wrap; justify-content: center; }
   .sheet .btns .go { font-size: 1.05em; }
   .toast { position: absolute; z-index: 30; left: 50%; top: 1em; transform: translateX(-50%); background: #fff8ec; color: #3b2414; font-weight: 800;
@@ -268,8 +266,8 @@
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/menu.js" data-frame="#stage" data-at="0,0" data-portrait="fill"></script>
-  <script src="../../shared/keep.js"></script>
+  <script src="../../shared/keep.js?v=2"></script>
   <script src="paint.js?v=13"></script>
-  <script src="game.js?v=11"></script>
+  <script src="game.js?v=12"></script>
 </body>
 </html>
