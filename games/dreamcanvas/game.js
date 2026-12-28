@@ -263,6 +263,17 @@
     focusEl = null;
   }
 
+  // the painting left on the easel last time comes back once per visit; resolves when it's there (or there is none)
+  let onEasel = null;
+  function bringBack() {
+    if (!onEasel) onEasel = new Promise((done) => {
+      const saved = hasPicture ? null : load(CUR_KEY);
+      if (!saved) { done(); return; }
+      P.restore(saved, (ok) => { hasPicture = !!ok; save.unsaved = !!saved.unsaved; save.picId = saved.picId || null; done(); });
+    });
+    return onEasel;
+  }
+
   // --- title
   function goTitle() {
     endPaint();
@@ -280,8 +291,7 @@
       '</div></div>');
     if (!hasPicture && saved) {
       // show the saved picture on the easel while it loads
-      P.restore(saved, (ok) => {
-        hasPicture = !!ok; save.unsaved = !!saved.unsaved; save.picId = saved.picId || null;
+      bringBack().then(() => {
         if (cur.name === 'title') { const im = screen.querySelector('.title-art img') || document.createElement('img'); im.src = P.snapshotURL('image/jpeg', 0.8, 0.5); screen.querySelector('.title-art').appendChild(im); }
       });
     }
@@ -624,6 +634,33 @@
     });
   }
 
+  // Any picture can be painted on: ?picture=<address> opens this page with it, and the page that holds this one
+  // can send { mc: 'picture', url } while it's open. Only pictures from this same site. A copy goes on the easel
+  // as a new painting; the picture itself is never changed, and what was on the easel is offered a place first.
+  function takePicture(url) {
+    try { url = new URL(url, location.href); } catch (e) { return; }
+    if (url.origin !== location.origin) return;
+    const im = new Image();
+    im.onerror = () => toast('That picture won\'t open.', 3500);
+    im.onload = () => bringBack().then(() => {
+      endPaint();
+      clearEasel(() => {
+        P.newPainting('hot');
+        P.layImage(im);
+        resetView();
+        // it's still safe where it came from, so there's nothing to keep until it's painted on
+        hasPicture = true; save.unsaved = false; save.picId = null; store();
+        goStudio();
+        toast('This is a copy, so paint all over it!', 3500);
+        autosaveSoon(500);
+      });
+    });
+    im.src = url.href;
+  }
+  window.addEventListener('message', (e) => {
+    if (e.source === window.parent && e.origin === location.origin && e.data && e.data.mc === 'picture') takePicture(String(e.data.url));
+  });
+
   // ---------------------------------------------------------------- clicks
   screen.addEventListener('click', onClick);
   stage.addEventListener('click', (e) => { if (sheet && sheet.contains(e.target)) onClick(e); });
@@ -636,7 +673,7 @@
       case 'continue':
         click();
         if (hasPicture) { goStudio(); return; }
-        { const s = load(CUR_KEY); if (s) P.restore(s, (ok) => { hasPicture = !!ok; save.unsaved = !!s.unsaved; save.picId = s.picId || null; goStudio(); }); }
+        bringBack().then(() => { if (hasPicture) goStudio(); });
         return;
       case 'new': click(); askNew(); return;
       case 'gallery': click(); goGallery(); return;
@@ -1108,6 +1145,11 @@
     const saved = load(CUR_KEY);
     if (saved && saved.unsaved) P.restore(saved, (ok) => { hasPicture = !!ok; save.unsaved = true; goTitle(); askNew(); });
     else goPick();
+  }
+  const sent = new URLSearchParams(location.search).get('picture');
+  if (sent) {
+    try { history.replaceState(history.state, '', location.pathname); } catch (e) { /* file:// */ }   // only once, not again on a reload
+    takePicture(sent);
   }
   requestAnimationFrame(loop);
 

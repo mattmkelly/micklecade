@@ -1368,22 +1368,24 @@
   // opaque paint covers it (the lines keep their own colours; see-through parts of the image leave the ground alone)
   function inkImage(url, done) {
     const im = new Image();
-    im.onload = () => {
-      const c = document.createElement('canvas'); c.width = PW; c.height = PH;
-      const x = c.getContext('2d'); x.drawImage(im, 0, 0, PW, PH);
-      const d = x.getImageData(0, 0, PW, PH).data;
-      for (let i = 0; i < N; i++) {
-        const a = d[i * 4 + 3] / 255; if (a <= 0) continue;
-        const o = i * 3;
-        S.col[o] += (d[i * 4] / 255 - S.col[o]) * a;
-        S.col[o + 1] += (d[i * 4 + 1] / 255 - S.col[o + 1]) * a;
-        S.col[o + 2] += (d[i * 4 + 2] / 255 - S.col[o + 2]) * a;
-      }
-      S.dirty = { x0: 0, y0: 0, x1: PW - 1, y1: PH - 1 }; S.changed = true;
-      if (done) done(true);
-    };
+    im.onload = () => { layImage(im); if (done) done(true); };
     im.onerror = () => { if (done) done(false); };
     im.src = url;
+  }
+  // the same for an image that has already loaded. Any shape: it goes on whole, in the middle, as big as fits
+  function layImage(im) {
+    const c = document.createElement('canvas'); c.width = PW; c.height = PH;
+    const k = Math.min(PW / im.naturalWidth, PH / im.naturalHeight), w = im.naturalWidth * k, h = im.naturalHeight * k;
+    const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(im, (PW - w) / 2, (PH - h) / 2, w, h);
+    const d = x.getImageData(0, 0, PW, PH).data;
+    for (let i = 0; i < N; i++) {
+      const a = d[i * 4 + 3] / 255; if (a <= 0) continue;
+      const o = i * 3;
+      S.col[o] += (d[i * 4] / 255 - S.col[o]) * a;
+      S.col[o + 1] += (d[i * 4 + 1] / 255 - S.col[o + 1]) * a;
+      S.col[o + 2] += (d[i * 4 + 2] / 255 - S.col[o + 2]) * a;
+    }
+    S.dirty = { x0: 0, y0: 0, x1: PW - 1, y1: PH - 1 }; S.changed = true;
   }
   // the finished look (lighting and all) as an image
   function snapshotURL(type, q, scale) {
@@ -1403,7 +1405,7 @@
     // mixes paints like pigments do: list of [[r,g,b], drops]
     mix: (list) => { const a = new Float32Array(3); let n = 0; list.forEach(([c, k]) => { if (!k) return; if (!n) { a[0] = c[0]; a[1] = c[1]; a[2] = c[2]; } else km(a, 0, c[0], c[1], c[2], k / (n + k)); n += k; }); return [a[0], a[1], a[2]]; },
     setTilt: (v) => { S.tilt = !!v; }, tilt: () => S.tilt,
-    preview, serialize, restore, snapshotURL, inkImage,
+    preview, serialize, restore, snapshotURL, inkImage, layImage,
     changed: () => !!S.changed, clearChanged: () => { S.changed = false; },
     _S: S
   };
