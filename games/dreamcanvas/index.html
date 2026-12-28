@@ -205,7 +205,7 @@
   .act.on { background: linear-gradient(#fcd34d, #f59e0b); }
 
   /* ---- gallery ---- */
-  .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; padding: .2em .3em 1em; align-content: start; }
+  .gal { flex: 1; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: .9em; padding: .2em .3em 1em; align-content: start; }
   .gal button { border-radius: .4em; overflow: hidden; box-shadow: 0 0 0 .3em #fff8ec, 0 .5em 1em rgba(0,0,0,.4); margin: .3em; }
   .gal img { width: 100%; aspect-ratio: 3 / 2; display: block; object-fit: cover; }
   .empty { color: #fde7c7; font-weight: 800; font-size: 1.3em; text-align: center; margin-top: 4em; }

@@ -166,7 +166,7 @@
   .gal-scr { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 1em 1.2em 1em 4em; gap: .7em; }
   .gal-head { display: flex; align-items: center; gap: 1em; color: #fff; }
   .gal-head h2 { margin: 0; font-size: 2em; font-weight: 900; text-shadow: 0 .08em .2em rgba(0,0,0,.5); flex: 1; }
-  .gal { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; padding: .3em .3em 1em; align-content: start; }
+  .gal { flex: 1; min-height: 0; grid-auto-rows: max-content; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; padding: .3em .3em 1em; align-content: start; }
   .gcard { position: relative; border-radius: .8em; overflow: hidden; box-shadow: 0 0 0 .25em rgba(255,255,255,.85), 0 .5em 1em rgba(0,0,0,.4); margin: .3em; }
   .gcard img { width: 100%; aspect-ratio: 16 / 9; display: block; object-fit: cover; }
   .gcard .tag { position: absolute; left: .5em; top: .5em; padding: .2em .6em; border-radius: 999px; background: rgba(40,20,70,.7); color: #fff; font-weight: 900; font-size: .75em; }
