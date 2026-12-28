@@ -11,8 +11,8 @@
   const SAVE_KEY = 'dreamDraw.save', BOOK_KEY = 'dreamDraw.book', FREE_KEY = 'dreamDraw.free', FLIP_KEY = 'dreamDraw.flip';
   const INK_KEY = 'dreamCanvas.ink';
   const FRAMES_MAX = 24;
-  const FPS_LIST = [4, 12, 24, 30, 60];
-  const FPS_SAY = { 4: 'slow and choppy', 12: 'like cartoons', 24: 'like movies', 30: 'like TV', 60: 'like video games' };
+  const FPS_LIST = [4, 6, 8, 10, 12, 24, 30, 60];      // with every speed the lessons and examples start at, so you can always get back
+  const FPS_SAY = { 4: 'slow and choppy', 6: 'like a flip book', 8: 'like old video games', 10: 'nearly a cartoon', 12: 'like cartoons', 24: 'like movies', 30: 'like TV', 60: 'like video games' };
 
   function load(k) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } }
   function put(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
