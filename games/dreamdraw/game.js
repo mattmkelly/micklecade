@@ -1455,14 +1455,20 @@
     pad = makePad(screen.querySelector('.paperbox'), { strokes: Array.isArray(saved) ? saved : [], onChange: () => freeSaveSoon() });
     lessonState = null;
   }
-  let freeT = 0;
+  let freeT = 0, warned = false;
+  // the page couldn't be remembered (the last copy that fitted stays): say so once
+  function warnFull() {
+    if (warned) return;
+    warned = true;
+    toast('This tablet is out of room, so this page may not be here next time. Delete some old drawings!', 6000);
+  }
   function freeSaveSoon() {
     clearTimeout(freeT);
     freeT = setTimeout(() => {
       if (!pad) return;
-      if (cur.name === 'free') { if (!put(FREE_KEY, pad.frames[0])) localStorage.removeItem(FREE_KEY); }
-      if (cur.name === 'flipfree') { if (!put(FLIP_KEY, { frames: pad.frames, fps: pad.fps })) localStorage.removeItem(FLIP_KEY); }
-      if (cur.name === 'pixstudio') put(PIX_KEY, { n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) });
+      if (cur.name === 'free') { if (!put(FREE_KEY, pad.frames[0])) warnFull(); }
+      if (cur.name === 'flipfree') { if (!put(FLIP_KEY, { frames: pad.frames, fps: pad.fps })) warnFull(); }
+      if (cur.name === 'pixstudio' && !put(PIX_KEY, { n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) })) warnFull();
     }, 800);
   }
   function goFlipFree() {
@@ -1481,8 +1487,9 @@
 
   // --- sketchbook (the pixel art section's screens are up with the pixel paper)
   function book() { const b = load(BOOK_KEY); return Array.isArray(b) ? b : []; }
-  function addToBook(name) {
-    if (!pad || pad.frames.every((f, k) => pad.frameEmpty(k))) { toast('Draw something first!'); return false; }
+  // done() runs once it's in the book, which can be after a question
+  function addToBook(name, done) {
+    if (!pad || pad.frames.every((f, k) => pad.frameEmpty(k))) { toast('Draw something first!'); return; }
     const b = book();
     if (pad.kind === 'pix' && !lessonState) name = pad.frames.length > 1 ? 'PIXEL ANIMATION' : 'PIXEL ART';
     const entry = { at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false, 0).toDataURL('image/png') };
@@ -1490,12 +1497,35 @@
     if (pad.kind === 'pix') entry.anim = { kind: 'pix', n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) };
     else if (pad.frames.length > 1) entry.anim = { kind: 'ink', fps: pad.fps || 8, imgs: pad.frames.map((f, k) => pad.image(320, 240, false, k).toDataURL('image/png')) };
     b.unshift(entry);
-    while (b.length > BOOK_MAX) b.pop();
-    let ok = put(BOOK_KEY, b);
-    while (!ok && b.length > 1) { b.pop(); ok = put(BOOK_KEY, b); }
-    toast(ok ? 'SAVED IN YOUR SKETCHBOOK!' : 'The sketchbook is full. Delete one first.');
-    if (ok) blip(880, 0.12);
-    return ok;
+    const saved = () => { toast('SAVED IN YOUR SKETCHBOOK!'); blip(880, 0.12); if (done) done(); };
+    const r = MickleKeep.save(BOOK_KEY, b, BOOK_MAX);
+    if (r.ok) saved(); else askRoom(b, r.drop, saved);
+  }
+  // The sketchbook is full: show what would have to go, and only delete it after a yes.
+  function askRoom(b, drop, saved) {
+    const under = sheet;             // YOU DID IT! comes back afterwards
+    if (under) { under.remove(); sheet = null; }
+    const one = drop === 1;
+    openSheet('<h2>YOUR SKETCHBOOK IS FULL</h2>' +
+      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest drawing has' : 'your ' + drop + ' oldest drawings have') + ' to go for good:</p><div class="olds">' +
+        MickleKeep.oldest(b, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
+        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
+      '<div class="btns"><button class="go nav" data-k="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button>' +
+      '<button class="go blue nav" data-k="device">SAVE TO DEVICE</button>' +
+      (drop ? '<button class="go red nav" data-k="yes">DELETE ' + (one ? 'IT' : 'THEM') + ' &amp; SAVE</button>' : '') + '</div>');
+    sheet.addEventListener('click', (e) => {
+      const k = e.target.closest('[data-k]'); if (!k && sheet) return;
+      if (k && k.dataset.k === 'device') { click(); saveDrawing(b[0]); return; }
+      closeSheet();
+      if (under) { sheet = under; screen.appendChild(under); navFirst(); }
+      if (k && k.dataset.k === 'yes' && MickleKeep.saveWithout(BOOK_KEY, b, drop)) saved();
+      else { click(); toast('Not saved in the sketchbook. Your old drawings are safe.', 3000); }
+    });
+  }
+  function saveDrawing(e) {
+    const bin = atob(e.img.split(',')[1]), u8 = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    saveFile(new Blob([u8], { type: 'image/png' }), 'dreamdraw-' + e.at + '.png');
   }
   function goBook() {
     const b = book();
@@ -1575,7 +1605,7 @@
       case 'canvas': hush(); location.replace('../dreamcanvas/index.html'); break;
       case 'view': viewPic(+v); break;
       case 'closesheet': closeSheet(); break;
-      case 'tobook': if (addToBook(lessonState ? lessonState.les.name : cur.name === 'flipfree' ? 'FLIPBOOK' : 'FREE DRAWING') && sheet) { const t = sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } } break;
+      case 'tobook': addToBook(lessonState ? lessonState.les.name : cur.name === 'flipfree' ? 'FLIPBOOK' : 'FREE DRAWING', () => { const t = sheet && sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } }); break;
       case 'paintit': paintIt(); break;
       case 'paintbook': paintBook(+v); break;
       case 'delbook': confirmSheet('DELETE THIS DRAWING?', () => { const bk = book(); bk.splice(+v, 1); put(BOOK_KEY, bk); goBook(); }); break;

@@ -373,14 +373,17 @@
     restore({ groups: JSON.parse(ST.redo.pop()) }, true);
     sfx.squish(); changed(); renderSide(); updateTop();
   }
-  let saveT = 0;
+  let saveT = 0, warned = false;
   function scheduleSave() {
     if (ST.screen !== 'studio') return;
     clearTimeout(saveT); saveT = setTimeout(saveNow, 1000);
   }
   function saveNow() {
     if (ST.screen !== 'studio') return;
-    put(SCENE_KEY[ST.mode], Object.assign(serialize(), { galId: ST.galId }));
+    if (!put(SCENE_KEY[ST.mode], Object.assign(serialize(), { galId: ST.galId })) && !warned) {
+      warned = true;
+      toast('This tablet is out of room, so this clay may not be here next time. Delete some old ones in MY CLAY!', 6000);
+    }
     pref.look = ST.look; pref.bg = ST.bg; pref.color = ST.color; pref.mirror = ST.mirror; pref.alive = ST.alive;
     storePref();
   }
@@ -1098,16 +1101,32 @@
     const i = g.findIndex((x) => x.id === entry.id);
     if (i >= 0) g.splice(i, 1);
     g.unshift(entry);
-    while (g.length > GAL_MAX) g.pop();
-    let ok = put(GAL_KEY, g);
-    while (!ok && g.length > 1) { g.pop(); ok = put(GAL_KEY, g); }
+    const toDevice = () => { const big = picture(1280, 720); if (big) saveToDevice(big.toDataURL('image/png')); };
+    const r = MickleKeep.save(GAL_KEY, g, GAL_MAX);
+    if (r.ok) { savedSheet(entry, toDevice); return; }
+    // MY CLAY is full: show what would have to go, and only delete it after a yes
+    const drop = r.drop, one = drop === 1;
+    openSheet('<h2>MY CLAY IS FULL</h2>' +
+      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest clay has' : 'your ' + drop + ' oldest clays have') + ' to go for good:</p><div class="olds">' +
+        MickleKeep.oldest(g, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
+        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
+      '<div class="btns"><button class="go nav" data-s="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button><button class="go blue nav" data-s="device">SAVE TO DEVICE</button>' +
+      (drop ? '<button class="go red nav" data-s="yes">DELETE ' + (one ? 'IT' : 'THEM') + ' &amp; SAVE</button>' : '') + '</div>', (s) => {
+      if (s === 'device') { toDevice(); return; }
+      closeSheet();
+      if (s === 'yes' && MickleKeep.saveWithout(GAL_KEY, g, drop)) savedSheet(entry, toDevice);
+      else toast('Not in MY CLAY. Your old ones are safe.', 3000);
+    });
+  }
+  function savedSheet(entry, toDevice) {
+    const img = entry.img;
     ST.galId = entry.id; saveNow();
     sfx.pop();
-    openSheet('<h2>' + (ok ? 'SAVED TO MY CLAY!' : 'COULD NOT SAVE') + '</h2><img src="' + img + '" alt="">' +
+    openSheet('<h2>SAVED TO MY CLAY!</h2><img src="' + img + '" alt="">' +
       '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button><button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button></div>', (s) => {
       if (s === 'ok') closeSheet();
       else if (s === 'gallery') goGallery();
-      else if (s === 'device') { const big = picture(1280, 720); if (big) saveToDevice(big.toDataURL('image/png')); }
+      else if (s === 'device') toDevice();
     });
   }
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);

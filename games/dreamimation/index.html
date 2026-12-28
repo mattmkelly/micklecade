@@ -141,6 +141,17 @@
   .gi .row .tb { font-size: .7em; }
   .sizes { display: flex; gap: .4em; flex-wrap: wrap; }
 
+  /* fingers: nothing you tap is smaller than 44px */
+  @media (pointer: coarse) {
+    .tb, .chip, .rb, .panel h3 button, .lay .ic, .sbox h2 button { min-width: 44px; min-height: 44px; }
+    .grid3 .tb, .grid4 .tb { min-width: 0; }
+    .chip { border-radius: 22px; }
+    .tlbar .play { position: sticky; left: 0; right: 0; z-index: 1; }  /* the bar slides sideways; PLAY stays in view */
+    #pColor { width: max(17em, 440px); max-width: calc(100% - 1em); }
+    #hue { height: 44px; }
+    input[type=range] { height: 44px; }
+  }
+
   #toast { position: absolute; left: 50%; top: 18%; transform: translateX(-50%); z-index: 40; padding: .6em 1.1em; border-radius: 1em;
     background: rgba(20, 14, 40, .92); font-weight: 800; font-size: .9em; letter-spacing: .04em; pointer-events: none; opacity: 0; transition: opacity .25s;
     box-shadow: 0 .4em 1.2em rgba(0,0,0,.5), inset 0 0 0 1px rgba(255,255,255,.15); text-align: center; max-width: 80%; }
