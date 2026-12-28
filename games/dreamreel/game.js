@@ -975,6 +975,13 @@
   var seg = { state: 'idle', tool: null, promise: null, lastTs: 0 };
   var segCanvas = document.createElement('canvas'), segCtx = segCanvas.getContext('2d');
   var segCache = new Map();   // clip id -> { key, tex, data, w, h }
+  // Give up on a promise that takes too long, so nothing can wait forever.
+  function within(promise, ms) {
+    return new Promise(function (res, rej) {
+      var timer = setTimeout(function () { rej(new Error('too slow')); }, ms);
+      promise.then(function (v) { clearTimeout(timer); res(v); }, function (e) { clearTimeout(timer); rej(e); });
+    });
+  }
   function loadSegmenter() {
     if (seg.state === 'ready') return Promise.resolve(seg.tool);
     if (seg.promise) return seg.promise;
@@ -986,7 +993,7 @@
       seg.state = 'failed';
       return Promise.reject(new Error('unavailable'));
     }
-    seg.promise = importer(MP_BASE + '/vision_bundle.mjs').then(function (vision) {
+    seg.promise = within(importer(MP_BASE + '/vision_bundle.mjs'), 60000).then(function (vision) {
       return vision.FilesetResolver.forVisionTasks(MP_BASE + '/wasm').then(function (files) {
         function make(delegate) {
           return vision.ImageSegmenter.createFromOptions(files, {
@@ -994,7 +1001,9 @@
             runningMode: 'VIDEO', outputCategoryMask: false, outputConfidenceMasks: true
           });
         }
-        return make('GPU').catch(function () { return make('CPU'); });
+        // Tablets: the small model is quick enough on the CPU, and their GPU drivers can hang here
+        var order = /Android|\bKF[A-Z]{2,}/.test(navigator.userAgent) ? ['CPU', 'GPU'] : ['GPU', 'CPU'];
+        return within(make(order[0]), 30000).catch(function () { return within(make(order[1]), 30000); });
       });
     }).then(function (tool) {
       seg.tool = tool; seg.state = 'ready'; dirty = true;
@@ -1032,6 +1041,7 @@
     v.src = rt[m.id].url;
     var c = document.createElement('canvas'), x = c.getContext('2d');
     var lastKept = -1, avgMs = 0, filling = false, fillFrom = 0;
+    var lastNews = performance.now(), watch = 0;   // when the playing pass last delivered a frame
     function grab(mediaTime) {
       if (lastKept >= 0 && mediaTime - lastKept < 1 / MASK_FPS - 0.005) return;
       var vw = v.videoWidth, vh = v.videoHeight;
@@ -1067,6 +1077,7 @@
       function finish(ok) {
         if (done) return;
         done = true;
+        clearInterval(watch);
         v.pause(); v.removeAttribute('src'); v.load(); v.remove();
         s.state = ok && s.masks.length ? 'ready' : 'failed';
         s.progress = 1; dirty = true; tlDirty = true;
@@ -1079,17 +1090,22 @@
       function fillGaps() {
         if (done || filling) return;
         filling = true;
+        clearInterval(watch);
         fillFrom = s.progress;
         v.pause();
         var want = [], step = 1 / MASK_FPS;
         for (var t = 0; t < m.dur; t += step) if (!covered(t, step * 0.75)) want.push(t);
-        var i = 0;
+        var i = 0, misses = 0;
         (function next() {
           if (done) return;
+          // nothing at all from the first few tries: this clip can't be done here, so say so
+          if (misses >= 5 && !s.masks.length) { finish(false); return; }
           if (i >= want.length) { sortStore(s); finish(true); return; }
           var t = want[i++];
           seekTo(v, t).then(function () {
+            var had = s.masks.length;
             try { lastKept = -1; grab(t); } catch (err) {}
+            if (s.masks.length === had) misses++;
             s.progress = fillFrom + (1 - fillFrom) * i / want.length;
             next();
           });
@@ -1101,7 +1117,7 @@
       }
       function onFrame(now, meta) {
         if (done || filling) return;
-        try { grab(meta.mediaTime); } catch (err) {}
+        try { grab(meta.mediaTime); lastNews = performance.now(); } catch (err) {}
         if (!v.ended) v.requestVideoFrameCallback(onFrame);
       }
       function stepSeek() { fillGaps(); }
@@ -1110,6 +1126,9 @@
       waitEvent(v, 'loadeddata', 'error', 15000).then(function () {
         if (v.requestVideoFrameCallback) {
           v.requestVideoFrameCallback(onFrame);
+          // some tablets never play the hidden copy: go through it by seeking instead
+          lastNews = performance.now();
+          watch = setInterval(function () { if (performance.now() - lastNews > 4000) fillGaps(); }, 500);
           var p = v.play();
           if (p && p.catch) p.catch(function () { stepSeek(0); });
         } else stepSeek(0);
@@ -1194,7 +1213,7 @@
       prepCutOut(m);
       toast(m && m.kind === 'video' ? 'CUT OUT IS GETTING YOUR CLIP READY...' : 'CUT OUT IS READY!', 3000);
     }, function () {
-      toast(location.protocol === 'file:' ? 'CUT OUT ONLY WORKS ON THE WEBSITE' : 'CUT OUT NEEDS THE INTERNET -- TRY AGAIN', 4000);
+      toast(location.protocol === 'file:' ? 'CUT OUT ONLY WORKS ON THE WEBSITE' : navigator.onLine === false ? 'CUT OUT NEEDS THE INTERNET -- TRY AGAIN' : "CUT OUT COULDN'T START -- TRY AGAIN", 4000);
       if (c.cut) c.cut.on = false;
       changed();
     });
@@ -1759,6 +1778,16 @@
       if (s && (s.state === 'waiting' || s.state === 'preparing')) { sum += s.progress; n++; }
     });
     return n ? sum / n : null;
+  }
+  // What the wait is for: loading the person finder, or going through the clip.
+  function cutWaitText(p) {
+    return seg.state === 'ready' ? 'FINDING THE PERSON... ' + Math.round(p * 100) + '%' : 'LOADING CUT OUT...';
+  }
+  function cutFailed() {
+    return project.top.some(function (c) {
+      var s = c.cut && c.cut.on && maskStore[c.media];
+      return !!s && s.state === 'failed';
+    });
   }
   function startOver() {
     stopPlay();
@@ -2345,11 +2374,12 @@
       var p = cutPending();
       if (p == null) {
         clearInterval(cutWait); cutWait = 0;
-        toast('READY!', 1200);
+        if (cutFailed()) toast("CUT OUT DIDN'T WORK ON THIS CLIP", 4000);
+        else toast('READY!', 1200);
         startPlay();
         return;
       }
-      toast('GETTING CUT OUT READY... ' + Math.round(p * 100) + '%', 2000);
+      toast(cutWaitText(p), 2000);
     }, 250);
   }
   function stopPlay() {
@@ -2472,7 +2502,7 @@
       // cut-outs must be buffered first, or the movie would stutter
       var pend = cutPending(), head = $('#sheetBox h2');
       if (pend != null) {
-        if (head) head.textContent = 'GETTING CUT OUT READY... ' + Math.round(pend * 100) + '%';
+        if (head) head.textContent = cutWaitText(pend);
         setTimeout(ready, 250);
         return;
       }
