@@ -469,6 +469,15 @@
   beltTex.wrapS = beltTex.wrapT = THREE.RepeatWrapping;
   beltTex.repeat.set(2, 3);
 
+  // brushed gold for the stars: fine scratches over a near-white base (the gold is in the star's own colours)
+  const goldTex = canvasTexture(128, 128, (g) => {
+    g.fillStyle = '#f4f4f4'; g.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 260; i++) {
+      g.fillStyle = i % 2 ? 'rgba(255,255,255,0.35)' : 'rgba(150,90,0,0.07)';
+      g.fillRect((i * 47) % 128, (i * 83) % 128, 1, 8 + (i * 13) % 22);
+    }
+  });
+
   const MAT = {
     // forceSinglePass: three.js otherwise draws a two-sided see-through mesh twice and re-checks its whole
     // material both times, every frame -- by far the slowest thing on a tablet
@@ -481,7 +490,7 @@
     white: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
     dark: new THREE.MeshStandardMaterial({ color: 0x3a3f58, roughness: 0.6, side: THREE.DoubleSide }),
     boost: new THREE.MeshBasicMaterial({ map: boostTex, transparent: true, opacity: 0.9 }),
-    star: new THREE.MeshStandardMaterial({ color: 0xffd400, emissive: 0x996600, roughness: 0.3, metalness: 0.3 }),
+    star: new THREE.MeshStandardMaterial({ map: goldTex, vertexColors: true, emissive: 0x6b3d00, roughness: 0.3, metalness: 0.1 }),
     checker: new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.6 }),
     ghostOk: new THREE.MeshBasicMaterial({ color: 0x5dff8a, transparent: true, opacity: 0.45,
       side: THREE.DoubleSide, depthWrite: false, forceSinglePass: true }),
@@ -685,15 +694,43 @@
     box: new THREE.BoxGeometry(1, 1, 1),
     cyl: new THREE.CylinderGeometry(1, 1, 1, 20),
     marble: new THREE.SphereGeometry(R, 28, 18),
+    // a chunky gold star: every arm folds along a ridge that runs up to a raised middle, front and back.
+    // Each flat side has its own shade baked in (lit from the upper left), so the folds show in any light.
     star: (() => {
-      const shape = new THREE.Shape();
-      for (let i = 0; i < 10; i++) {
-        const ang = Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? 0.14 : 0.32;
-        if (i === 0) shape.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
-        else shape.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
+      const OUT = 0.42, IN = 0.19, DEEP = 0.15, TIP = 0.018;   // TIP: half the width of the blunted points
+      const pos = [], col = [], uv = [];
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), n = new THREE.Vector3(), c = new THREE.Color();
+      const lamp = new THREE.Vector3(-0.62, 0.55, 0.56).normalize();
+      const dark = new THREE.Color(0xd98200), light = new THREE.Color(0xffe45c);
+      for (const side of [1, -1]) {
+        // x is mirrored on the back, so both sides look the same when they face you
+        const tri = (p, q, r) => {
+          n.crossVectors(a.subVectors(q, p), b.subVectors(r, p)).normalize();
+          c.copy(dark).lerp(light, THREE.MathUtils.clamp(0.12 + n.dot(lamp) * 0.95, 0, 1));
+          for (const v of [p, q, r]) {
+            pos.push(v.x * side, v.y, v.z * side);
+            col.push(c.r, c.g, c.b);
+            uv.push(v.x + 0.5, v.y + 0.5);
+          }
+        };
+        const mid = new THREE.Vector3(0, 0, DEEP);
+        for (let i = 0; i < 5; i++) {
+          const ang = Math.PI / 2 + i * Math.PI * 2 / 5, ux = Math.cos(ang), uy = Math.sin(ang);
+          const at = (along, across, z) => new THREE.Vector3(ux * along - uy * across, uy * along + ux * across, z);
+          const inX = IN * Math.cos(Math.PI / 5), inY = IN * Math.sin(Math.PI / 5);
+          const ridge = at(OUT - TIP, 0, 0.02), end = at(OUT, 0, 0);
+          for (const s of [1, -1]) {
+            const notch = at(inX, inY * s, 0), corner = at(OUT - TIP, TIP * s, 0);
+            const add = (p, q, r) => (s > 0 ? tri(p, q, r) : tri(p, r, q));
+            add(mid, ridge, notch); add(ridge, corner, notch); add(ridge, end, corner);
+          }
+        }
       }
-      const g = new THREE.ExtrudeGeometry(shape, { depth: 0.1, bevelEnabled: false });
-      g.translate(0, 0, -0.05);
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      g.computeVertexNormals();   // no shared corners, so every side stays flat
       return g;
     })(),
     sphere: new THREE.SphereGeometry(1, 20, 14),
