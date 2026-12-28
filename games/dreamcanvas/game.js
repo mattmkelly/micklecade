@@ -191,20 +191,43 @@
     try {
       const o = P.serialize();
       o.unsaved = !!save.unsaved;
-      if (!put(CUR_KEY, o)) { localStorage.removeItem(CUR_KEY); }
+      // no room: keep it without the paint's thickness, or else leave the last copy that fitted
+      if (!put(CUR_KEY, o)) { o.imp = ''; if (!put(CUR_KEY, o)) warnFull(); }
     } catch (e) { /* storage full */ }
   }
-  let hasPicture = false;
+  let hasPicture = false, warned = false;
+  function warnFull() {
+    if (warned) return;
+    warned = true;
+    toast('This tablet is out of room, so this picture may not be here next time. Press SAVE, or throw some old pictures away!', 6000);
+  }
   function gallery() { const g = load(GAL_KEY); return Array.isArray(g) ? g : []; }
-  function addToGallery() {
+  // done(ok, url) runs once it's saved or the painter chose not to
+  function addToGallery(done) {
     const url = P.snapshotURL('image/jpeg', 0.84, 0.75);
     const g = gallery();
     g.unshift({ at: Date.now(), g: P.ground().id, img: url });
-    while (g.length > GAL_MAX) g.pop();
-    let ok = put(GAL_KEY, g);
-    while (!ok && g.length > 1) { g.pop(); ok = put(GAL_KEY, g); }
-    save.unsaved = false; store();
-    return { ok, url };
+    const finish = (ok) => { if (ok) { save.unsaved = false; store(); } done(ok, url); };
+    const r = MickleKeep.save(GAL_KEY, g, GAL_MAX);
+    if (r.ok) finish(true); else askRoom(g, r.drop, finish);
+  }
+  // MY PICTURES is full: show what would have to go, and only delete it after a yes.
+  function askRoom(g, drop, finish) {
+    const one = drop === 1;
+    openSheet('<h2>MY PICTURES IS FULL</h2>' +
+      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest picture has' : 'your ' + drop + ' oldest pictures have') + ' to go for good:</p><div class="olds">' +
+        MickleKeep.oldest(g, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
+        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
+      '<div class="btns"><button class="go nav" data-k="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button>' +
+      '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button>' +
+      (drop ? '<button class="go red nav" data-k="yes">THROW ' + (one ? 'IT' : 'THEM') + ' AWAY &amp; SAVE</button>' : '') + '</div>');
+    sheet.addEventListener('click', (e) => {
+      const k = e.target.closest('[data-k]'); if (!k) return;
+      click(); closeSheet();
+      const ok = k.dataset.k === 'yes' && MickleKeep.saveWithout(GAL_KEY, g, drop);
+      if (!ok) toast('Not in MY PICTURES. Your old pictures are safe.', 3000);
+      finish(ok);
+    });
   }
   // iPhones / iPads: the share sheet puts it in Photos; everything else downloads a PNG
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -551,13 +574,14 @@
     P.dryAll();
     // let the dryer finish the watercolour before taking the picture
     setTimeout(() => {
-      const r = addToGallery();
-      autosave();
-      openSheet('<h2>' + (r.ok ? 'SAVED TO MY PICTURES!' : 'MY PICTURES IS FULL') + '</h2><img src="' + r.url + '" alt="">' +
-        (r.ok ? '' : '<p>Throw some old pictures away to make room.</p>') +
-        '<div class="btns"><button class="go nav" data-act="close">KEEP PAINTING</button>' +
-        '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button></div>');
-      blip(880, 0.12); setTimeout(() => blip(1320, 0.16), 110);
+      addToGallery((ok, url) => {
+        autosave();
+        if (!ok) return;
+        openSheet('<h2>SAVED TO MY PICTURES!</h2><img src="' + url + '" alt="">' +
+          '<div class="btns"><button class="go nav" data-act="close">KEEP PAINTING</button>' +
+          '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button></div>');
+        blip(880, 0.12); setTimeout(() => blip(1320, 0.16), 110);
+      });
     }, 900);
     toast('Drying...', 900);
   }
@@ -623,7 +647,7 @@
       case 'newpic': click(); askNew(); return;
       case 'save': click(); doSave(); return;
       case 'close': click(); closeSheet(); return;
-      case 'keepnew': addToGallery(); closeSheet(); goPick(); return;
+      case 'keepnew': closeSheet(); addToGallery((ok) => { if (ok) goPick(); }); return;
       case 'tossnew': closeSheet(); goPick(); return;
       case 'view': click(); viewPic(+b.dataset.i); return;
       case 'todevice': { const x = gallery()[+b.dataset.i]; if (x) saveToDevice(x.img); return; }

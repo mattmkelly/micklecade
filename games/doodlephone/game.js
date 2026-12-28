@@ -518,16 +518,23 @@
   async function keepBook(bi) {
     const b = gameBook(bi);
     for (const pg of b.pages) if (pg.img) pg.img = await shrink(pg.img, 400, 300, 0.75);
-    let books = loadBooks();
+    const books = loadBooks();
     books.unshift(b);
-    books = books.slice(0, MAX_SAVED);
-    for (;;) {
-      try { localStorage.setItem(BOOKS_KEY, JSON.stringify(books)); break; }
-      catch (e) { if (books.length <= 1) { toast("Couldn't keep it — no room on this device"); return; } books.pop(); }
-    }
-    cur.kept = cur.kept || {}; cur.kept[bi] = true;
-    const btn = screen.querySelector('[data-act="keep-book"]'); if (btn) btn.disabled = true;
-    sfx.done(); toast('⭐ Kept in MY BOOKS!');
+    const kept = () => {
+      cur.kept = cur.kept || {}; cur.kept[bi] = true;
+      const btn = screen.querySelector('[data-act="keep-book"]'); if (btn) btn.disabled = true;
+      sfx.done(); toast('⭐ Kept in MY BOOKS!');
+    };
+    const r = MickleKeep.save(BOOKS_KEY, books, MAX_SAVED);
+    if (r.ok) { kept(); return; }
+    if (!r.drop) { toast("Couldn't keep it — no room on this device"); return; }
+    // MY BOOKS is full: show what would have to go, and only delete it after a yes
+    const one = r.drop === 1;
+    const pics = MickleKeep.oldest(books, r.drop).slice(0, 4).map((x) => x.pages.find((p) => p.img)).filter(Boolean);
+    confirmSheet('MY BOOKS IS FULL', `To fit this one in, ${one ? 'your oldest book has' : `your ${r.drop} oldest books have`} to go for good.</p><div class="olds">${pics.map((p) => `<img src="${p.img}" alt="">`).join('')}</div><p>`,
+      `DELETE ${one ? 'IT' : 'THEM'} &amp; KEEP`, 'KEEP MY OLD ONES', () => {
+        if (MickleKeep.saveWithout(BOOKS_KEY, books, r.drop)) kept(); else toast("Couldn't keep it — no room on this device");
+      });
   }
   function goBooks() {
     const books = loadBooks();
