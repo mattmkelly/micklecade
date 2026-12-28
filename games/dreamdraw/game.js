@@ -10,7 +10,7 @@
   const screen = document.getElementById('screen');
   const SAVE_KEY = 'dreamDraw.save', BOOK_KEY = 'dreamDraw.book', FREE_KEY = 'dreamDraw.free', FLIP_KEY = 'dreamDraw.flip';
   const INK_KEY = 'dreamCanvas.ink';
-  const BOOK_MAX = 12, FRAMES_MAX = 24;
+  const FRAMES_MAX = 24;
   const FPS_LIST = [4, 12, 24, 30, 60];
   const FPS_SAY = { 4: 'slow and choppy', 12: 'like cartoons', 24: 'like movies', 30: 'like TV', 60: 'like video games' };
 
@@ -862,7 +862,8 @@
     r.lessons.forEach((l, k) => pixThumb(cvs[k + 2], l));
     navFirst();
   }
-  function goPixStudio(data) {
+  // data: something to open instead of what was there; from: its id, if it's from the sketchbook
+  function goPixStudio(data, from) {
     const saved = data || load(PIX_KEY);
     let n = 16, frames = null, fps = 8;
     if (saved && saved.n >= 4 && saved.n <= 64 && Array.isArray(saved.frames) && saved.frames.length) {
@@ -877,7 +878,7 @@
     pad = makePixPad(screen.querySelector('.paperbox'), { n, frames: frames || [new Array(n * n).fill('.')], fps, onChange: () => { updateThumb(); freeSaveSoon(); }, onTapWhilePlaying: stopPlay });
     lessonState = null;
     renderStrip();
-    if (data) freeSaveSoon();
+    if (data) { setPlace(from || null); freeSaveSoon(); }
     else if (!saved) toast('Tap a square to color it. Pick a size, or open some EXAMPLES!', 4500);
   }
   function pixSizeSheet() {
@@ -1486,40 +1487,55 @@
   }
 
   // --- sketchbook (the pixel art section's screens are up with the pixel paper)
-  function book() { const b = load(BOOK_KEY); return Array.isArray(b) ? b : []; }
-  // done() runs once it's in the book, which can be after a question
+  const shelf = MickleKeep.open(BOOK_KEY, { picture: (e) => e.img, paper: '#fffdf7',
+    info: (e) => ({ name: e.name, moves: e.anim ? (e.anim.frames || e.anim.imgs || []).length : 0 }) });
+  // Each paper (free draw, flipbook, pixel studio, one go at a lesson) keeps its place in the book, so
+  // saving it again updates it. A blank page starts a new one.
+  const places = save.places = save.places || {};
+  const place = () => (lessonState ? lessonState.place : places[cur.name]) || null;
+  function setPlace(id) { if (lessonState) lessonState.place = id; else { places[cur.name] = id; store(); } }
+  // done() runs once it's safely in the book
   function addToBook(name, done) {
     if (!pad || pad.frames.every((f, k) => pad.frameEmpty(k))) { toast('Draw something first!'); return; }
-    const b = book();
     if (pad.kind === 'pix' && !lessonState) name = pad.frames.length > 1 ? 'PIXEL ANIMATION' : 'PIXEL ART';
     const entry = { at: Date.now(), name: name || 'DRAWING', img: pad.image(640, 480, false, 0).toDataURL('image/png') };
     // animations go in whole: pixel art as its letters (tiny), flipbooks as small pictures, one per frame
     if (pad.kind === 'pix') entry.anim = { kind: 'pix', n: pad.n, fps: pad.fps, frames: pad.frames.map((f) => f.join('')) };
     else if (pad.frames.length > 1) entry.anim = { kind: 'ink', fps: pad.fps || 8, imgs: pad.frames.map((f, k) => pad.image(320, 240, false, k).toDataURL('image/png')) };
-    b.unshift(entry);
-    const saved = () => { toast('SAVED IN YOUR SKETCHBOOK!'); blip(880, 0.12); if (done) done(); };
-    const r = MickleKeep.save(BOOK_KEY, b, BOOK_MAX);
-    if (r.ok) saved(); else askRoom(b, r.drop, saved);
+    if (place()) entry.id = place();
+    const ours = pad;
+    if (ours.saving) return;
+    ours.saving = true;
+    shelf.save(entry).then((r) => {
+      ours.saving = false;
+      if (!r) { noRoom(entry); return; }
+      if (pad === ours) setPlace(r.id);
+      blip(880, 0.12); if (done) done();
+      const old = r.before;
+      if (!old || (old.img === entry.img && JSON.stringify(old.anim) === JSON.stringify(entry.anim)) || pad !== ours) { toast('SAVED IN YOUR SKETCHBOOK!'); return; }
+      overSheet('<h2>YOUR DRAWING IS UPDATED!</h2><img src="' + entry.img + '" alt="">' +
+        '<div class="btns"><button class="go nav" data-k="no">KEEP DRAWING</button><button class="go purple nav" data-k="old">KEEP THE OLD ONE TOO</button></div>', () => {
+        shelf.saveOld(old).then((ok) => toast(ok ? 'Both are in your sketchbook!' : 'This tablet is full, so the old one could not be kept.', 3000));
+      });
+    });
   }
-  // The sketchbook is full: show what would have to go, and only delete it after a yes.
-  function askRoom(b, drop, saved) {
-    const under = sheet;             // YOU DID IT! comes back afterwards
+  // The tablet itself is full. Nothing is deleted to make room: that's for the kid to choose.
+  function noRoom(entry) {
+    overSheet('<h2>THIS TABLET IS FULL</h2><img src="' + entry.img + '" alt="">' +
+      '<p>This one is not in your sketchbook yet. Delete some old drawings there, then save it again.</p>' +
+      '<div class="btns"><button class="go nav" data-k="no">OK</button><button class="go blue nav" data-k="device">SAVE TO DEVICE</button></div>', () => saveDrawing(entry));
+  }
+  // a message over whatever is open; YOU DID IT! comes back afterwards. extra() is its other button
+  function overSheet(html, extra) {
+    const under = sheet;
     if (under) { under.remove(); sheet = null; }
-    const one = drop === 1;
-    openSheet('<h2>YOUR SKETCHBOOK IS FULL</h2>' +
-      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest drawing has' : 'your ' + drop + ' oldest drawings have') + ' to go for good:</p><div class="olds">' +
-        MickleKeep.oldest(b, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
-        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
-      '<div class="btns"><button class="go nav" data-k="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button>' +
-      '<button class="go blue nav" data-k="device">SAVE TO DEVICE</button>' +
-      (drop ? '<button class="go red nav" data-k="yes">DELETE ' + (one ? 'IT' : 'THEM') + ' &amp; SAVE</button>' : '') + '</div>');
+    openSheet(html);
     sheet.addEventListener('click', (e) => {
       const k = e.target.closest('[data-k]'); if (!k && sheet) return;
-      if (k && k.dataset.k === 'device') { click(); saveDrawing(b[0]); return; }
+      if (k) click();
+      if (k && k.dataset.k !== 'no') extra();
       closeSheet();
       if (under) { sheet = under; screen.appendChild(under); navFirst(); }
-      if (k && k.dataset.k === 'yes' && MickleKeep.saveWithout(BOOK_KEY, b, drop)) saved();
-      else { click(); toast('Not saved in the sketchbook. Your old drawings are safe.', 3000); }
     });
   }
   function saveDrawing(e) {
@@ -1528,20 +1544,35 @@
     saveFile(new Blob([u8], { type: 'image/png' }), 'dreamdraw-' + e.at + '.png');
   }
   function goBook() {
-    const b = book();
-    show('book', '<div class="gal-scr"><div class="head"><h2>MY SKETCHBOOK</h2><span class="sub">' + b.length + ' / ' + BOOK_MAX + '</span><button class="chip nav" data-act="title">BACK</button></div>' +
-      '<div class="gal">' + (b.length ? b.map((e, k) => '<button class="nav" data-act="view" data-v="' + k + '"><img src="' + e.img + '" alt="">' + (e.anim && (e.anim.frames || e.anim.imgs || []).length > 1 ? '<span class="anim">▶ ' + (e.anim.frames || e.anim.imgs).length + '</span>' : '') + '</button>').join('') :
-        '<div class="empty">Nothing here yet!<br>Finish a lesson, FREE DRAW, a FLIPBOOK or PIXEL ART, then tap SAVE.</div>') + '</div></div>');
+    show('book', '<div class="gal-scr"><div class="head"><h2>MY SKETCHBOOK</h2><span class="sub"></span><button class="chip nav" data-act="title">BACK</button></div>' +
+      '<div class="gal"><div class="empty">Opening...</div></div></div>');
     navFirst();
+    const gal = screen.querySelector('.gal');
+    shelf.list().then((b) => {
+      if (!gal.isConnected) return;
+      screen.querySelector('.sub').textContent = b.length || '';
+      gal.innerHTML = b.length ? b.map((e) => '<button class="nav" data-act="view" data-v="' + esc(e.id) + '"><img src="' + e.thumb + '" alt="" loading="lazy" decoding="async">' + (e.moves > 1 ? '<span class="anim">▶ ' + e.moves + '</span>' : '') + '</button>').join('') :
+        '<div class="empty">Nothing here yet!<br>Finish a lesson, FREE DRAW, a FLIPBOOK or PIXEL ART, then tap SAVE.</div>';
+      if (b.length) MickleKeep.select({ gal, item: 'button', idOf: (el) => el.dataset.v, head: screen.querySelector('.head'), host: screen.querySelector('.gal-scr'),
+        chip: 'chip nav', ask: askDelete, remove: shelf.remove, done: () => { if (cur.name === 'book') goBook(); } });
+      navFirst();
+    });
   }
-  function viewPic(k) {
-    const e = book()[k]; if (!e) return;
+  function askDelete(title, text, keep, gone, yes) {
+    openSheet('<h2>' + title + '</h2><p>' + text + '</p><div class="btns"><button class="go nav" data-act="closesheet">' + keep + '</button><button class="go red nav" data-k="yes">' + gone + '</button></div>');
+    sheet.querySelector('[data-k]').addEventListener('click', () => { click(); closeSheet(); yes(); });
+  }
+  let viewing = null;    // the drawing from the sketchbook that's open, with its id
+  function viewPic(id) {
+    shelf.get(id).then((e) => { if (e && cur.name === 'book' && !sheet) { viewing = { id, e }; viewSheet(e); } });
+  }
+  function viewSheet(e) {
     const a = e.anim, moving = a && (a.frames || a.imgs || []).length > 1;
     openSheet('<h2>' + esc(e.name) + '</h2><img src="' + e.img + '" alt="">' +
-      '<div class="btns">' + (a ? '<button class="go teal nav" data-act="bookwatch" data-v="' + k + '">' + (moving ? '▶ WATCH IT' : '👁️ WATCH') + '</button>' : '') +
-        (a && a.kind === 'pix' ? '<button class="go blue nav" data-act="bookgif" data-v="' + k + '">💾 SAVE GIF</button><button class="go nav" data-act="bookopen" data-v="' + k + '">✏️ KEEP DRAWING</button>' : '') +
-        '<button class="go gold nav" data-act="paintbook" data-v="' + k + '">PAINT IT 🎨</button>' +
-      '<button class="go red nav" data-act="delbook" data-v="' + k + '">DELETE</button><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
+      '<div class="btns">' + (a ? '<button class="go teal nav" data-act="bookwatch">' + (moving ? '▶ WATCH IT' : '👁️ WATCH') + '</button>' : '') +
+        (a && a.kind === 'pix' ? '<button class="go blue nav" data-act="bookgif">💾 SAVE GIF</button><button class="go nav" data-act="bookopen">✏️ KEEP DRAWING</button>' : '') +
+        '<button class="go gold nav" data-act="paintbook">PAINT IT 🎨</button>' +
+      '<button class="go red nav" data-act="delbook">DELETE</button><button class="go ghost nav" data-act="closesheet">CLOSE</button></div>');
     if (moving) {
       const img = sheet.querySelector('img'), list = a.kind === 'pix'
         ? a.frames.map((f) => { const t = makeCanvas(480, 360), x = t.getContext('2d'), cs = Math.floor(324 / a.n), sz = cs * a.n;
@@ -1565,8 +1596,7 @@
     if (!pad || pad.empty()) { toast('Draw something first!'); return; }
     sendToCanvas(pad.image(PW, PH, false));
   }
-  function paintBook(k) {
-    const e = book()[k]; if (!e) return;
+  function paintBook(e) {
     const im = new Image(); im.onload = () => sendToCanvas(im); im.src = e.img;
   }
 
@@ -1603,14 +1633,14 @@
       case 'flipfree': goFlipFree(); break;
       case 'book': goBook(); break;
       case 'canvas': hush(); location.replace('../dreamcanvas/index.html'); break;
-      case 'view': viewPic(+v); break;
+      case 'view': viewPic(v); break;
       case 'closesheet': closeSheet(); break;
       case 'tobook': addToBook(lessonState ? lessonState.les.name : cur.name === 'flipfree' ? 'FLIPBOOK' : 'FREE DRAWING', () => { const t = sheet && sheet.querySelector('[data-act="tobook"]'); if (t) { t.textContent = 'SAVED ✓'; t.classList.add('dim'); } }); break;
       case 'paintit': paintIt(); break;
-      case 'paintbook': paintBook(+v); break;
-      case 'delbook': confirmSheet('DELETE THIS DRAWING?', () => { const bk = book(); bk.splice(+v, 1); put(BOOK_KEY, bk); goBook(); }); break;
-      case 'newfree': if (pad && !pad.empty()) confirmSheet('START A NEW PAGE?', () => { pad.frames[0] = []; pad.redraw(); localStorage.removeItem(FREE_KEY); }); break;
-      case 'newflip': confirmSheet('START A NEW FLIPBOOK?', () => { stopPlay(); pad.frames.length = 0; pad.frames.push([]); pad.cur = 0; localStorage.removeItem(FLIP_KEY); flipRefresh(); }); break;
+      case 'paintbook': if (viewing) paintBook(viewing.e); break;
+      case 'delbook': confirmSheet('DELETE THIS DRAWING?', () => { shelf.remove(viewing.id).then(() => { if (cur.name === 'book') goBook(); }); }); break;
+      case 'newfree': if (pad && !pad.empty()) confirmSheet('START A NEW PAGE?', () => { pad.frames[0] = []; pad.redraw(); localStorage.removeItem(FREE_KEY); setPlace(null); }); break;
+      case 'newflip': confirmSheet('START A NEW FLIPBOOK?', () => { stopPlay(); pad.frames.length = 0; pad.frames.push([]); pad.cur = 0; localStorage.removeItem(FLIP_KEY); setPlace(null); flipRefresh(); }); break;
       // lesson
       case 'next':
         if (lessonState.i >= lessonState.les.steps.length - 1) finishLesson(); else setStep(lessonState.i + 1);
@@ -1636,7 +1666,7 @@
         if (lopen && !save.loupeSeen) { save.loupeSeen = true; store(); renderLoupe(); }
         break;
       case 'undo': if (pad && !pad.undo()) toast('Nothing to undo'); if (pad && screen.querySelector('.strip')) { renderStrip(); afterFlipEdit(); } break;
-      case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (screen.querySelector('.strip')) { updateThumb(); afterFlipEdit(); } }); break;
+      case 'clear': if (pad && !pad.empty()) confirmSheet('CLEAR THE PAGE?', () => { pad.clear(); if (pad.frames.every((f, k) => pad.frameEmpty(k))) setPlace(null); if (screen.querySelector('.strip')) { updateThumb(); afterFlipEdit(); } }); break;
       case 'trace': if (pad) { pad.trace = !pad.trace; if (pad.trace) pad.used.trace = true; pad.drawUnder(); refreshTools(toolOpts()); if (pad.trace) toast('TRACE is on: draw over the light lines. Try it without for a bonus star!'); } break;
       case 'grid':
         if (pad && pad.kind === 'pix') { tools.pgrid = !tools.pgrid; save.pgrid = tools.pgrid; } else { tools.grid = !tools.grid; save.grid = tools.grid; }
@@ -1682,9 +1712,9 @@
       case 'wclose': closeWatch(); break;
       case 'exgif': { const e = PX.examples[+v]; if (e) saveGif(exampleAnim(e), 'clear', e.fps || 8); break; }
       case 'exwatch': { const e = PX.examples[+v]; if (e) { closeSheet(); openWatch(exampleAnim(e)); } break; }
-      case 'bookwatch': { const e = book()[+v]; if (e && e.anim) { closeSheet(); openWatch(bookAnim(e)); } break; }
-      case 'bookgif': { const e = book()[+v]; if (e && e.anim && e.anim.kind === 'pix') saveGif(bookAnim(e), 'clear', e.anim.fps || 8); break; }
-      case 'bookopen': { const e = book()[+v]; if (e && e.anim && e.anim.kind === 'pix') { closeSheet(); goPixStudio({ n: e.anim.n, fps: e.anim.fps, frames: e.anim.frames }); } break; }
+      case 'bookwatch': { const e = viewing && viewing.e; if (e && e.anim) { closeSheet(); openWatch(bookAnim(e)); } break; }
+      case 'bookgif': { const e = viewing && viewing.e; if (e && e.anim && e.anim.kind === 'pix') saveGif(bookAnim(e), 'clear', e.anim.fps || 8); break; }
+      case 'bookopen': { const e = viewing && viewing.e; if (e && e.anim && e.anim.kind === 'pix') { closeSheet(); goPixStudio({ n: e.anim.n, fps: e.anim.fps, frames: e.anim.frames }, viewing.id); } break; }
     }
   }
   function afterFlipEdit() { if (cur.name === 'flipfree' || cur.name === 'pixstudio') freeSaveSoon(); }

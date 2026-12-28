@@ -7,7 +7,6 @@
   const stage = document.getElementById('stage');
   const screen = document.getElementById('screen');
   const SAVE_KEY = 'dreamCanvas.save', CUR_KEY = 'dreamCanvas.current', GAL_KEY = 'dreamCanvas.gallery';
-  const GAL_MAX = 8;
   // a drawing sent over from DreamDraw (games/dreamdraw), waiting to be painted
   const INK_KEY = 'dreamCanvas.ink';
   function pendingInk() { const o = load(INK_KEY); return o && o.img ? o : null; }
@@ -190,7 +189,7 @@
     if (force !== true && (painting || P.washing() || (P.wetness() && cur.name === 'studio'))) { autosaveSoon(1500); return; }
     try {
       const o = P.serialize();
-      o.unsaved = !!save.unsaved;
+      o.unsaved = !!save.unsaved; o.picId = save.picId || null;
       // no room: keep it without the paint's thickness, or else leave the last copy that fitted
       if (!put(CUR_KEY, o)) { o.imp = ''; if (!put(CUR_KEY, o)) warnFull(); }
     } catch (e) { /* storage full */ }
@@ -201,39 +200,36 @@
     warned = true;
     toast('This tablet is out of room, so this picture may not be here next time. Press SAVE, or throw some old pictures away!', 6000);
   }
-  function gallery() { const g = load(GAL_KEY); return Array.isArray(g) ? g : []; }
-  // done(ok, url) runs once it's saved or the painter chose not to
+  const shelf = MickleKeep.open(GAL_KEY, { picture: (e) => e.img });
+  // The painting on the easel keeps its place in MY PICTURES (save.picId), so saving it again updates it.
+  // The paint itself goes in too, so it can be painted on later. done(url, before) runs once it's
+  // safely there; before is the version it replaced, if that looked different.
+  let storing = false;
   function addToGallery(done) {
+    if (storing) return;
+    storing = true;
     const url = P.snapshotURL('image/jpeg', 0.84, 0.75);
-    const g = gallery();
-    g.unshift({ at: Date.now(), g: P.ground().id, img: url });
-    const finish = (ok) => { if (ok) { save.unsaved = false; store(); } done(ok, url); };
-    const r = MickleKeep.save(GAL_KEY, g, GAL_MAX);
-    if (r.ok) finish(true); else askRoom(g, r.drop, finish);
-  }
-  // MY PICTURES is full: show what would have to go, and only delete it after a yes.
-  function askRoom(g, drop, finish) {
-    const one = drop === 1;
-    openSheet('<h2>MY PICTURES IS FULL</h2>' +
-      (drop ? '<p>To fit this one in, ' + (one ? 'your oldest picture has' : 'your ' + drop + ' oldest pictures have') + ' to go for good:</p><div class="olds">' +
-        MickleKeep.oldest(g, drop).slice(0, 4).map((x) => '<img src="' + x.img + '" alt="">').join('') + '</div>'
-        : '<p>There is no room left on this tablet, so this one was not saved.</p>') +
-      '<div class="btns"><button class="go nav" data-k="no">' + (drop ? 'KEEP MY OLD ONES' : 'OK') + '</button>' +
-      '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button>' +
-      (drop ? '<button class="go red nav" data-k="yes">THROW ' + (one ? 'IT' : 'THEM') + ' AWAY &amp; SAVE</button>' : '') + '</div>');
-    sheet.addEventListener('click', (e) => {
-      const k = e.target.closest('[data-k]'); if (!k) return;
-      click(); closeSheet();
-      const ok = k.dataset.k === 'yes' && MickleKeep.saveWithout(GAL_KEY, g, drop);
-      if (!ok) toast('Not in MY PICTURES. Your old pictures are safe.', 3000);
-      finish(ok);
+    const entry = { at: Date.now(), g: P.ground().id, img: url, work: P.serialize() };
+    if (save.picId) entry.id = save.picId;
+    shelf.save(entry).then((r) => {
+      storing = false;
+      if (!r) { noRoom(url); return; }
+      save.picId = r.id; save.unsaved = false; store();
+      done(url, r.before && r.before.img !== url ? r.before : null);
     });
+  }
+  // The tablet itself is full. Nothing is thrown away to make room: that's for the painter to choose.
+  function noRoom(url) {
+    openSheet('<h2>THIS TABLET IS FULL</h2><img src="' + url + '" alt="">' +
+      '<p>This one is not in MY PICTURES yet. Throw some old pictures away there, then save it again.</p>' +
+      '<div class="btns"><button class="go nav" data-act="close">OK</button>' +
+      '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button></div>');
   }
   // iPhones / iPads: the share sheet puts it in Photos; everything else downloads a PNG
   const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   function stampName() {
     const d = new Date(), p = (n) => (n < 10 ? '0' : '') + n;
-    return 'dreamcanvas-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + '.png';
+    return 'dreamcanvas-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '-' + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + '.png';
   }
   function urlToBlob(url) {
     const [head, data] = url.split(','), mime = head.match(/:(.*?);/)[1], bin = atob(data), arr = new Uint8Array(bin.length);
@@ -285,7 +281,7 @@
     if (!hasPicture && saved) {
       // show the saved picture on the easel while it loads
       P.restore(saved, (ok) => {
-        hasPicture = !!ok; save.unsaved = !!saved.unsaved;
+        hasPicture = !!ok; save.unsaved = !!saved.unsaved; save.picId = saved.picId || null;
         if (cur.name === 'title') { const im = screen.querySelector('.title-art img') || document.createElement('img'); im.src = P.snapshotURL('image/jpeg', 0.8, 0.5); screen.querySelector('.title-art').appendChild(im); }
       });
     }
@@ -318,7 +314,7 @@
   function startNew(id) {
     P.newPainting(id);
     resetView();
-    hasPicture = true; save.unsaved = false; save.ground = id; store();
+    hasPicture = true; save.unsaved = false; save.picId = null; save.ground = id; store();
     goStudio();
     const ink = pendingInk();
     if (ink) {
@@ -544,18 +540,34 @@
   // --- gallery
   function goGallery() {
     endPaint();
-    const g = gallery();
     show('gallery', '<div class="pick-scr"><div class="pick-head"><h2>MY PICTURES</h2><button class="chip nav" data-act="title">BACK</button></div>' +
-      (g.length ? '<div class="gal">' + g.map((x, i) => '<button class="nav" data-act="view" data-i="' + i + '"><img src="' + x.img + '" alt=""></button>').join('') + '</div>'
-        : '<div class="empty">No pictures yet.<br>Paint something and press SAVE!</div>') + '</div>');
+      '<div class="empty">Opening...</div></div>');
     navFirst();
+    const wait = screen.querySelector('.empty');
+    shelf.list().then((g) => {
+      if (!wait.isConnected) return;
+      if (!g.length) { wait.innerHTML = 'No pictures yet.<br>Paint something and press SAVE!'; return; }
+      wait.outerHTML = '<div class="gal">' + g.map((x) => '<button class="nav" data-act="view" data-id="' + esc(x.id) + '"><img src="' + x.thumb + '" alt="" loading="lazy" decoding="async"></button>').join('') + '</div>';
+      MickleKeep.select({ gal: screen.querySelector('.gal'), item: 'button', idOf: (el) => el.dataset.id, head: screen.querySelector('.pick-head'), host: screen.querySelector('.pick-scr'),
+        chip: 'chip nav', ask: askDelete, remove: shelf.remove, done: () => { if (cur.name === 'gallery') goGallery(); } });
+      navFirst();
+    });
   }
-  function viewPic(i) {
-    const g = gallery(), x = g[i]; if (!x) return;
-    openSheet('<img src="' + x.img + '" alt=""><div class="btns">' +
-      '<button class="go gold nav" data-act="todevice" data-i="' + i + '">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button>' +
-      '<button class="go red nav" data-act="delpic" data-i="' + i + '">THROW AWAY</button>' +
-      '<button class="go ghost nav" data-act="close">BACK</button></div>');
+  function askDelete(title, text, keep, gone, yes) {
+    openSheet('<h2>' + title + '</h2><p>' + text + '</p><div class="btns"><button class="go nav" data-act="close">' + keep + '</button><button class="go red nav" data-k="yes">' + gone + '</button></div>');
+    sheet.querySelector('[data-k]').addEventListener('click', () => { closeSheet(); yes(); });
+  }
+  let viewing = null;    // the picture from MY PICTURES that's open, with its id
+  function viewPic(id) {
+    shelf.get(id).then((x) => {
+      if (!x || cur.name !== 'gallery' || sheet) return;
+      viewing = { id, x };
+      openSheet('<img src="' + x.img + '" alt=""><div class="btns">' +
+        (x.work ? '<button class="go nav" data-act="painton">KEEP PAINTING</button>' : '') +
+        '<button class="go gold nav" data-act="todevice">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button>' +
+        '<button class="go red nav" data-act="delpic">THROW AWAY</button>' +
+        '<button class="go ghost nav" data-act="close">BACK</button></div>');
+    });
   }
 
   // --- sheets
@@ -569,27 +581,47 @@
   }
   function closeSheet() { if (sheet) { sheet.remove(); sheet = null; } }
 
+  let drying = false, replaced = null;    // replaced: the version the last SAVE wrote over
   function doSave() {
+    if (drying) return;
+    drying = true;
     endPaint();
     P.dryAll();
     // let the dryer finish the watercolour before taking the picture
     setTimeout(() => {
-      addToGallery((ok, url) => {
+      drying = false;
+      addToGallery((url, before) => {
         autosave();
-        if (!ok) return;
-        openSheet('<h2>SAVED TO MY PICTURES!</h2><img src="' + url + '" alt="">' +
+        replaced = before;
+        if (cur.name !== 'studio') return;
+        openSheet('<h2>' + (before ? 'YOUR PICTURE IS UPDATED!' : 'SAVED TO MY PICTURES!') + '</h2><img src="' + url + '" alt="">' +
           '<div class="btns"><button class="go nav" data-act="close">KEEP PAINTING</button>' +
+          (before ? '<button class="go purple nav" data-act="keepold">KEEP THE OLD ONE TOO</button>' : '') +
           '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button></div>');
         blip(880, 0.12); setTimeout(() => blip(1320, 0.16), 110);
       });
     }, 900);
     toast('Drying...', 900);
   }
-  function askNew() {
-    if (!hasPicture || !save.unsaved) { goPick(); return; }
-    openSheet('<h2>START A NEW PICTURE?</h2><p>Keep this one in MY PICTURES first?</p><div class="btns">' +
+  // Something else is going on the easel: offer to keep what's there first, then go on.
+  let onward = null;
+  function clearEasel(next) {
+    onward = next;
+    if (!hasPicture || !save.unsaved) { next(); return; }
+    openSheet('<h2>KEEP WHAT\'S ON THE EASEL?</h2><p>It has changes that are not in MY PICTURES yet.</p><div class="btns">' +
       '<button class="go nav" data-act="keepnew">YES, KEEP IT</button><button class="go red nav" data-act="tossnew">NO THANKS</button>' +
       '<button class="go ghost nav" data-act="close">CANCEL</button></div>');
+  }
+  function askNew() { clearEasel(goPick); }
+  // a saved picture goes back on the easel
+  function paintOn(v) {
+    if (v.id === save.picId && hasPicture) { goStudio(); return; }
+    clearEasel(() => {
+      P.restore(v.x.work, (ok) => {
+        hasPicture = !!ok; save.picId = v.id; save.unsaved = false; store();
+        resetView(); goStudio(); autosaveSoon(500);
+      });
+    });
   }
 
   // ---------------------------------------------------------------- clicks
@@ -604,7 +636,7 @@
       case 'continue':
         click();
         if (hasPicture) { goStudio(); return; }
-        { const s = load(CUR_KEY); if (s) P.restore(s, (ok) => { hasPicture = !!ok; save.unsaved = !!s.unsaved; goStudio(); }); }
+        { const s = load(CUR_KEY); if (s) P.restore(s, (ok) => { hasPicture = !!ok; save.unsaved = !!s.unsaved; save.picId = s.picId || null; goStudio(); }); }
         return;
       case 'new': click(); askNew(); return;
       case 'gallery': click(); goGallery(); return;
@@ -647,14 +679,22 @@
       case 'newpic': click(); askNew(); return;
       case 'save': click(); doSave(); return;
       case 'close': click(); closeSheet(); return;
-      case 'keepnew': closeSheet(); addToGallery((ok) => { if (ok) goPick(); }); return;
-      case 'tossnew': closeSheet(); goPick(); return;
-      case 'view': click(); viewPic(+b.dataset.i); return;
-      case 'todevice': { const x = gallery()[+b.dataset.i]; if (x) saveToDevice(x.img); return; }
-      case 'todevice-now': saveToDevice(P.snapshotURL('image/png')); return;
-      case 'delpic': {
-        const g = gallery(); g.splice(+b.dataset.i, 1); put(GAL_KEY, g); closeSheet(); goGallery(); return;
+      case 'keepnew': closeSheet(); addToGallery(() => onward()); return;
+      case 'tossnew': closeSheet(); onward(); return;
+      case 'keepold': {
+        const old = replaced; replaced = null; if (!old) return;
+        click();
+        shelf.saveOld(old).then((r) => {
+          b.remove();
+          toast(r ? 'Both are in MY PICTURES!' : 'This tablet is full, so the old one could not be kept.', 3000);
+        });
+        return;
       }
+      case 'painton': click(); closeSheet(); if (viewing) paintOn(viewing); return;
+      case 'view': click(); viewPic(b.dataset.id); return;
+      case 'todevice': if (viewing) saveToDevice(viewing.x.img); return;
+      case 'todevice-now': saveToDevice(P.snapshotURL('image/png')); return;
+      case 'delpic': closeSheet(); if (viewing) shelf.remove(viewing.id).then(() => { if (cur.name === 'gallery') goGallery(); }); return;
     }
   }
   screen.addEventListener('input', (e) => {
@@ -1071,5 +1111,5 @@
   }
   requestAnimationFrame(loop);
 
-  window.DreamCanvasDebug = { P, ST, save, act, goStudio, goTitle, goPick, startNew, autosave, gallery, zoomAt, resetView, view, moveRing };
+  window.DreamCanvasDebug = { P, ST, save, act, goStudio, goTitle, goPick, startNew, autosave, shelf, zoomAt, resetView, view, moveRing };
 })();

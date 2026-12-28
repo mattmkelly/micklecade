@@ -13,9 +13,11 @@
   const save = Object.assign({ players: [], pages: 0, timer: 0, start: 'words', read: false }, load(KEY) || {});
   function load(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } }
   function store() { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch (e) { /* storage full or blocked */ } }
-  function loadBooks() { const b = load(BOOKS_KEY); return Array.isArray(b) ? b : []; }
+  const firstPic = (b) => (b.pages.find((p) => p.img) || {}).img || '';
+  const shelf = MickleKeep.open(BOOKS_KEY, { picture: firstPic,
+    info: (b) => ({ title: b.pages[0] && b.pages[0].type === 'words' ? b.pages[0].text : b.starter + "'s book", starter: b.starter, n: b.pages.length }) });
 
-  const NAME_MAX = 10, TEXT_MAX = 60, MAX_PLAYERS = 8, MAX_SAVED = 8;
+  const NAME_MAX = 10, TEXT_MAX = 60, MAX_PLAYERS = 8;
   const COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899'];
   const PALETTE = ['#111111', '#6b7280', '#ffffff', '#e11d48', '#f97316', '#facc15', '#84cc16', '#16a34a',
     '#14b8a6', '#38bdf8', '#2563eb', '#7c3aed', '#ec4899', '#f9a8d4', '#a16207', '#fcd9b6'];
@@ -136,17 +138,18 @@
   </svg>`;
 
   function goTitle() {
-    const n = loadBooks().length;
     show('title', `<div class="title-scr">${TITLE_ART}
       <div class="title-col">
         <h1 class="logo">DOODLE<br>PHONE</h1>
         <div class="tag">Draw it. Guess it. Pass it on!</div>
         <button class="go nav" data-act="setup" type="button">▶ PLAY</button>
         <div class="row2">
-          <button class="go blue nav" data-act="books" type="button">📚 MY BOOKS${n ? ' (' + n + ')' : ''}</button>
+          <button class="go blue nav" data-act="books" type="button">📚 MY BOOKS</button>
           <button class="go gold nav" data-act="howto" type="button">❓ HOW TO PLAY</button>
         </div>
       </div></div>`);
+    const btn = screen.querySelector('[data-act="books"]');
+    shelf.list().then((b) => { if (b.length && btn.isConnected) btn.textContent = '📚 MY BOOKS (' + b.length + ')'; });
   }
 
   // ---------- players + options ----------
@@ -518,33 +521,33 @@
   async function keepBook(bi) {
     const b = gameBook(bi);
     for (const pg of b.pages) if (pg.img) pg.img = await shrink(pg.img, 400, 300, 0.75);
-    const books = loadBooks();
-    books.unshift(b);
-    const kept = () => {
-      cur.kept = cur.kept || {}; cur.kept[bi] = true;
-      const btn = screen.querySelector('[data-act="keep-book"]'); if (btn) btn.disabled = true;
-      sfx.done(); toast('⭐ Kept in MY BOOKS!');
-    };
-    const r = MickleKeep.save(BOOKS_KEY, books, MAX_SAVED);
-    if (r.ok) { kept(); return; }
-    if (!r.drop) { toast("Couldn't keep it — no room on this device"); return; }
-    // MY BOOKS is full: show what would have to go, and only delete it after a yes
-    const one = r.drop === 1;
-    const pics = MickleKeep.oldest(books, r.drop).slice(0, 4).map((x) => x.pages.find((p) => p.img)).filter(Boolean);
-    confirmSheet('MY BOOKS IS FULL', `To fit this one in, ${one ? 'your oldest book has' : `your ${r.drop} oldest books have`} to go for good.</p><div class="olds">${pics.map((p) => `<img src="${p.img}" alt="">`).join('')}</div><p>`,
-      `DELETE ${one ? 'IT' : 'THEM'} &amp; KEEP`, 'KEEP MY OLD ONES', () => {
-        if (MickleKeep.saveWithout(BOOKS_KEY, books, r.drop)) kept(); else toast("Couldn't keep it — no room on this device");
-      });
+    if (!await shelf.save(b)) {
+      confirmSheet('THIS TABLET IS FULL', 'This book is not in MY BOOKS yet. Use SAVE AS PICTURE to keep it as a picture, or delete some old books and try again.', 'OK', null);
+      return;
+    }
+    cur.kept = cur.kept || {}; cur.kept[bi] = true;
+    const btn = screen.querySelector('[data-act="keep-book"]'); if (btn) btn.disabled = true;
+    sfx.done(); toast('⭐ Kept in MY BOOKS!');
   }
   function goBooks() {
-    const books = loadBooks();
-    const cover = (b) => { const d = b.pages.find((p) => p.img); return d ? `<div class="pic"><img src="${d.img}" alt=""></div>` : `<div class="pic"></div>`; };
     show('books', `<div class="top"><button class="icon-btn nav" data-act="title" type="button" aria-label="Back">◀</button><div class="tt">MY BOOKS</div></div>
-      <div class="strip">${books.length ? `<div class="books">${books.map((b, i) => `<button class="book nav" data-act="open-book" data-i="${i}" type="button">
-          ${cover(b)}<b>${esc(b.pages[0] && b.pages[0].type === 'words' ? b.pages[0].text : b.starter + "'s book")}</b><small>${esc(b.starter)} · ${b.pages.length} pages</small></button>`).join('')}</div>`
-        : '<div class="empty">No books yet!<br>At the end of a game, tap ⭐ KEEP THIS BOOK to keep your favourites here.</div>'}</div>`);
+      <div class="strip"><div class="empty">Opening...</div></div>`);
+    const strip = screen.querySelector('.strip');
+    shelf.list().then((books) => {
+      if (!strip.isConnected) return;
+      strip.innerHTML = books.length ? `<div class="books">${books.map((b) => `<button class="book nav" data-act="open-book" data-id="${esc(b.id)}" type="button">
+          <div class="pic">${b.thumb ? `<img src="${b.thumb}" alt="" loading="lazy" decoding="async">` : ''}</div><b>${esc(b.title)}</b><small>${esc(b.starter)} · ${b.n} pages</small></button>`).join('')}</div>`
+        : '<div class="empty">No books yet!<br>At the end of a game, tap ⭐ KEEP THIS BOOK to keep your favourites here.</div>';
+      if (books.length) MickleKeep.select({ gal: strip.firstChild, item: '.book', idOf: (el) => el.dataset.id, head: screen.querySelector('.top'), host: screen, over: true,
+        chip: 'chip nav', remove: shelf.remove, done: () => { if (cur.name === 'books') goBooks(); },
+        ask: (title, text, keep, gone, yes) => { confirmSheet(title, text, gone, keep, yes); if (navmode()) setFocus(sheetOpen().querySelector('[data-k="no"]')); } });
+    });
   }
-  const savedSrc = (i) => loadBooks()[i];
+  let opened = null;     // the kept book that's open, with its id
+  const savedSrc = () => opened.book;
+  function openBook(id) {
+    shelf.get(id).then((book) => { if (book && cur.name === 'books') { opened = { id, book }; goPage(savedSrc, 0, 0, true); } });
+  }
 
   // The whole book as one picture, two pages across, to save or share.
   function bookPicture(book) {
@@ -659,15 +662,9 @@
       case 'replay-book': { const k = cur.kept; goPage(cur.src, cur.bi, 0, cur.fromSaved); cur.kept = k; return; }
       case 'next-book': { const k = cur.kept; goPage(cur.src, cur.bi + 1, 0, false); cur.kept = k; return; }
       case 'end': return goEnd();
-      case 'open-book': return goPage(savedSrc, +el.dataset.i, 0, true);
-      case 'del-book': {
-        const i = cur.bi;
-        return confirmSheet('DELETE THIS BOOK?', 'It will be gone for good.', 'DELETE', 'KEEP IT', () => {
-          const books = loadBooks(); books.splice(i, 1);
-          try { localStorage.setItem(BOOKS_KEY, JSON.stringify(books)); } catch (e) { /* */ }
-          goBooks();
-        });
-      }
+      case 'open-book': return openBook(el.dataset.id);
+      case 'del-book':
+        return confirmSheet('DELETE THIS BOOK?', 'It will be gone for good.', 'DELETE', 'KEEP IT', () => { shelf.remove(opened.id).then(goBooks); });
     }
   }
   screen.addEventListener('click', (e) => {
