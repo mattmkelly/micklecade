@@ -60,6 +60,29 @@
     }
   };
 
+  // MIRROR: copies of a shape across the X (sides), Y (up and down) and Z (front and back) planes of a frame { o, q }.
+  // A group's mirror is a string of axes such as 'x' or 'xz' (older saves: true means 'x').
+  // A "side" is the list of planes one copy is flipped across; [] is the shape itself. The 3D gallery uses this too.
+  const M = {
+    axes: (m) => m === true ? 'x' : m || '',
+    // the copies a group with this mirror gets, given its middle. Clay that sits on a plane isn't doubled across it
+    sides: (m, F, pivot) => {
+      const l = Q.rot(Q.conj(F.q), V.sub(pivot, F.o)); let out = [[]];
+      M.axes(m).split('').forEach((c) => { const a = 'xyz'.indexOf(c); if (Math.abs(l[a]) > 0.05) out = out.concat(out.map((s) => s.concat(a))); });
+      return out;
+    },
+    dir: (F, d, side) => { const l = Q.rot(Q.conj(F.q), d); side.forEach((a) => { l[a] = -l[a]; }); return Q.rot(F.q, l); },
+    pt: (F, p, side) => V.add(F.o, M.dir(F, V.sub(p, F.o), side)),
+    // A flip isn't a turn, so the shape is also flipped in its own X, which no shape can show; the two together are a turn
+    quat: (F, q, side) => {
+      let l = Q.mul(Q.conj(F.q), q);
+      side.forEach((a) => {
+        l = a === 0 ? [l[0], -l[1], -l[2], l[3]] : a === 1 ? Q.mul([-l[0], l[1], -l[2], l[3]], [0, 0, 1, 0]) : Q.mul([-l[0], -l[1], l[2], l[3]], [0, 1, 0, 0]);
+      });
+      return Q.norm(Q.mul(F.q, l));
+    }
+  };
+
   function boundOf(t, s) {
     switch (t) {
       case 'ball': return Math.max(s[0], s[1], s[2]);
@@ -333,7 +356,7 @@ void main(){
   let gl = null, cv = null, progScene = null, progBlit = null, U = {}, UB = {}, quad = null;
   let fbLo = null, fbHi = null, fbTmp = null;
   let still = { rows: 0, band: 48, active: false };
-  E.V = V; E.Q = Q; E.TYPES = TYPES; E.boundOf = boundOf;
+  E.V = V; E.Q = Q; E.mirror = M; E.TYPES = TYPES; E.boundOf = boundOf;
   E.quality = 1;          // 0 low (no shadows), 1 medium, 2 high -- for the moving picture
   E.fastScale = 0.5;      // moving picture = this fraction of full size
 

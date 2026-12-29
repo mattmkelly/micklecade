@@ -8,7 +8,7 @@
 (function () {
   'use strict';
   const inWorker = typeof document === 'undefined';
-  if (inWorker) { self.window = self; importScripts('../games/dreamclay/clay.js'); }
+  if (inWorker) { self.window = self; importScripts('../games/dreamclay/clay.js?v=7'); }
   const E = window.DreamClayEngine, V = E.V, Q = E.Q;
 
   // ---- the saved groups -> the shapes to draw (what buildList in dreamclay/game.js does for a still picture)
@@ -16,21 +16,14 @@
   function shapesOf(scene) {
     const body = scene.groups.find((g) => g.kind === 'body'), sf = scene.sf || {};
     const F = body ? { o: body.pivot, q: body.bq || Q.id() } : { o: sf.pivot || [0, 0, 0], q: sf.bq || Q.id() };
-    const local = (p) => Q.rot(Q.conj(F.q), V.sub(p, F.o));
     const out = [];
     scene.groups.forEach((g) => {
       if (g.kind === 'ghost') return;
       const base = rgb(g.follow && body ? body.color : g.color);
       const colour = (c) => c === 'main' ? base : c === 'dark' ? base.map((v) => v * 0.68) : c ? rgb(c) : base;
-      const twice = g.mirror && Math.abs(local(g.pivot)[0]) > 0.05;
-      for (let side = 0; side < (twice ? 2 : 1); side++) {
+      for (const side of E.mirror.sides(g.mirror, F, g.pivot)) {
         g.shapes.forEach((s) => {
-          let p = s.p, q = s.q;
-          if (side) {
-            const l = local(p), t = Q.mul(Q.conj(F.q), q);
-            p = V.add(F.o, Q.rot(F.q, [-l[0], l[1], l[2]]));
-            q = Q.norm(Q.mul(F.q, [t[0], -t[1], -t[2], t[3]]));
-          }
+          const p = side.length ? E.mirror.pt(F, s.p, side) : s.p, q = side.length ? E.mirror.quat(F, s.q, side) : s.q;
           out.push({ t: s.t, p, q, s: s.s, k: s.k, col: colour(s.c), carve: s.carve, round: s.round });
         });
       }
