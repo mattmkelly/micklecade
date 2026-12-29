@@ -6,7 +6,7 @@
   const P = window.DreamCanvasPaint;
   const stage = document.getElementById('stage');
   const screen = document.getElementById('screen');
-  const SAVE_KEY = 'dreamCanvas.save', CUR_KEY = 'dreamCanvas.current', GAL_KEY = 'dreamCanvas.gallery';
+  const SAVE_KEY = 'dreamCanvas.save', CUR_KEY = 'dreamCanvas.current', GAL_KEY = 'dreamCanvas.gallery', HANDED = 'dreamCanvas.handed';
   // a drawing sent over from DreamDraw (games/dreamdraw), waiting to be painted
   const INK_KEY = 'dreamCanvas.ink';
   function pendingInk() { const o = load(INK_KEY); return o && o.img ? o : null; }
@@ -634,12 +634,21 @@
     });
   }
 
-  // Any picture can be painted on: ?picture=<address> opens this page with it, and the page that holds this one
+  // Any picture can be painted on: ?picture=<address> opens this page with it (?picture=handed: the Gallery left it in sessionStorage), and the page that holds this one
   // can send { mc: 'picture', url } while it's open. Only pictures from this same site. A copy goes on the easel
   // as a new painting; the picture itself is never changed, and what was on the easel is offered a place first.
   function takePicture(url) {
+    if (url === 'handed') {
+      url = '';
+      try { url = sessionStorage.getItem(HANDED) || ''; sessionStorage.removeItem(HANDED); } catch (e) { /* no storage */ }
+      if (!/^data:image\//.test(url)) { toast('That picture won\'t open.', 3500); return; }
+      layPicture(url);
+      return;
+    }
     try { url = new URL(url, location.href); } catch (e) { return; }
-    if (url.origin !== location.origin) return;
+    if (url.origin === location.origin) layPicture(url.href);
+  }
+  function layPicture(src) {
     const im = new Image();
     im.onerror = () => toast('That picture won\'t open.', 3500);
     im.onload = () => bringBack().then(() => {
@@ -655,7 +664,7 @@
         autosaveSoon(500);
       });
     });
-    im.src = url.href;
+    im.src = src;
   }
   window.addEventListener('message', (e) => {
     if (e.source === window.parent && e.origin === location.origin && e.data && e.data.mc === 'picture') takePicture(String(e.data.url));
