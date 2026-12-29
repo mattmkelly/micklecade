@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GALLERY</title>
+<link rel="icon" type="image/png" sizes="48x48" href="../assets/favicon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png">
+<link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
+<link rel="manifest" href="../manifest.webmanifest">
+<meta name="theme-color" content="#120b28">
+<style>
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; background: #120b28; color: #fff; overflow: hidden;
+    font: 600 17px/1.35 "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; user-select: none; -webkit-user-select: none; }
+  body { display: flex; flex-direction: column; background: linear-gradient(#26157a, #120b28 45%); }
+  button { font: inherit; color: #fff; min-height: 48px; padding: 0 18px; border-radius: 12px; cursor: pointer;
+    border: 1px solid rgba(255,255,255,.3); background: rgba(255,255,255,.1); touch-action: manipulation; }
+  button:focus-visible { outline: 3px solid #4ff0ff; outline-offset: 2px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 14px 18px; }
+  h1 { margin: 0; font-size: 1.7rem; letter-spacing: 1px; color: #ffd23f; flex: 1; white-space: nowrap; }
+  #kinds { display: flex; gap: 8px; }
+  #kinds button.on { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; }
+  main { flex: 1; overflow-y: auto; padding: 4px 18px 24px; touch-action: pan-y; }
+  #grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+  .item { position: relative; display: block; min-height: 0; padding: 0; aspect-ratio: 4 / 3; overflow: hidden; background: #0b0620; border-width: 2px; }
+  .item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .item .when { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 6px; text-align: left; font-size: .85rem;
+    background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .real { position: absolute; right: 8px; bottom: 6px; padding: 2px 9px; border-radius: 8px; background: #ffd23f; color: #2a0f5a; font-size: .8rem; }
+  .play { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: rgba(0,0,0,.6); border: 2px solid #fff; }
+  .play::after { content: ""; position: absolute; left: 21px; top: 15px; border: 12px solid transparent; border-left: 19px solid #fff; border-right: 0; }
+  .tick { display: none; position: absolute; right: 8px; top: 8px; width: 38px; height: 38px; border-radius: 50%; border: 3px solid #fff; background: rgba(0,0,0,.5); }
+  .picking .tick { display: block; }
+  .picking .item.chosen { border: 5px solid #ffd23f; }
+  .item.chosen .tick { background: #ffd23f; border-color: #ffd23f; }
+  .item.chosen .tick::after { content: ""; position: absolute; left: 10px; top: 3px; width: 10px; height: 18px; border: solid #2a0f5a; border-width: 0 5px 5px 0; transform: rotate(45deg); }
+  #picks { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 16px; background: #120b28; border-top: 2px solid #ffd23f; }
+  #count { flex: 1; min-width: 90px; }
+  button:disabled { opacity: .4; }
+  #empty { text-align: center; padding: 12vh 20px; font-size: 1.15rem; color: rgba(255,255,255,.85); }
+  #empty b { display: block; font-size: 1.6rem; color: #ffd23f; margin-bottom: 8px; }
+  #viewer { position: fixed; inset: 0; background: #05030d; display: flex; flex-direction: column; }
+  #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; touch-action: none; }
+  #stage .play { pointer-events: none; width: 88px; height: 88px; margin: -44px; }
+  #stage .play::after { left: 32px; top: 23px; border-width: 19px; border-left-width: 30px; border-right: 0; }
+  #stage img, #stage video, #stage canvas { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+  #stage .note { position: absolute; padding: 0 20px; text-align: center; }
+  .turn { position: absolute; top: 50%; margin-top: -32px; width: 64px; height: 64px; padding: 0; font-size: 2rem; border-radius: 50%; background: rgba(0,0,0,.55); z-index: 1; }
+  #prev { left: 12px; } #next { right: 12px; }
+  #bar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; background: #120b28; }
+  #about { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; color: rgba(255,255,255,.8); }
+  #ask { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: flex; align-items: center; justify-content: center; padding: 20px; z-index: 2; }
+  #ask > div { background: #26157a; border-radius: 18px; padding: 24px; max-width: 440px; text-align: center; }
+  #ask p { margin: 6px 0 20px; } #ask h2 { margin: 0; }
+  #ask .row { display: flex; gap: 12px; justify-content: center; }
+  #loop[aria-pressed=true] { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; }
+  #paint { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; white-space: nowrap; }
+  #close, #del, #speed, #loop { white-space: nowrap; }
+  .red { background: #c62848; border-color: #ff7d96; }
+  @media (max-width: 620px) { #grid { grid-template-columns: repeat(2, 1fr); } h1 { font-size: 1.3rem; } }
+</style>
+</head>
+<body>
+  <header>
+    <button id="back" type="button">&larr; BACK TO MICKLECADE</button>
+    <h1>GALLERY</h1>
+    <div id="kinds"><button type="button" data-kind="all" class="on">ALL</button><button type="button" data-kind="pictures">PICTURES</button><button type="button" data-kind="movies">MOVIES</button></div>
+    <button id="walk" type="button">WALK IN 3D</button>
+    <button id="pick" type="button">SELECT</button>
+  </header>
+  <main>
+    <div id="grid"></div>
+    <div id="empty" hidden><b></b><span></span></div>
+  </main>
+  <div id="picks" hidden><button id="cancel" type="button">CANCEL</button><div id="count" role="status"></div><button id="every" type="button">SELECT ALL</button><button id="delPicks" class="red" type="button">DELETE</button></div>
+  <div id="viewer" hidden>
+    <div id="stage"><button id="prev" class="turn" type="button" aria-label="Before">&#8249;</button><button id="next" class="turn" type="button" aria-label="Next">&#8250;</button></div>
+    <div id="bar"><button id="close" type="button">&larr; ALL ART</button><div id="about"></div><button id="loop" type="button" hidden>LOOP</button><button id="speed" type="button" hidden></button><button id="paint" type="button">PAINT ON IT</button><button id="del" type="button">DELETE</button></div>
+  </div>
+  <div id="ask" hidden><div role="dialog" aria-label="Delete">
+    <h2></h2><p></p>
+    <div class="row"><button id="no" type="button">KEEP IT</button><button id="yes" class="red" type="button">DELETE IT</button></div>
+  </div></div>
+<script src="../shared/keep.js"></script>
+<script src="art.js"></script>
+<script src="gif.js"></script>
+<script>
+// Everything art.js finds: what the games keep for themselves and, in the MickleCade app, the files saved
+// on the tablet. Movies are always files, so the website has none and leaves out the buttons for them.
+(function () {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const stage = $('stage'), viewer = $('viewer');
+  let all = [], kind = 'all', shown = [], at = -1, blobUrl = '', turn = 0, gif = null;
+  let picking = false, deleting = [];
+  const chosen = new Set();
+
+  const when = (i) => new Date(i.time).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+  const link = (size, i) => '/_saved/' + size + '/' + i.key + '?t=' + i.time;
+
+  const moving = (i) => i.movie || !!i.moves;      // a GIF that moves counts as a movie
+  async function load() {
+    const wait = setTimeout(() => { $('empty').hidden = false; $('empty').querySelector('b').textContent = 'Hanging up your art...'; }, 700);   // the first time takes a moment
+    all = await MickleArt.list().catch(() => []);
+    clearTimeout(wait);
+    draw();
+    const gifs = all.filter(MickleGif.is);
+    Promise.all(gifs.map((i) => MickleGif.moves(link('full', i)).then((yes) => { i.moves = yes; })))
+      .then(() => { if (gifs.length && kind !== 'all' && viewer.hidden && !picking) draw(); });
+  }
+  function draw() {
+    shown = all.filter((i) => kind === 'all' || moving(i) === (kind === 'movies'));
+    $('grid').textContent = '';
+    shown.forEach((i, n) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'item'; b.setAttribute('aria-label', (moving(i) ? 'Movie, ' : i.what ? i.what[0].toUpperCase() + i.what.slice(1) + ', ' : 'Picture, ') + when(i));
+      const img = document.createElement('img');
+      img.loading = 'lazy'; img.alt = '';
+      img.onerror = () => { img.onerror = null; if (i.movie) img.remove(); else MickleArt.full(i).then((u) => { img.src = u; }); };
+      img.src = MickleArt.small(i);
+      b.append(img);
+      const mark = () => { const p = document.createElement('span'); p.className = 'play'; b.append(p); };
+      if (i.movie) mark();
+      else if (MickleGif.is(i)) MickleGif.moves(link('full', i)).then((yes) => { if (yes) mark(); });
+      const w = document.createElement('span'); w.className = 'when'; w.textContent = when(i); b.append(w);
+      if (i.what) { const r = document.createElement('span'); r.className = 'real'; r.textContent = i.what.replace('sculpture photo', 'photo').toUpperCase(); b.append(r); }
+      const tick = document.createElement('span'); tick.className = 'tick'; b.append(tick);
+      b.addEventListener('click', () => {
+        if (!picking) { open(n); return; }
+        if (!chosen.delete(i)) chosen.add(i);
+        marks();
+      });
+      $('grid').append(b);
+    });
+    $('pick').hidden = picking || !shown.length;
+    marks();
+    $('empty').hidden = shown.length > 0;
+    $('empty').querySelector('b').textContent = kind === 'movies' ? 'No movies yet!' : kind === 'pictures' ? 'No pictures yet!' : 'Nothing here yet!';
+    $('empty').querySelector('span').textContent = kind === 'movies' ? 'Make one in DREAMREEL or DREAMIMATION, or a GIF in DREAMDRAW, and save it.' : 'Make something in DREAMCANVAS, DREAMDRAW or DREAMCLAY and save it.';
+  }
+
+  // ---- choosing several to delete ----
+  function marks() {
+    chosen.forEach((i) => { if (!shown.includes(i)) chosen.delete(i); });
+    shown.forEach((i, n) => {
+      const b = $('grid').children[n];
+      b.classList.toggle('chosen', chosen.has(i));
+      if (picking) b.setAttribute('aria-pressed', chosen.has(i)); else b.removeAttribute('aria-pressed');
+    });
+    $('count').textContent = chosen.size + ' chosen';
+    $('every').textContent = shown.length && chosen.size === shown.length ? 'SELECT NONE' : 'SELECT ALL';
+    $('every').disabled = !shown.length;
+    $('delPicks').disabled = !chosen.size;
+  }
+  function pickMode(on) {
+    picking = on;
+    chosen.clear();
+    document.body.classList.toggle('picking', on);
+    $('picks').hidden = !on;
+    $('walk').hidden = on;
+    $('pick').hidden = on || !shown.length;
+    marks();
+  }
+  // there even with nothing saved: the 3D rooms also show DreamClay's sculptures
+  $('walk').addEventListener('click', () => { location.href = 'walk.html' + location.search; });
+  $('pick').addEventListener('click', () => { pickMode(true); history.pushState({ art: 1 }, ''); });
+  $('cancel').addEventListener('click', () => history.back());
+  $('every').addEventListener('click', () => {
+    if (chosen.size === shown.length) chosen.clear(); else shown.forEach((i) => chosen.add(i));
+    marks();
+  });
+  $('delPicks').addEventListener('click', () => ask([...chosen]));
+
+  // Ask once, saying exactly what would go: these are the real files on the tablet.
+  function ask(list) {
+    deleting = list;
+    // Some are the real thing in a game (a sculpture, a painting), not only a picture of it: those can't be worked on again
+    const one = list.length === 1, only = list[0], real = list.filter((i) => i.real), plain = (i) => !i.what && !moving(i), kinds = [...new Set(list.map((i) => i.what).filter(Boolean))];
+    const some = (n, word) => n ? n + ' ' + word + (n === 1 ? '' : 's') : '';
+    const and = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l.join('');
+    const movies = list.filter((i) => !i.what && moving(i)).length;
+    $('ask').querySelector('h2').textContent = one ? (only.real ? 'Delete the real ' + only.real + '?' : 'Delete this for good?') : 'Delete ' + list.length + ' for good?';
+    $('ask').querySelector('p').textContent = one
+      ? (only.real ? 'This is the ' + only.real + ' itself, not just a picture of it. It will be gone from ' + only.home + " too, and you can't get it back." : "You can't get it back.")
+      : and([some(list.filter(plain).length, 'picture'), some(movies, 'movie')].concat(kinds.map((k) => some(list.filter((i) => i.what === k).length, k))).filter(Boolean)) + " will go. You can't get them back."
+        + (real.length ? ' ' + (real.length === list.length ? 'They' : real.length + ' of them') + ' will be gone from ' + and([...new Set(real.map((i) => i.home))]) + ' too.' : '');
+    $('no').textContent = one ? 'KEEP IT' : 'KEEP THEM';
+    $('yes').textContent = one ? (only.real ? 'DELETE THE ' + only.real.toUpperCase() : 'DELETE IT') : 'DELETE THEM';
+    $('ask').hidden = false;
+    $('no').focus();
+  }
+
+  function clearStage() {
+    turn++;
+    if (gif) gif.close();
+    gif = null;
+    $('speed').hidden = true;
+    stage.querySelectorAll('img, video, canvas, .play, .note').forEach((e) => { if (e.pause) { e.pause(); e.removeAttribute('src'); e.load(); } e.remove(); });
+    if (blobUrl) URL.revokeObjectURL(blobUrl);
+    blobUrl = '';
+  }
+  function note(text) {
+    stage.querySelectorAll('.note').forEach((e) => e.remove());
+    if (!text) return;
+    const d = document.createElement('div'); d.className = 'note'; d.textContent = text; stage.append(d);
+  }
+  function showPicture(i, my) {
+    const img = document.createElement('img');
+    img.alt = i.name; img.onerror = () => { if (my === turn) { img.remove(); note("This picture won't open."); } };
+    MickleArt.full(i).then((u) => { if (my !== turn) return; img.src = u; stage.append(img); });
+  }
+  // plays by itself; a tap stops it and starts it again
+  function showGif(i, my) {
+    let sign = null;
+    MickleGif.moves(link('full', i)).then((yes) => yes ? MickleGif.open(link('full', i), () => {
+      if (!gif || !sign) return;
+      sign.hidden = gif.playing;
+      $('speed').textContent = '\u23F1 ' + gif.fps + ' FPS';
+    }) : null).catch(() => null).then((g) => {
+      if (my !== turn) { if (g) g.close(); return; }
+      if (!g) { showPicture(i, my); return; }
+      gif = g;
+      sign = document.createElement('span'); sign.className = 'play'; sign.hidden = g.playing;
+      g.canvas.setAttribute('role', 'img'); g.canvas.setAttribute('aria-label', i.name);
+      stage.append(g.canvas, sign);
+      $('speed').textContent = '\u23F1 ' + g.fps + ' FPS'; $('speed').hidden = false;
+    });
+  }
+  function toggleGif() { if (gif) { if (gif.playing) gif.pause(); else gif.play(); } }
+  function show(n) {
+    clearStage();
+    at = n;
+    const i = shown[n], my = turn;
+    $('prev').hidden = n <= 0; $('next').hidden = n >= shown.length - 1;
+    $('paint').hidden = i.movie; $('loop').hidden = !i.movie;
+    $('about').textContent = when(i) + '  ·  ' + (i.real ? i.real.toUpperCase() + ' in ' + i.home : (i.what ? i.what.toUpperCase() + '  ·  ' : '') + i.name);
+    if (!i.movie) {
+      if (MickleGif.is(i)) { showGif(i, my); return; }
+      showPicture(i, my);
+      return;
+    }
+    note('Opening your movie...');
+    // the whole file is read first, because the app can't hand a video over in pieces
+    fetch(link('full', i)).then((r) => { if (!r.ok) throw new Error(r.status); return r.blob(); }).then((b) => {
+      if (my !== turn) return;
+      const v = document.createElement('video');
+      v.loop = looping(); v.controls = true; v.playsInline = true; v.setAttribute('controlslist', 'nodownload nofullscreen noremoteplayback'); v.disablePictureInPicture = true;
+      v.onerror = () => { if (my === turn) { v.remove(); note("This movie won't play."); } };
+      v.addEventListener('loadedmetadata', () => {
+        note('');
+        const go = () => { const p = v.play(); if (p) p.catch(() => {}); };
+        if (isFinite(v.duration)) { go(); return; }
+        // some recordings don't say how long they are until you jump past the end
+        v.addEventListener('durationchange', () => { v.currentTime = 0; go(); }, { once: true });
+        v.currentTime = 1e7;
+      }, { once: true });
+      blobUrl = URL.createObjectURL(b);
+      v.src = blobUrl;
+      stage.append(v);
+    }).catch(() => { if (my === turn) note("This movie won't open."); });
+  }
+  function open(n) {
+    viewer.hidden = false;
+    show(n);
+    history.pushState({ art: 1 }, '');     // the tablet's back button closes the picture first
+    $('close').focus({ preventScroll: true });
+  }
+  function closed() {
+    $('ask').hidden = true;
+    if (picking) { pickMode(false); return; }
+    if (viewer.hidden) return;
+    clearStage();
+    viewer.hidden = true;
+    const b = $('grid').children[at];
+    if (b) b.focus();
+  }
+  window.addEventListener('popstate', closed);
+  $('close').addEventListener('click', () => history.back());
+  const step = (d) => { if (shown[at + d]) show(at + d); };
+  $('prev').addEventListener('click', () => step(-1));
+  $('next').addEventListener('click', () => step(1));
+
+  // swipe sideways to turn, except on a movie's own controls
+  let x0 = null;
+  stage.addEventListener('pointerdown', (e) => { x0 = e.target.tagName === 'BUTTON' || e.target.tagName === 'VIDEO' ? null : e.clientX; });
+  stage.addEventListener('pointerup', (e) => {
+    if (x0 !== null) { const d = e.clientX - x0; if (Math.abs(d) > 60) step(d < 0 ? 1 : -1); else if (Math.abs(d) < 12) toggleGif(); }
+    x0 = null;
+  });
+
+  // movies: over and over, or once. The 3D rooms read the same setting
+  function looping() { try { return localStorage.getItem('myArt.loop') === '1'; } catch (e) { return false; } }
+  $('loop').setAttribute('aria-pressed', looping());
+  $('loop').addEventListener('click', () => {
+    const on = $('loop').getAttribute('aria-pressed') !== 'true', v = stage.querySelector('video');
+    try { localStorage.setItem('myArt.loop', on ? '1' : '0'); } catch (e) { /* full: it still works for this movie */ }
+    $('loop').setAttribute('aria-pressed', on);
+    if (!v) return;
+    const over = v.ended;                    // a movie that loops never counts as ended
+    v.loop = on;
+    if (on && over) { v.currentTime = 0; v.play().catch(() => {}); }
+  });
+  $('speed').addEventListener('click', () => { if (gif) gif.speed(); });
+  // DreamCanvas paints on a copy: this file stays as it is
+  $('paint').addEventListener('click', () => MickleArt.full(shown[at], true).then(MickleArt.paint));
+  $('del').addEventListener('click', () => ask([shown[at]]));
+  $('no').addEventListener('click', () => { $('ask').hidden = true; });
+  $('yes').addEventListener('click', async () => {
+    $('ask').hidden = true;
+    if (!picking) clearStage();
+    const gone = [];
+    for (const i of deleting) if (await MickleArt.remove(i)) gone.push(i);
+    const left = deleting.length - gone.length;
+    all = all.filter((i) => !gone.includes(i));
+    if (picking) {
+      draw();
+      if (!left) { history.back(); return; }
+      $('count').textContent = left + " couldn't be deleted";    // they stay chosen
+    } else if (left) {
+      note("That couldn't be deleted.");
+    } else {
+      draw();
+      if (shown.length) show(Math.min(at, shown.length - 1)); else history.back();
+    }
+  });
+
+  $('kinds').addEventListener('click', (e) => {
+    if (!e.target.dataset.kind) return;
+    kind = e.target.dataset.kind;
+    $('kinds').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === e.target));
+    draw();
+  });
+  $('kinds').hidden = !window.MickleNative;
+  const leave = () => { if (window.parent !== window) window.parent.postMessage({ mc: 'back' }, '*'); else location.href = '../launcher/index.html'; };
+  // opened from a game's save card: the game is still there underneath
+  if (/[?&]over=game/.test(location.search)) $('back').textContent = '\u2190 KEEP MAKING';
+  $('back').addEventListener('click', leave);
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (!$('ask').hidden) $('ask').hidden = true; else if (!viewer.hidden || picking) history.back(); else leave(); }
+    else if (!viewer.hidden && $('ask').hidden && e.key === 'ArrowLeft') step(-1);
+    else if (!viewer.hidden && $('ask').hidden && e.key === 'ArrowRight') step(1);
+    else if (!viewer.hidden && $('ask').hidden && e.key === ' ' && e.target.tagName !== 'BUTTON') toggleGif();
+  });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { stage.querySelectorAll('video').forEach((v) => v.pause()); if (gif) gif.pause(); } });
+  load();
+})();
+</script>
+</body>
+</html>
