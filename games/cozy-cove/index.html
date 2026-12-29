@@ -381,7 +381,7 @@
   .inew .plus { font-size: 2.6em; line-height: 1; color: #ff9d3c; }
   #ui button.wide { flex-direction: row; padding: 0.55em 1.4em; margin-top: 0.8em; font-size: 0.85em; letter-spacing: 0.08em; display: inline-flex; }
   .ppanel { width: min(94%, 34em); }
-  .ppanel img { width: 100%; border-radius: 0.5em; border: 0.5em solid #fff; box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.25); transform: rotate(-1.5deg); }
+  .ppanel img { max-width: 100%; max-height: 52vh; border-radius: 0.5em; border: 0.5em solid #fff; box-shadow: 0 0.2em 0.6em rgba(0, 0, 0, 0.25); transform: rotate(-1.5deg); }
   .ppanel p { margin: 0.6em 0 0; letter-spacing: 0.08em; }
   .prow { display: flex; gap: 0.6em; justify-content: center; flex-wrap: wrap; }
 
@@ -534,6 +534,7 @@
             <img id="photoImg" alt="Your picture">
             <p>SNAP! HERE'S YOUR ISLAND.</p>
             <div class="prow">
+              <button id="photoKeep" type="button" class="wide">SAVE TO GALLERY</button>
               <button id="photoSave" type="button" class="wide">SAVE TO DEVICE</button>
               <button id="photoClose" type="button" class="wide">CLOSE</button>
             </div>
@@ -572,11 +573,13 @@
       <span>CONTROLLER: A BUILD, B DIG, LB/RB TOOL, X COLOR, Y NIGHT.</span>
     </div>
   </div>
+  <script src="../../shared/gallery.js"></script>
+  <script src="../../shared/keep.js?v=2"></script>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/three.min.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/scores.js"></script>
-  <script src="../../shared/menu.js" data-at="0,0" data-portrait="fill"></script>
-  <script src="game.js?v=6"></script>
+  <script src="../../shared/menu.js?v=2" data-at="0,0" data-portrait="fill"></script>
+  <script src="game.js?v=7"></script>
 </body>
 </html>

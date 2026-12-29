@@ -21,7 +21,10 @@
       info: (e) => ({ name: e.name, moves: e.anim ? (e.anim.frames || e.anim.imgs || []).length : 0 }) },
     { home: 'DOODLEPHONE', real: 'book', key: 'doodlePhone.books', pic: firstPic,
       info: (b) => ({ title: b.pages[0] && b.pages[0].type === 'words' ? b.pages[0].text : b.starter + "'s book", starter: b.starter, n: b.pages.length }) },
-    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode }), clay: true }
+    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode }), clay: true },
+    // photos these two take, kept only for the Gallery. The file's name has the photo's time in it
+    { home: 'DREAMSCAPE', real: 'photo', only: true, key: 'dreamscape.photos', file: /^dreamscape-(\d{13})\./i, pic: (e) => e.img },
+    { home: 'COZY COVE', real: 'photo', only: true, key: 'cozyCove.photos', file: /^cozy-cove-(\d{13})\./i, pic: (e) => e.img, info: (e) => ({ title: e.title }) }
   ];
   GAMES.forEach((g) => { g.shelf = MickleKeep.open(g.key, { picture: g.pic, info: g.info, paper: g.paper }); });
 
@@ -117,7 +120,7 @@
     files.forEach((f) => { if (f.twin) { f.home = f.twin.home; f.clay = f.twin.clay; } });
     files.concat(kept).forEach((i) => { 
       const g = i.game || (i.twin && i.twin.game), by = g || GAMES.find((g) => g.file && g.file.test(i.name || ''));
-      i.real = g ? g.real : '';
+      i.real = g && !g.only ? g.real : '';
       i.what = i.real || (by && !i.movie ? (by.clay ? 'sculpture photo' : by.real) : '');       // a painting is a painting, also an earlier version that's only on the tablet
     });
     return files.filter((f) => !f.extra).concat(kept).sort((a, b) => b.time - a.time);
@@ -128,12 +131,12 @@
     return i.twin ? i.twin.game.shelf.remove(i.twin.id) : true;
   }
 
-  // DreamCanvas takes this page's place, so going back comes back here. In the app the top page hands it over
-  // (app-bridge.js); on the website the picture waits in sessionStorage, which only this tab can see.
+  // DreamCanvas takes this page's place, so going back comes back here. The page on top hands it over
+  // (shared/gallery.js); without one the picture waits in sessionStorage, which only this tab can see.
   function paint(url) {
-    let app = null;
-    try { app = window.top.MicklePaint; } catch (e) { /* someone else's page is on top */ }
-    if (app) { app(window, url); return; }
+    let top = null;
+    try { top = window.top.MickleGallery; } catch (e) { /* someone else's page is on top */ }
+    if (top) { top.paint(window, url); return; }
     try { sessionStorage.setItem('dreamCanvas.handed', url); } catch (e) { /* too big: DreamCanvas says it won't open */ }
     location.replace('../games/dreamcanvas/index.html?picture=handed');
   }

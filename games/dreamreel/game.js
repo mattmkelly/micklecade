@@ -362,6 +362,10 @@
   // may not have one), so say so instead of doing nothing.
   var pickWatch = 0, pickLeft = false;
   function pageLeft() { pickLeft = true; }
+  // off to the Gallery: a movie being made or filmed can't wait, one that's playing can
+  window.addEventListener('micklegallery', function (e) {
+    if (exporting || camOpen()) { e.preventDefault(); toast('FINISH THIS FIRST', 2500); } else if (playing) stopPlay();
+  });
   document.addEventListener('visibilitychange', function () { if (document.hidden) pageLeft(); });
   window.addEventListener('blur', pageLeft);
   $('#file').addEventListener('click', function () {
@@ -1546,6 +1550,7 @@
     box.appendChild(r);
     var b = el('div', 'btnRow');
     b.appendChild(button('SAVE A PICTURE', 'gold', savePicture));
+    b.appendChild(button('GALLERY', '', function () { MickleGallery.open(); }));
     b.appendChild(button('START OVER', 'red', confirmStartOver));
     box.appendChild(b);
   }
@@ -2541,6 +2546,7 @@
       v,
       btnRow([
         button(canShareFile(blob, name) ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE', 'gold', function () { saveFile(blob, name); }),
+        button('SEE GALLERY', '', function () { v.pause(); MickleGallery.open(); }),
         button('BACK TO EDITING', '', function () { v.pause(); URL.revokeObjectURL(v.src); hideSheet(); })
       ]),
       el('p', null, canShareFile(blob, name) ? 'Then tap SAVE VIDEO in the list that pops up.'

@@ -689,7 +689,11 @@
     const hangAll = (list, items) => list.forEach((R, k) => {      // as evenly as the walls allow, newest first
       hangOn(R, items.splice(0, Math.min(R.places.walk.length, Math.max(Math.ceil(items.length / (list.length - k)), items.length - holds(list.slice(k + 1))))));
     });
-    const put1 = (R, x, d, item) => R.stands.push(Object.assign({ kind: 'clay', room: R, item }, out(R, x, d)));
+    const put1 = (R, x, d, item) => {
+      const s = Object.assign({ kind: 'clay', room: R, item }, out(R, x, d));
+      if (R.kind === 'garden') { const path = out(R, 0, d); s.face = Math.atan2(path.x - s.x, path.z - s.z); }     // the way it looks: at the path
+      R.stands.push(s);
+    };
     const grown = (stage) => TOUR.filter((q) => q[3] <= stage).map((q) => q[0] + ',' + q[1]);
     const stageFor = (want, spare) => { let k = 0; while (k < 4 && grown(k).length - spare < want) k++; return k; };
 
@@ -1093,23 +1097,30 @@
     const d = new Shape(), disc = (r, y) => d.quad([[-r, y, -r], [r, y, -r], [r, y, r], [-r, y, r]], [1, 1, 1], SHADE);
     disc(1.15, 0.02); disc(0.56, STAND + 0.02);
     s.group.add(new THREE.Mesh(p.done(), painted), new THREE.Mesh(d.done(), softMat));
-    [0, Math.PI].forEach((a) => {
+    [s.face || 0, (s.face || 0) + Math.PI].forEach((a) => {
       const tag = label(when(s.item.at), 0.62, '#3b2c20', '#ffe9b8');
       tag.position.set(Math.sin(a) * (ROUND + 0.02), STAND * 0.6, Math.cos(a) * (ROUND + 0.02)); tag.rotation.y = a;
       s.group.add(tag);
     });
   }
+  // which way a sculpture or monster looks in DreamClay, as a turn about the upright: its body's own front, however it was turned
+  function front(data) {
+    const body = (data.groups || []).find((g) => g.kind === 'body'), [x, y, z, w] = (body ? body.bq : data.sf && data.sf.bq) || [0, 0, 0, 1];
+    return Math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y));
+  }
   async function sculpt(s) {
     const g = s.group, data = await s.item.get();
     if (!data || s.group !== g) return;
     s.look = data.look || 0;
+    s.turn = s.face == null ? 0 : s.face - front(data);
     s.data = data;
     tune();
   }
+  const UP = new THREE.Vector3(0, 1, 0);
   function put(s, m, cells) {
     if (!s.fit) { s.fit = { k: Math.min(1.75 / m.tall, 0.95 / m.wide), foot: m.foot }; s.tall = m.tall * s.fit.k; }
     const mesh = meshOf(m, s.look), { k, foot } = s.fit, old = s.mesh;
-    mesh.scale.setScalar(k); mesh.position.set(-foot[0] * k, STAND - foot[1] * k, -foot[2] * k);
+    mesh.scale.setScalar(k); mesh.position.set(-foot[0] * k, STAND - foot[1] * k, -foot[2] * k).applyAxisAngle(UP, s.turn); mesh.rotation.y = s.turn;
     s.group.add(mesh);
     s.mesh = mesh; s.cells = cells;
     if (old) { s.group.remove(old); old.geometry.dispose(); }
@@ -1382,7 +1393,7 @@
   function arrive() {
     const s = focus;
     if (s.kind === 'clay') {
-      const R = 2.65, a = Math.hypot(me.x - s.x, me.z - s.z) < 6 ? Math.atan2(me.x - s.x, me.z - s.z) : 0.35;
+      const R = 2.65, a = s.face != null ? s.face + 0.35 : Math.hypot(me.x - s.x, me.z - s.z) < 6 ? Math.atan2(me.x - s.x, me.z - s.z) : 0.35;
       if (orbit) return;
       const y = 1.75, look = STAND + (s.tall || 1.6) / 2;
       go(keepOut({ x: s.x + Math.sin(a) * R, z: s.z + Math.cos(a) * R, y }), a, Math.atan2(look - y, R), () => { orbit = { s, a, R, y, look, spin: 0 }; });

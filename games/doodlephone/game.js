@@ -147,6 +147,7 @@
           <button class="go blue nav" data-act="books" type="button">📚 MY BOOKS</button>
           <button class="go gold nav" data-act="howto" type="button">❓ HOW TO PLAY</button>
         </div>
+        <button class="go pink nav" data-act="seegallery" type="button">🖼️ GALLERY</button>
       </div></div>`);
     const btn = screen.querySelector('[data-act="books"]');
     shelf.list().then((b) => { if (b.length && btn.isConnected) btn.textContent = '📚 MY BOOKS (' + b.length + ')'; });
@@ -432,9 +433,10 @@
 
   function fmtTime(s) { return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
   function startTimer(secs) {
-    const end = Date.now() + secs * 1000;
-    let last = secs;
+    let end = Date.now() + secs * 1000, last = secs, seen = Date.now();
     timerId = setInterval(() => {
+      if (MickleGallery.isOpen()) end += Date.now() - seen;      // looking at the Gallery doesn't use up the time
+      seen = Date.now();
       const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
       const el = document.getElementById('timer'); if (!el) return stopTimer();
       if (left !== last) { last = left; el.textContent = fmtTime(left); el.classList.toggle('low', left <= 10); if (left <= 5 && left > 0) sfx.tick(); }
@@ -622,6 +624,7 @@
       case 'title': sfx.tap(); return goTitle();
       case 'setup': sfx.tap(); return goSetup();
       case 'howto': sfx.tap(); return openHowto();
+      case 'seegallery': sfx.tap(); return MickleGallery.open();
       case 'books': sfx.tap(); return goBooks();
       case 'add': { const b = document.getElementById('namebox'); return addPlayer(b && b.value); }
       case 'quick': return addPlayer(el.dataset.n);

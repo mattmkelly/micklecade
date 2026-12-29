@@ -1266,6 +1266,7 @@
       '<div class="row2"><button class="go nav" data-act="rooms">LESSONS</button><button class="go teal nav" data-act="pixel">PIXEL ART</button></div>' +
       '<div class="row2"><button class="go blue nav" data-act="free">FREE DRAW</button><button class="go pink nav" data-act="flipfree">FLIPBOOK</button></div>' +
       '<div class="row2"><button class="go purple nav" data-act="book">MY SKETCHBOOK</button><button class="go gold nav" data-act="canvas">DREAMCANVAS</button></div>' +
+      '<button class="go blue nav" data-act="seegallery">GALLERY</button>' +
       '</div></div>');
     // the easel on the title draws Shape Zoo pictures step by step, forever
     const cv = screen.querySelector('.title-art canvas');
@@ -1626,6 +1627,7 @@
     if (a !== 'yes') click();
     switch (a) {
       case 'title': goTitle(); break;
+      case 'seegallery': closeSheet(); MickleGallery.open(); break;
       case 'rooms': goRooms(); break;
       case 'room': goRoom(id); break;
       case 'lesson': goLesson(id, b && b.dataset.fresh === '1'); break;

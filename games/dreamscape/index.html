@@ -203,7 +203,7 @@
     border-radius: 0.6em; line-height: 0;
   }
   #photo { display: block; background: #000; box-shadow: 0 0 0 0.35em #2a1b05, inset 0 0 2em #000; }
-  #drBtns { display: flex; gap: 2em; }
+  #drBtns { display: flex; flex-wrap: wrap; justify-content: center; gap: 2em; }
   #drBtns button { font-family: inherit; border: 0; cursor: pointer; padding: 0.7em 1.4em; border-radius: 0.8em; font-size: 2.6em; font-weight: bold; letter-spacing: 0.1em; color: #3b2a08;
     background: linear-gradient(#f0d58a, #b98a2e 55%, #8c651c); box-shadow: 0 0.2em 0.35em rgba(0, 0, 0, 0.7), inset 0 0.08em 0 rgba(255, 255, 255, 0.6); text-shadow: 0 0.05em 0 rgba(255, 255, 255, 0.4); }
   #drBtns button:active { transform: translateY(0.1em); }
@@ -261,7 +261,7 @@
       </div>
       <div id="darkroom" hidden>
         <div id="frame"><canvas id="photo"></canvas></div>
-        <div id="drBtns"><button id="savePic">SAVE PICTURE</button><button id="backPic">BACK</button></div>
+        <div id="drBtns"><button id="keepPic">SAVE TO GALLERY</button><button id="savePic">SAVE TO DEVICE</button><button id="backPic">BACK</button></div>
       </div>
     </div>
     <div id="hint">
@@ -272,10 +272,12 @@
       <span>RENDER makes a finished picture you can save. H hides the console.</span>
     </div>
   </div>
+  <script src="../../shared/gallery.js"></script>
+  <script src="../../shared/keep.js?v=2"></script>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/three.min.js"></script>
   <script src="../../shared/gamepad.js"></script>
-  <script src="../../shared/menu.js" data-at="0,0" data-portrait="fill"></script>
-  <script src="game.js?v=2"></script>
+  <script src="../../shared/menu.js?v=2" data-at="0,0" data-portrait="fill"></script>
+  <script src="game.js?v=3"></script>
 </body>
 </html>

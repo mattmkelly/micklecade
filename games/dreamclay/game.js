@@ -709,11 +709,12 @@
       '<div class="tagline">Squish it, blob it, make a monster!</div>' +
       '<button class="go orange nav" data-a="sculpt">SCULPT<small>Squishy shapes that melt together</small></button>' +
       '<button class="go nav" data-a="monster">MONSTER MAKER<small>Eyes, horns, arms, legs... and ALIVE!</small></button>' +
-      '<button class="go blue nav" data-a="gallery">MY CLAY<small>Things you saved</small></button>';
+      '<button class="go blue nav" data-a="gallery">MY CLAY<small>Things you saved</small></button>' +
+      '<button class="go purple nav" data-a="seegallery">GALLERY<small>All your art, in one place</small></button>';
     col.addEventListener('click', (e) => {
       const b = e.target.closest('[data-a]'); if (!b) return;
       sfx.click();
-      if (b.dataset.a === 'gallery') goGallery(); else goStudio(b.dataset.a);
+      if (b.dataset.a === 'seegallery') MickleGallery.open(); else if (b.dataset.a === 'gallery') goGallery(); else goStudio(b.dataset.a);
     });
     wrap.appendChild(col);
     if (!E.ok) { const m = document.createElement('div'); m.className = 'nogl'; m.textContent = 'This device can\'t make 3D clay pictures, sorry! (No WebGL.)'; wrap.appendChild(m); }
@@ -1234,8 +1235,9 @@
     ST.galId = entry.id; saveNow();
     sfx.pop();
     openSheet('<h2>' + (old ? 'YOUR CLAY IS UPDATED!' : 'SAVED TO MY CLAY!') + '</h2><img src="' + img + '" alt="">' +
-      '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button>' + (old ? '<button class="go orange nav" data-s="old">KEEP THE OLD ONE TOO</button>' : '') + '<button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button></div>', (s, b) => {
-      if (s === 'old') { b.remove(); shelf.saveOld(old).then((ok) => toast(ok ? 'Both are in MY CLAY!' : 'This tablet is full, so the old one could not be kept.', 3000)); }
+      '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button>' + (old ? '<button class="go orange nav" data-s="old">KEEP THE OLD ONE TOO</button>' : '') + '<button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button><button class="go purple nav" data-s="seegallery">SEE GALLERY</button></div>', (s, b) => {
+      if (s === 'seegallery') { closeSheet(); MickleGallery.open(); }
+      else if (s === 'old') { b.remove(); shelf.saveOld(old).then((ok) => toast(ok ? 'Both are in MY CLAY!' : 'This tablet is full, so the old one could not be kept.', 3000)); }
       else if (s === 'ok') closeSheet();
       else if (s === 'gallery') goGallery();
       else if (s === 'device') toDevice();
