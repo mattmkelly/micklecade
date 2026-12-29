@@ -1,12 +1,13 @@
 // DreamClay: squishy 3D clay made of signed distance fields. Two studios share one engine:
 //   SCULPT        -- stick balls, blocks, noodles, donuts, cans and cones together; they melt into each other.
 //   MONSTER MAKER -- pick a body, stick on eyes, mouths, horns, arms, legs, tails and hats; ALIVE makes it wiggle.
-// clay.js draws (window.DreamClayEngine), parts.js is the shelf (window.DreamClayParts), this file is the rest.
+// clay.js draws (window.DreamClayEngine), parts.js is the shelf (window.DreamClayParts), gizmo.js is the
+// move / rotate / scale handles (window.DreamClayGizmo), this file is the rest.
 // No score -- it's an art toy.
 (function () {
   'use strict';
-  const E = window.DreamClayEngine, PARTS = window.DreamClayParts;
-  const V = E.V, Q = E.Q, ID = [0, 0, 0, 1];
+  const E = window.DreamClayEngine, PARTS = window.DreamClayParts, GIZ = window.DreamClayGizmo;
+  const V = E.V, Q = E.Q, M = E.mirror, ID = [0, 0, 0, 1];
   const stage = document.getElementById('stage');
   const screen = document.getElementById('screen');
   const PREF_KEY = 'dreamClay.save', GAL_KEY = 'dreamClay.gallery';
@@ -54,12 +55,14 @@
   const ST = {
     screen: 'title', mode: 'sculpt',
     groups: [], sel: -1,
-    cat: 'body', scoop: false, mirror: !!pref.mirror, squishMode: 'pull', squishSize: 2, moveAll: false,
+    cat: 'body', scoop: false, mirror: M.axes(pref.mirror), squishMode: 'pull', squishSize: 2, moveAll: false,
     // Sculpt's mirror line, carried along when MOVE ALL moves the whole sculpture
     sframe: { kind: 'frame', pivot: [0, 0, 0], bq: [0, 0, 0, 1], n: [0, 0, 1], shapes: [] },
     color: typeof pref.color === 'number' ? pref.color : 1,
     look: typeof pref.look === 'number' ? pref.look : 0,
     bg: typeof pref.bg === 'number' ? pref.bg : 0,
+    // the handles: which tool ('' = put away) and which way they point
+    tool: typeof pref.tool === 'string' ? pref.tool : 'move', space: pref.space || 'world',
     jiggle: false, alive: !!pref.alive,
     undo: [], redo: [], galId: null,
     cam: defaultCam()
@@ -126,7 +129,7 @@
   // group: { id, kind: 'free'|'body'|'part'|'ghost', part, cat, mirror, color, follow, pivot, n, shapes:[...] }
   // shape: { t, p, s, q, c ('main'|'dark'|'#hex'), k, carve, round, role, ec }
   function newGroup(o) {
-    return Object.assign({ id: nextId++, kind: 'free', part: '', cat: '', mirror: false, color: curHex(), follow: false, pivot: [0, 0, 0], n: [0, 0, 1], shapes: [] }, o);
+    return Object.assign({ id: nextId++, kind: 'free', part: '', cat: '', mirror: '', color: curHex(), follow: false, pivot: [0, 0, 0], n: [0, 0, 1], shapes: [] }, o);
   }
   const bodyG = () => ST.groups.find((g) => g.kind === 'body');
   const groupById = (id) => ST.groups.find((g) => g.id === id);
@@ -138,12 +141,9 @@
   function resetSframe() { ST.sframe = { kind: 'frame', pivot: [0, 0, 0], bq: ID.slice(), n: [0, 0, 1], shapes: [] }; }
   const allMode = () => ST.mode === 'sculpt' && ST.moveAll;
   const toL = (F, p) => Q.rot(Q.conj(F.q), V.sub(p, F.o));
-  const toW = (F, l) => V.add(F.o, Q.rot(F.q, l));
-  const flipPt = (F, p) => { const l = toL(F, p); return toW(F, [-l[0], l[1], l[2]]); };
-  const flipDir = (F, d) => { const l = Q.rot(Q.conj(F.q), d); return Q.rot(F.q, [-l[0], l[1], l[2]]); };
-  function flipQ(F, q) { const l = Q.mul(Q.conj(F.q), q); return Q.norm(Q.mul(F.q, [l[0], -l[1], -l[2], l[3]])); }
-  function mirrored(g, F) { return g.mirror && Math.abs(toL(F || mframe(), g.pivot)[0]) > 0.05; }
-  function slots(g) { return g.shapes.length * (mirrored(g) ? 2 : 1); }
+  const LEFT = [0];   // the side across the X plane, where the other eye goes
+  const sidesOf = (g, F) => M.sides(g.mirror, F || mframe(), g.pivot);
+  function slots(g) { return g.shapes.length * sidesOf(g).length; }
   function usedSlots() { return ST.groups.reduce((n, g) => n + (g.kind === 'ghost' ? 0 : slots(g)), 0); }
 
   function moveGroup(g, d) {
@@ -155,18 +155,43 @@
     g.pivot = sc(g.pivot);
     g.shapes.forEach((s) => { s.p = sc(s.p); if (s.ec) s.ec = sc(s.ec); s.s = s.s.map((v) => Math.max(0.012, Math.min(4, v * f))); s.k = Math.max(0.002, s.k * f); });
   }
+  // stretch along one direction. Balls and blocks can go any shape; the round ones stay round and get fatter
+  function stretchGroup(g, f, axis, about) {
+    const st = (v) => V.add(v, V.mul(axis, V.dot(v, axis) * (f - 1))), at = (p) => V.add(about, st(V.sub(p, about)));
+    g.pivot = at(g.pivot);
+    g.shapes.forEach((s) => {
+      s.p = at(s.p); if (s.ec) s.ec = at(s.ec);
+      const k = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map((u) => V.len(st(Q.rot(s.q, u))));
+      const round = Math.abs(Math.log(k[0])) > Math.abs(Math.log(k[2])) ? k[0] : k[2];
+      const m = s.t === 'ball' || s.t === 'block' ? k : s.t === 'donut' ? [round, k[1], k[1]] : [round, k[1], round];
+      s.s = s.s.map((v, i) => Math.max(0.012, Math.min(4, v * m[i])));
+    });
+  }
   function rotateGroup(g, q, about) {
     const rt = (v) => V.add(about, Q.rot(q, V.sub(v, about)));
     g.pivot = rt(g.pivot); g.n = Q.rot(q, g.n);
     if (g.kind === 'body' || g.kind === 'frame') g.bq = Q.norm(Q.mul(q, g.bq || ID));
     g.shapes.forEach((s) => { s.p = rt(s.p); if (s.ec) s.ec = rt(s.ec); s.q = Q.norm(Q.mul(q, s.q)); });
   }
-  function reflectShapeData(s, F) {
-    F = F || mframe();
+  function reflectShapeData(s, F, side) {
     const o = Object.assign({}, s);
-    o.p = flipPt(F, s.p); o.q = flipQ(F, s.q);
-    if (s.ec) o.ec = flipPt(F, s.ec);
+    o.p = M.pt(F, s.p, side); o.q = M.quat(F, s.q, side);
+    if (s.ec) o.ec = M.pt(F, s.ec, side);
     return o;
+  }
+  // you touched a mirror copy: that one becomes the real one, so it follows your finger. Looks just the same
+  function takeSide(g, side) {
+    const F = mframe();
+    g.shapes = g.shapes.map((s) => reflectShapeData(s, F, side));
+    g.pivot = M.pt(F, g.pivot, side); g.n = M.dir(F, g.n, side);
+  }
+  // which way a group itself is turned (LOCAL). Parts don't store it: their first plain shape, minus the tilt it has on the shelf
+  function turnOf(g) {
+    if (g.kind === 'body' || g.kind === 'frame') return g.bq || ID;
+    const def = PARTS.BY[g.part];
+    if (!def || def.shapes.length !== g.shapes.length) return g.shapes[0].q;
+    const i = Math.max(0, def.shapes.findIndex((s) => !s.r || (!s.r[1] && !s.r[2])));
+    return Q.norm(Q.mul(g.shapes[i].q, Q.conj(Q.euler.apply(null, def.shapes[i].r || [0, 0, 0]))));
   }
   function copyShapes(list) { return list.map((s) => Object.assign({}, s, { p: s.p.slice(), s: s.s.slice(), q: s.q.slice(), ec: s.ec ? s.ec.slice() : undefined })); }
   // the groups a gesture moves: in Monster Maker the body carries the whole monster
@@ -309,18 +334,18 @@
       if (!anim && g.kind === 'ghost') continue;
       const A = anim ? groupAnim(g, t) : null;
       if (A && A.f < 0.03) continue;
-      const base = colOf(g), mir = mirrored(g, MF), sel = g.id === ST.sel || (ST.sel >= 0 && allMode() && live(g));
-      for (let side = 0; side < (mir ? 2 : 1); side++) {
+      const base = colOf(g), sel = g.id === ST.sel || (ST.sel >= 0 && allMode() && live(g));
+      for (const side of sidesOf(g, MF)) {
         for (const sh of g.shapes) {
           let r = { p: sh.p, q: sh.q, s: sh.s, k: sh.k, ec: sh.ec };
-          if (T && sh.role === 'pupil' && sh.ec) { const L = lookPupil(sh, side ? flipPt(MF, T) : T); r.p = L.p; r.q = L.q; }
+          if (T && sh.role === 'pupil' && sh.ec) { const L = lookPupil(sh, side.length ? M.pt(MF, T, side) : T); r.p = L.p; r.q = L.q; }
           if (anim && ST.alive && sh.role === 'spin') r.q = Q.mul(Q.axis([0, 1, 0], t * 9), r.q);
           r = xf(r, A);
-          if (side) r = reflectShapeData(r, MF);
+          if (side.length) r = reflectShapeData(r, MF, side);
           if (HEAD) r = { p: V.add(HEAD.about, Q.rot(HEAD.q, V.sub(r.p, HEAD.about))), q: Q.mul(HEAD.q, r.q), s: r.s, k: r.k, ec: r.ec };
           if (BOB) r = xf(r, BOB);
           if (WK) r = { p: V.add(V.add(WK.about, Q.rot(WK.q, V.sub(r.p, WK.about))), WK.add), q: Q.mul(WK.q, r.q), s: r.s, k: r.k, ec: r.ec };
-          out.push({ t: sh.t, p: r.p, s: r.s, q: r.q, k: r.k, col: resolveCol(sh.c, base), carve: sh.carve, round: sh.round, sel, gid: g.id });
+          out.push({ t: sh.t, p: r.p, s: r.s, q: r.q, k: r.k, col: resolveCol(sh.c, base), carve: sh.carve, round: sh.round, sel, gid: g.id, side });
         }
       }
     }
@@ -355,22 +380,23 @@
     ST.sel = -1;
     return true;
   }
+  const snap = () => { const s = serialize(); return JSON.stringify({ groups: s.groups, sf: s.sf }); };
   function pushUndo() {
-    ST.undo.push(JSON.stringify(serialize().groups));
+    ST.undo.push(snap());
     if (ST.undo.length > UNDO_MAX) ST.undo.shift();
     ST.redo.length = 0;
     updateTop();
   }
   function undo() {
     if (!ST.undo.length) { toast('Nothing to undo'); return; }
-    ST.redo.push(JSON.stringify(serialize().groups));
-    restore({ groups: JSON.parse(ST.undo.pop()) }, true);
+    ST.redo.push(snap());
+    restore(JSON.parse(ST.undo.pop()), true);
     sfx.squish(); changed(); renderSide(); updateTop();
   }
   function redo() {
     if (!ST.redo.length) return;
-    ST.undo.push(JSON.stringify(serialize().groups));
-    restore({ groups: JSON.parse(ST.redo.pop()) }, true);
+    ST.undo.push(snap());
+    restore(JSON.parse(ST.redo.pop()), true);
     sfx.squish(); changed(); renderSide(); updateTop();
   }
   let saveT = 0, warned = false;
@@ -384,7 +410,7 @@
       warned = true;
       toast('This tablet is out of room, so this clay may not be here next time. Delete some old ones in MY CLAY!', 6000);
     }
-    pref.look = ST.look; pref.bg = ST.bg; pref.color = ST.color; pref.mirror = ST.mirror; pref.alive = ST.alive;
+    pref.look = ST.look; pref.bg = ST.bg; pref.color = ST.color; pref.mirror = ST.mirror; pref.tool = ST.tool; pref.space = ST.space; pref.alive = ST.alive;
     storePref();
   }
 
@@ -431,13 +457,13 @@
     let at = hit.p.slice(), n = (hit.n || [0, 0, 1]).slice();
     const F = mframe(), lx = toL(F, at)[0];
     const left = def.pair && lx < -0.08, at0 = at.slice(), n0 = n.slice();
-    if (left) { at = flipPt(F, at); n = flipDir(F, n); }   // build it on the right, then flip, so both sides look the same
+    if (left) { at = M.pt(F, at, LEFT); n = M.dir(F, n, LEFT); }   // build it on the right, then flip, so both sides look the same
     const R = frameFor(def, n);
     const pc = partColor(def);
-    const g = newGroup({ kind: 'part', part: def.cat + '/' + def.id, cat: def.cat, mirror: !!def.pair && Math.abs(lx) > 0.08,
+    const g = newGroup({ kind: 'part', part: def.cat + '/' + def.id, cat: def.cat, mirror: def.pair && Math.abs(lx) > 0.08 ? 'x' : '',
       color: pc.color, follow: pc.follow, pivot: at, n });
     g.shapes = partShapes(def, at, R);
-    if (left) { g.shapes = g.shapes.map((s) => reflectShapeData(s, F)); g.pivot = at0; g.n = n0; }
+    if (left) { g.shapes = g.shapes.map((s) => reflectShapeData(s, F, LEFT)); g.pivot = at0; g.n = n0; }
     return g;
   }
   function makeFromKey(key, hit) {
@@ -488,8 +514,7 @@
   function pickSquish(key) { ST.squishSize = +key.split('/')[2] || 2; sfx.click(); renderShelf(); squishHint(); }
   function newSquish(at, n) {
     const b = bodyG(); if (!b) return null;
-    const lx = toL(mframe(), at)[0];
-    const g = newGroup({ kind: 'part', part: 'squish/' + ST.squishMode, cat: 'squish', mirror: ST.mirror && Math.abs(lx) > 0.08,
+    const g = newGroup({ kind: 'part', part: 'squish/' + ST.squishMode, cat: 'squish', mirror: ST.mirror,
       color: b.color, follow: true, pivot: at.slice(), n: n.slice() });
     g.squish = { mode: ST.squishMode, r: SQUISH_SIZES[ST.squishSize - 1][1] };
     g.shapes = [{ t: 'ball', p: at.slice(), s: [0.1, 0.1, 0.1], q: ID.slice(), c: 'main', k: 0.05, carve: g.squish.mode === 'push', round: 0 }];
@@ -719,7 +744,7 @@
   function goStudio(mode) {
     closeSheet();
     ST.mode = mode; ST.screen = 'studio'; cur = { name: 'studio' };
-    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false; ST.moveAll = false; resetWalk(); walk.camSave = null;
+    ST.undo.length = 0; ST.redo.length = 0; ST.sel = -1; ST.jiggle = false; ST.scoop = false; ST.alive = false; ST.moveAll = false; mirrorShow.until = 0; resetWalk(); walk.camSave = null;
     if (mode === 'monster' && MONSTER_TABS.indexOf(ST.cat) < 0) ST.cat = 'body';
     const saved = load(SCENE_KEY[mode]);
     if (saved && restore(saved)) { ST.galId = saved.galId || null; ST.groups.forEach((g) => { g.born = now() + 0.05; }); changed(); }
@@ -744,9 +769,11 @@
       spinl: '<path d="M19 12a7 7 0 1 1-2.1-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M17.5 2.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
       spinr: '<path d="M5 12a7 7 0 1 0 2.1-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M6.5 2.5v5h5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
       tip: '<path d="M12 19a7 7 0 1 1 5-2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M21 13.5l-4 3.5-2.5-4.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      tmove: '<path d="M12 3v18M3 12h18M9.5 5.5 12 3l2.5 2.5M9.5 18.5 12 21l2.5-2.5M5.5 9.5 3 12l2.5 2.5M18.5 9.5 21 12l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+      trotate: '<ellipse cx="12" cy="12" rx="9" ry="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/><ellipse cx="12" cy="12" rx="3.6" ry="9" fill="none" stroke="currentColor" stroke-width="2.2"/>',
+      tscale: '<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5" fill="currentColor"/><path d="M12 12l7.5-7.5M13.5 4.5h6v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
       copy: '<rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M5 15V6a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
       del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
-      mirror: '<path d="M12 3v18" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2"/><path d="M9 7 3 12l6 5zM15 7l6 5-6 5z" fill="currentColor"/>',
       scoop: '<path d="M4 9a8 8 0 0 0 16 0z" fill="currentColor"/>',
       done: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
       dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.7" fill="currentColor"/>'
@@ -767,11 +794,15 @@
         '<button class="tb nav" data-t="new">' + svg('new') + 'NEW</button>' +
         '<button class="tb save nav" data-t="save">' + svg('save') + 'SAVE</button>' +
       '</div>' +
-      '<div class="view"><div class="vhint hide"></div></div>' +
+      '<div class="view"><canvas id="giz"></canvas><div class="gtools hide"></div><div class="gspace hide"></div><div class="vhint hide"></div></div>' +
       '<div class="side glass"></div>';
     screen.appendChild(st);
-    els = { st, shelf: st.querySelector('.shelf'), top: st.querySelector('.top'), view: st.querySelector('.view'), side: st.querySelector('.side'), vhint: st.querySelector('.vhint') };
-    els.view.insertBefore(cv, els.vhint);
+    els = { st, shelf: st.querySelector('.shelf'), top: st.querySelector('.top'), view: st.querySelector('.view'), side: st.querySelector('.side'), vhint: st.querySelector('.vhint'),
+      giz: st.querySelector('#giz'), gtools: st.querySelector('.gtools'), gspace: st.querySelector('.gspace') };
+    els.view.insertBefore(cv, els.giz);
+    // on touch, not on click: a browser drops the click of a tap that comes right after a drag
+    els.view.addEventListener('pointerdown', gizTap);
+    els.view.addEventListener('click', (e) => { if (e.detail === 0) gizTap(e); });   // keyboard / controller press
     els.top.addEventListener('click', (e) => { const b = e.target.closest('[data-t]'); if (b) { sfx.click(); topAct(b.dataset.t); } });
     els.side.addEventListener('click', sideClick);
     els.side.addEventListener('input', sideInput);
@@ -813,6 +844,11 @@
     clearTimeout(hint.t); hint.t = setTimeout(() => { if (els.vhint) els.vhint.classList.add('hide'); }, ms || 3500);
   }
 
+  // ---- mirror: any mix of X (side to side), Y (up and down) and Z (front and back)
+  const MIRROR_WORDS = { x: 'side to side', y: 'top to bottom', z: 'front to back' };
+  const flipAxis = (m, c) => 'xyz'.split('').filter((a) => (m.indexOf(a) >= 0) !== (a === c)).join('');
+  const mirrorSays = (m) => m.split('').map((c) => MIRROR_WORDS[c]).join(' and ');
+
   // ---- shelf
   let shelfCursor = 0;
   function renderShelf() {
@@ -828,7 +864,7 @@
     const sq = ST.mode === 'monster' && ST.cat === 'squish';
     html += '<div class="items">' + shelfItems().map((it, i) => '<button class="item nav' + (sq && i + 1 === ST.squishSize ? ' on' : '') + '" data-key="' + it.key + '" data-i="' + i + '">' + thumbHTML(it.key) + esc(it.name) + '</button>').join('') + '</div></div>';
     // ADD / SCOOP (or PULL / PUSH) and MIRROR sit under the list on their own, never scrolled away
-    const mirrorBtn = '<button class="tog nav' + (ST.mirror ? ' on' : '') + '" data-sw="mirror">MIRROR ' + (ST.mirror ? 'ON' : 'OFF') + '</button>';
+    const mirrorBtn = '<div class="mir"><span>MIRROR</span><div class="switch">' + 'xyz'.split('').map((c, i) => '<button class="nav' + (ST.mirror.indexOf(c) >= 0 ? ' on' : '') + '" data-sw="mirror" data-ax="' + c + '" style="--ax:' + GIZ.COLORS[i] + '" aria-label="Mirror ' + MIRROR_WORDS[c] + '">' + c.toUpperCase() + '</button>').join('') + '</div></div>';
     if (sq) {
       html += '<div class="stools"><div class="switch"><button class="nav' + (ST.squishMode === 'pull' ? ' on' : '') + '" data-sw="pull">PULL</button><button class="nav scoop' + (ST.squishMode === 'push' ? ' on' : '') + '" data-sw="push">PUSH</button></div>' + mirrorBtn + '</div>';
     } else if (ST.mode === 'sculpt' || ST.cat === 'clay') {
@@ -852,9 +888,9 @@
     if (sw) {
       sfx.click();
       if (sw.dataset.sw === 'pull' || sw.dataset.sw === 'push') { ST.squishMode = sw.dataset.sw; renderShelf(); squishHint(); return; }
-      if (sw.dataset.sw === 'mirror') ST.mirror = !ST.mirror; else ST.scoop = sw.dataset.sw === 'scoop';
+      if (sw.dataset.sw === 'mirror') { ST.mirror = flipAxis(ST.mirror, sw.dataset.ax); showMirror(ST.mirror); } else ST.scoop = sw.dataset.sw === 'scoop';
       if (sw.dataset.sw === 'scoop') hint('SCOOP OUT: new shapes dig holes in your clay.');
-      if (sw.dataset.sw === 'mirror' && ST.mirror) hint('MIRROR: what you add on one side shows up on the other side too.');
+      if (sw.dataset.sw === 'mirror') hint(ST.mirror ? 'MIRROR: new clay is copied ' + mirrorSays(ST.mirror) + '.' : 'MIRROR is off for new clay.');
       renderShelf(); scheduleSave();
       return;
     }
@@ -926,6 +962,7 @@
   function selGroup() { return ST.sel >= 0 ? groupById(ST.sel) : null; }
   function renderSide() {
     const s = els.side; if (!s || ST.screen !== 'studio') return;
+    renderGizBar();
     const g = selGroup();
     const curCol = g ? colOf(g) : curHex();
     let html = '<h3 class="wide">' + (g ? 'COLOR' : (ST.mode === 'monster' ? 'COLOR FOR NEW CLAY' : 'CLAY COLOR')) + '</h3>' +
@@ -945,10 +982,10 @@
           '<button class="act nav" data-h="spinr">' + svg('spinr') + 'TURN</button>' +
           '<button class="act nav" data-h="tip">' + svg('tip') + 'TIP</button>' +
         '</div>' +
+        (!isBody ? '<h3 class="wide">MIRROR ACROSS</h3><div class="grid3 wide">' + [['x', 'SIDES'], ['y', 'TOP'], ['z', 'FRONT']].map((m, i) => '<button class="act nav' + (M.axes(g.mirror).indexOf(m[0]) >= 0 ? ' on' : '') + '" data-a="mirror" data-ax="' + m[0] + '" aria-label="Mirror ' + MIRROR_WORDS[m[0]] + '"><b class="axis" style="--ax:' + GIZ.COLORS[i] + '">' + m[0].toUpperCase() + '</b>' + m[1] + '</button>').join('') + '</div>' : '') +
         '<div class="sl wide"><div class="row"><span>SHARP</span><b>MELT</b><span>GOOEY</span></div><input class="nav" type="range" min="0" max="100" value="' + melt + '" data-sl="melt"></div>' +
         '<div class="grid2 wide">' +
           (g.kind === 'free' ? '<button class="act nav' + (g.shapes[0].carve ? ' on' : '') + '" data-a="scoop">' + svg('scoop') + (g.shapes[0].carve ? 'SCOOPING' : 'SCOOP') + '</button>' : '') +
-          (!isBody ? '<button class="act nav' + (g.mirror ? ' on' : '') + '" data-a="mirror">' + svg('mirror') + 'MIRROR</button>' : '') +
           (!isBody ? '<button class="act nav" data-a="copy">' + svg('copy') + 'COPY</button>' : '') +
           (!isBody ? '<button class="act red nav" data-a="del">' + svg('del') + 'DELETE</button>' : '') +
           '<button class="act nav big" data-a="done" style="grid-column: span 2">' + svg('done') + 'DONE</button>' +
@@ -990,9 +1027,12 @@
     }
     else if (a === 'scoop') { pushUndo(); g.shapes[0].carve = !g.shapes[0].carve; if (g.shapes[0].carve) g.shapes[0].k = Math.min(g.shapes[0].k, 0.08); changed(); renderSide(); }
     else if (a === 'mirror') {
-      pushUndo(); g.mirror = !g.mirror;
-      if (g.mirror && Math.abs(toL(mframe(), g.pivot)[0]) < 0.06) { const b0 = E.basis(ST.cam); moveGroup(g, V.mul(b0.r, 0.5)); }
-      if (!fitsNow()) { g.mirror = false; ST.undo.pop(); }
+      const c = b.dataset.ax, i = 'xyz'.indexOf(c), F = mframe(), was = M.axes(g.mirror);
+      pushUndo(); g.mirror = flipAxis(was, c);
+      const d = [0, 0, 0];   // sitting right on the plane there is nothing to copy: scoot it off first
+      if (g.mirror.indexOf(c) >= 0 && Math.abs(toL(F, g.pivot)[i]) < 0.06) { d[i] = 0.5; moveGroup(g, Q.rot(F.q, d)); }
+      if (!fitsNow()) { if (d[i]) moveGroup(g, V.mul(Q.rot(F.q, d), -1)); g.mirror = was; ST.undo.pop(); updateTop(); }
+      else { showMirror(g.mirror); hint(g.mirror ? 'MIRROR: copied ' + mirrorSays(g.mirror) + '.' : 'MIRROR is off for this one.'); }
       changed(); renderSide();
     } else if (a === 'copy') {
       const b0 = E.basis(ST.cam);
@@ -1040,6 +1080,81 @@
     else if (a === 'tip') { const q = Q.axis(b.r, Math.PI / 12); set.forEach((x) => rotateGroup(x, q, about)); }
     sfx.click();
     changed();
+  }
+
+  // ---- the handles: MOVE / ROTATE / SCALE, pointing along the WORLD, the CHARACTER or the shape itself (LOCAL)
+  const TOOLS = [['move', 'MOVE', 'W'], ['rotate', 'ROTATE', 'E'], ['scale', 'SCALE', 'R']];
+  const spaces = () => [['world', 'WORLD'], ['character', ST.mode === 'monster' ? 'CHARACTER' : 'SCULPTURE'], ['local', 'LOCAL']];
+  let gizHot = -1, gizKey = '', mirrorShow = { axes: '', until: 0 };
+  function showMirror(axes) { mirrorShow = { axes, until: now() + 2.5 }; }
+  function renderGizBar() {
+    if (!els.gtools) return;
+    const show = !!selGroup() && !ST.alive;
+    els.gtools.classList.toggle('hide', !show); els.gspace.classList.toggle('hide', !show || !ST.tool);
+    if (!show) return;
+    els.gtools.innerHTML = TOOLS.map((t) => '<button class="nav' + (ST.tool === t[0] ? ' on' : '') + '" data-tool="' + t[0] + '" title="' + t[1] + ' (' + t[2] + ')">' + svg('t' + t[0]) + t[1] + '</button>').join('');
+    els.gspace.innerHTML = spaces().map((s) => '<button class="nav' + (ST.space === s[0] ? ' on' : '') + '" data-space="' + s[0] + '">' + s[1] + '</button>').join('');
+  }
+  function pickTool(t) {
+    ST.tool = ST.tool === t ? '' : t;
+    hint({ move: 'MOVE: drag an arrow, or the white dot.', rotate: 'ROTATE: drag a ring to spin it.', scale: 'SCALE: drag a box. White does all of it.',
+      '': 'Handles put away. Tap a tool to get them back.' }[ST.tool]);
+    renderGizBar(); scheduleSave();
+  }
+  function gizTap(e) {
+    const t = e.target.closest('[data-tool]'), s = e.target.closest('[data-space]');
+    if (!t && !s) return;
+    sfx.click();
+    if (t) { pickTool(t.dataset.tool); return; }
+    ST.space = s.dataset.space;
+    hint({ world: 'WORLD: the handles line up with the floor.', character: ST.mode === 'monster' ? 'CHARACTER: the handles turn with your monster.' : 'SCULPTURE: the handles turn with all your clay.', local: 'LOCAL: the handles turn with this one piece.' }[ST.space]);
+    renderGizBar(); scheduleSave();
+  }
+  // where the handles are now, or null when they are put away
+  function gizLayout() {
+    const g = selGroup();
+    if (!g || !ST.tool || !live(g) || ST.screen !== 'studio' || ST.alive || squishing() || !cv.clientWidth) return null;
+    const q = ST.space === 'world' ? ID : ST.space === 'character' ? mframe().q : turnOf(allMode() ? ST.sframe : g);
+    return GIZ.layout({ tool: ST.tool, o: aboutOf(g), q, cam: ST.cam, w: cv.clientWidth, h: cv.clientHeight });
+  }
+  function gizAt(e) {
+    const L = gizLayout(); if (!L) return -1;
+    const r = cv.getBoundingClientRect();
+    return GIZ.hit(L, e.clientX - r.left, e.clientY - r.top, e.pointerType === 'mouse' ? 13 : 24);
+  }
+  function dragGiz(e) {
+    const r = cv.getBoundingClientRect();
+    if (!gest.moved) {
+      if (Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 5) return;
+      const L = gizLayout(); if (!L) return;
+      pushUndo(); sfx.squish();
+      gest.base = keepBase(affected(gest.g)); gest.about = L.view.o;
+      gest.to = GIZ.grab(L, gest.handle, gest.x0 - r.left, gest.y0 - r.top); gest.moved = true;
+    }
+    const c = gest.to(e.clientX - r.left, e.clientY - r.top);
+    gest.base.forEach((b) => {
+      toBase(b);
+      if (c.move) moveGroup(b.g, c.move);
+      else if (c.turn) rotateGroup(b.g, c.turn, gest.about);
+      else if (c.axis) stretchGroup(b.g, c.by, c.axis, gest.about);
+      else scaleGroup(b.g, c.by, gest.about);
+    });
+    dirty = true; redraw = true;
+  }
+  // redraw the handles only when something about them changed
+  function drawGiz() {
+    const el = els.giz; if (!el) return;
+    const L = gizLayout(), dragging = !!(gest && gest.type === 'giz' && gest.moved), g = selGroup();
+    const axes = ST.alive ? '' : dragging && g && !allMode() ? M.axes(g.mirror) : now() < mirrorShow.until ? mirrorShow.axes : '';
+    const w = cv.clientWidth, h = cv.clientHeight, F = mframe(), hot = dragging ? gest.handle : gizHot;
+    const key = !L && !axes ? 'none' : JSON.stringify([w, h, ST.cam, L && L.view, hot, dragging, axes, F]);
+    if (key === gizKey && el.dataset.on) return;
+    gizKey = key; el.dataset.on = '1';
+    const dpr = Math.min(2, window.devicePixelRatio || 1), W = Math.round(w * dpr), H = Math.round(h * dpr);
+    if (el.width !== W || el.height !== H) { el.width = W; el.height = H; }
+    const c = el.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+    axes.split('').forEach((a) => GIZ.drawMirror(c, { cam: ST.cam, w, h }, F, 'xyz'.indexOf(a)));
+    if (L) GIZ.draw(c, L, hot, dragging && ST.tool !== 'scale');
   }
 
   // ---- sheets: new + save
@@ -1189,6 +1304,9 @@
   // ---------------------------------------------------------------- touching the clay
   const ptrs = new Map();
   let gest = null;
+  // gestures that start over from how things were on every move, so nothing drifts
+  function keepBase(set) { return set.map((x) => ({ g: x, shapes: copyShapes(x.shapes), pivot: x.pivot.slice(), n: x.n.slice(), bq: x.bq ? x.bq.slice() : null })); }
+  function toBase(b) { b.g.shapes = copyShapes(b.shapes); b.g.pivot = b.pivot.slice(); b.g.n = b.n.slice(); b.g.bq = b.bq && b.bq.slice(); }
   function viewFrac(e) { const r = cv.getBoundingClientRect(); return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height, asp: r.width / r.height }; }
   function rayAt(e) { const f = viewFrac(e); return E.ray(ST.cam, f.fx, f.fy, f.asp); }
   function pickAt(e) {
@@ -1196,7 +1314,7 @@
     const h = SC ? E.march(SC, R.ro, R.rd) : null;
     if (!h) return { ray: R };
     const r = SC.list[h.idx], g = r ? groupById(r.gid) : null;
-    return { ray: R, hit: h, g: g && live(g) ? g : null };
+    return { ray: R, hit: h, g: g && live(g) ? g : null, side: r ? r.side : null };
   }
   function planeHit(R, point, normal) {
     const dn = V.dot(R.rd, normal); if (Math.abs(dn) < 1e-4) return null;
@@ -1211,6 +1329,8 @@
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pointerBusy = true;
     if (ptrs.size === 1) {
+      const handle = gizAt(e);
+      if (handle >= 0) { gest = { type: 'giz', id: e.pointerId, handle, g: selGroup(), x0: e.clientX, y0: e.clientY, moved: false }; return; }
       const p = pickAt(e);
       if (aliveScene()) {
         gest = { type: 'walk', x0: e.clientX, y0: e.clientY, moved: false, g: p.g };
@@ -1218,23 +1338,27 @@
       } else if (squishing() && p.hit) gest = { type: 'squish', at: p.hit.p.slice(), n: (p.hit.n || [0, 0, 1]).slice(), x0: e.clientX, y0: e.clientY, moved: false, g: null };
       else if (p.g) {
         const was = ST.sel === p.g.id;
+        if (p.side && p.side.length) takeSide(p.g, p.side);
         ST.sel = p.g.id; dirty = true; redraw = true; renderSide();
         gest = { type: 'shape', g: p.g, x0: e.clientX, y0: e.clientY, moved: false, was, last: null };
       } else gest = { type: 'orbit', x0: e.clientX, y0: e.clientY, lx: e.clientX, ly: e.clientY, moved: false };
     } else if (ptrs.size === 2 && gest) {
       const t2 = two();
-      if (gest.type === 'shape') {
+      if (gest.type === 'giz' && gest.moved) return;   // a second finger doesn't disturb a handle
+      if (gest.type === 'shape' || gest.type === 'giz') {
         if (!gest.moved) pushUndo();
         const set = affected(gest.g);
-        gest = { type: 'shapePinch', g: gest.g, set, base: set.map((x) => ({ g: x, shapes: copyShapes(x.shapes), pivot: x.pivot.slice(), n: x.n.slice(), bq: x.bq ? x.bq.slice() : null })), about: aboutOf(gest.g), d0: t2.d, a0: t2.ang };
+        gest = { type: 'shapePinch', g: gest.g, set, base: keepBase(set), about: aboutOf(gest.g), d0: t2.d, a0: t2.ang };
       } else gest = { type: 'camPinch', d0: t2.d, dist0: ST.cam.dist, a0: t2.ang, yaw0: ST.cam.yaw };
     }
   });
   cv.addEventListener('pointermove', (e) => {
     if (ST.screen !== 'studio') return;
     if (ST.alive) { const R = rayAt(e); lookPtr = V.add(R.ro, V.mul(R.rd, ST.cam.dist * 0.7)); lookPtrT = now(); }
+    if (!ptrs.size && e.pointerType === 'mouse') { gizHot = gizAt(e); cv.style.cursor = gizHot >= 0 ? 'pointer' : ''; }
     if (!ptrs.has(e.pointerId) || !gest) return;
     ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (gest.type === 'giz') { if (e.pointerId === gest.id) dragGiz(e); return; }
     if (gest.type === 'walk') {
       if (!gest.moved && Math.hypot(e.clientX - gest.x0, e.clientY - gest.y0) < 7) return;
       gest.moved = true;
@@ -1298,7 +1422,7 @@
       const ang = t2.ang - gest.a0;
       const fwd = E.basis(ST.cam).f, q = Q.axis(fwd, ang);
       gest.base.forEach((b) => {
-        b.g.shapes = copyShapes(b.shapes); b.g.pivot = b.pivot.slice(); b.g.n = b.n.slice(); if (b.bq) b.g.bq = b.bq.slice();
+        toBase(b);
         scaleGroup(b.g, f, gest.about); rotateGroup(b.g, q, gest.about);
       });
       dirty = true; redraw = true;
@@ -1311,6 +1435,18 @@
   function ptrEnd(e) {
     if (!ptrs.has(e.pointerId)) return;
     ptrs.delete(e.pointerId);
+    if (gest && gest.type === 'giz') {
+      if (e.pointerId === gest.id) {
+        if (gest.moved) changed();
+        else {   // just a tap: it was meant for whatever is behind the handle
+          const p = pickAt(e);
+          if (p.g && p.g.id !== ST.sel) { if (p.side.length) takeSide(p.g, p.side); ST.sel = p.g.id; sfx.click(); dirty = true; redraw = true; renderSide(); }
+        }
+        gest = { type: 'none' }; gizHot = -1;
+      }
+      if (!ptrs.size) { gest = null; pointerBusy = false; }
+      return;
+    }
     if (gest && gest.type === 'walk' && ptrs.size === 0) {
       if (!gest.moved && gest.g) { gest.g.boing = now(); sfx.boing(); poke(); }
     } else if (gest && gest.type === 'squish' && ptrs.size === 0) {
@@ -1394,6 +1530,8 @@
       if ((k === '+' || k === '=') && selGroup()) { pushUndo(); holdAct('big'); return; }
       if ((k === '-' || k === '_') && selGroup()) { pushUndo(); holdAct('small'); return; }
       if (k === 'u' || k === 'U') { undo(); return; }
+      const tool = !e.ctrlKey && !e.metaKey && !e.altKey && selGroup() && !ST.alive && TOOLS.find((t) => t[2] === k.toUpperCase());
+      if (tool) { if (ST.tool !== tool[0]) pickTool(tool[0]); return; }
       if (!document.body.classList.contains('navmode') && (k === 'ArrowLeft' || k === 'ArrowRight' || k === 'ArrowUp' || k === 'ArrowDown') && !e.shiftKey) {
         // arrows turn the view; hold Shift (or use a controller) to move between buttons
         e.preventDefault();
@@ -1498,6 +1636,7 @@
           if (E.stillActive()) E.stillStep(SC, ST.cam, viewOpts(t, true), dms);
           serviceThumbs();
         }
+        drawGiz();
       }
     }
     requestAnimationFrame(loop);
