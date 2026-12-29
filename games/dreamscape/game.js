@@ -1082,6 +1082,7 @@
     pc.fillStyle = '#000'; pc.fillRect(0, 0, pw, ph);
     darkroom.hidden = false;
     $('#savePic').disabled = true;
+    shotAt = Date.now(); kept = false; keepSays('SAVE TO GALLERY', true);
     dev = { pass: 0, row: 0, blocks: [48, 16, 6, 2, 1] };
     prepPass();
   }
@@ -1110,17 +1111,35 @@
     dev = null;
     pc.drawImage(shot, 0, 0);
     $('#savePic').disabled = false;
+    keepSays('SAVE TO GALLERY');
     tick(1040, 0.5);
   }
   photo.addEventListener('click', () => { if (dev) finishDev(); });
   function closeDarkroom() { dev = null; darkroom.hidden = true; last = performance.now(); }
   $('#backPic').addEventListener('click', closeDarkroom);
+  // The Gallery keeps each photo here. The file saved to the device has the same time in its name, so the
+  // Gallery knows the two are one picture.
+  const shelf = MickleKeep.open('dreamscape.photos', { picture: (e) => e.img });
+  const keepPic = $('#keepPic');
+  let shotAt = 0, kept = false;
+  function keepSays(text, off) { keepPic.textContent = text; keepPic.disabled = !!off; }
+  keepPic.addEventListener('click', () => {
+    if (kept) { MickleGallery.open(); return; }
+    const at = shotAt;
+    keepSays('SAVING...', true);
+    shelf.save({ id: at, at, img: shot.toDataURL('image/jpeg', 0.92) }).then((ok) => {
+      if (at !== shotAt) return;
+      kept = !!ok;
+      keepSays(ok ? 'SEE GALLERY' : 'NO ROOM LEFT');
+      if (ok) tick(1320, 0.4);
+    });
+  });
   $('#savePic').addEventListener('click', () => {
     shot.toBlob((blob) => {
       if (!blob) return;
-      const a = document.createElement('a'), d = new Date();
+      const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
-      a.download = 'dreamscape-' + d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() + '-' + d.getHours() + d.getMinutes() + '.png';
+      a.download = 'dreamscape-' + shotAt + '.png';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
     }, 'image/png');

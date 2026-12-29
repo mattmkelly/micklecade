@@ -2218,7 +2218,11 @@
   // PHOTO: draw one clean frame (no build cursor), show it, and offer to save it to the device.
   // It also becomes this island's picture on the MY ISLANDS screen.
   const photoView = document.getElementById('photoView'), photoImg = document.getElementById('photoImg');
-  let photoURL = '';
+  let photoURL = '', photoAt = 0, photoKept = false;
+  // The Gallery keeps each photo here. The file saved to the device has the same time in its name, so the
+  // Gallery knows the two are one picture.
+  const photoShelf = MickleKeep.open('cozyCove.photos', { picture: function (e) { return e.img; }, info: function (e) { return { title: e.title }; } });
+  const photoKeep = document.getElementById('photoKeep');
   function cleanFrame() {
     const was = cursorMesh.visible;
     cursorMesh.visible = false;
@@ -2230,6 +2234,8 @@
     try {
       cleanFrame();
       photoURL = view.toDataURL('image/png');
+      photoAt = Date.now(); photoKept = false;
+      photoKeep.textContent = 'SAVE TO GALLERY'; photoKeep.disabled = false;
       photoImg.src = photoURL;
       photoView.hidden = false;
       captureThumb(true);
@@ -2237,11 +2243,25 @@
       if (ac) puff(sfxBus, ac.currentTime, 0.12, 4000, 0.08);       // click!
     } catch (e) { toast("CAN'T TAKE A PICTURE HERE"); }
   });
+  photoKeep.addEventListener('click', function () {
+    if (photoKept) { MickleGallery.open(); return; }
+    const at = photoAt, c = document.createElement('canvas');
+    photoKeep.disabled = true;
+    c.width = photoImg.naturalWidth; c.height = photoImg.naturalHeight;
+    c.getContext('2d').drawImage(photoImg, 0, 0);
+    photoShelf.save({ id: at, at: at, title: islandName() || 'COZY COVE', img: c.toDataURL('image/jpeg', 0.92) }).then(function (ok) {
+      if (at !== photoAt) return;
+      photoKept = !!ok;
+      photoKeep.disabled = false;
+      photoKeep.textContent = ok ? 'SEE GALLERY' : 'NO ROOM LEFT';
+      if (ok) tone(1320, 0.12, 'sine', 0.05);
+    });
+  });
   document.getElementById('photoSave').addEventListener('click', function () {
     try {
       const a = document.createElement('a');
       a.href = photoURL;
-      a.download = (islandName() || 'cozy cove').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
+      a.download = 'cozy-cove-' + photoAt + '.png';
       document.body.appendChild(a); a.click(); a.remove();
       toast('SAVED TO YOUR DOWNLOADS');
     } catch (e) { toast("CAN'T SAVE HERE"); }

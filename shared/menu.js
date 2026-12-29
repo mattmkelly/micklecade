@@ -83,6 +83,7 @@
     '.mc-c-touch { background: #9a5fd6 !important; }',
     '.mc-c-help { background: #e0a400 !important; }',
     '.mc-c-game { background: #1fa39a !important; }',
+    '.mc-c-gallery { background: #7a4be0 !important; }',
     '.mc-c-home { background: #e0408f !important; }',
     '.mc-menu-how { border-radius: 16px; background: rgba(255,255,255,.07); text-align: center; }',
     '.mc-menu-how > summary { list-style: none; cursor: pointer; padding: 12px; font-weight: bold; font-size: 1rem; color: #ffe14f; letter-spacing: 1px; }',
@@ -103,6 +104,7 @@
     '.mc-i-voice { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M5 15c0-6 3-10 7-10s7 4 7 8-3 6-6 6H9\'/%3E%3Cpath d=\'M9 12h6\'/%3E%3C/svg%3E\"); }',
     '.mc-i-gear { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Ccircle cx=\'12\' cy=\'12\' r=\'3.2\'/%3E%3Cpath d=\'M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1\'/%3E%3C/svg%3E\"); }',
     '.mc-i-star { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1L3.2 9.4l6.1-.8z\' fill=\'white\'/%3E%3C/svg%3E\"); }',
+    '.mc-i-gallery { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Crect x=\'3\' y=\'4\' width=\'18\' height=\'16\' rx=\'2\'/%3E%3Cpath d=\'M4 17l5-5 4 4 3-3 4 4\'/%3E%3Ccircle cx=\'15.5\' cy=\'8.8\' r=\'1\' fill=\'white\'/%3E%3C/svg%3E\"); }',
     '.mc-i-close { --ico: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M6 6l12 12M18 6L6 18\'/%3E%3C/svg%3E\"); }',
     '.mc-menu-x { background-image: url(\"data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'white\' stroke-width=\'2.6\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'M6 6l12 12M18 6L6 18\'/%3E%3C/svg%3E\"); }',
     '.mc-turn { position: fixed; z-index: 65; transform: translate(-50%, -50%); display: flex; align-items: center; gap: 10px;',
@@ -255,6 +257,8 @@
     }
     // START OVER: tap once and it asks "SURE?", tap again within a few seconds and it goes
     var sureT = 0;
+    // art games that load shared/gallery.js: straight to the GALLERY, over the game
+    if (global.MickleGallery) items.appendChild(make('GALLERY', 'gallery', 'gallery', function () { global.MickleGallery.open(); }));
     var restart = make('START OVER', 'restart', 'restart', function () {
       if (restart.classList.contains('mc-sure')) { goHome(); return; }
       restart.classList.add('mc-sure');

@@ -287,7 +287,8 @@
       (hasPicture || saved ? '<button class="go nav" data-act="continue">KEEP PAINTING<small>back to your picture</small></button>' : '') +
       '<button class="go blue nav" data-act="new">NEW PICTURE<small>pick paper, canvas, board or wall</small></button>' +
       '<div class="row2"><button class="go purple nav" data-act="gallery">MY PICTURES</button>' +
-      '<button class="go ghost nav" data-act="lessons">LEARN TO DRAW</button></div>' +
+      '<button class="go gold nav" data-act="seegallery">GALLERY</button></div>' +
+      '<button class="go ghost nav" data-act="lessons">LEARN TO DRAW</button>' +
       '</div></div>');
     if (!hasPicture && saved) {
       // show the saved picture on the easel while it loads
@@ -607,7 +608,8 @@
         openSheet('<h2>' + (before ? 'YOUR PICTURE IS UPDATED!' : 'SAVED TO MY PICTURES!') + '</h2><img src="' + url + '" alt="">' +
           '<div class="btns"><button class="go nav" data-act="close">KEEP PAINTING</button>' +
           (before ? '<button class="go purple nav" data-act="keepold">KEEP THE OLD ONE TOO</button>' : '') +
-          '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button></div>');
+          '<button class="go gold nav" data-act="todevice-now">' + (IOS ? 'SAVE TO PHOTOS' : 'SAVE TO DEVICE') + '</button>' +
+          '<button class="go blue nav" data-act="seegallery">SEE GALLERY</button></div>');
         blip(880, 0.12); setTimeout(() => blip(1320, 0.16), 110);
       });
     }, 900);
@@ -686,6 +688,7 @@
         return;
       case 'new': click(); askNew(); return;
       case 'gallery': click(); goGallery(); return;
+      case 'seegallery': click(); closeSheet(); MickleGallery.open(); return;
       case 'lessons': click(); autosave(true); location.replace('../dreamdraw/index.html'); return;
       case 'title': click(); goTitle(); return;
       case 'ground': blip(520, 0.1); setTimeout(() => blip(780, 0.12), 80); startNew(b.dataset.id); return;

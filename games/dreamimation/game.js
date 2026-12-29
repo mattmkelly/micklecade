@@ -1675,7 +1675,7 @@
   function buildFile() {
     $('#pFile').innerHTML = '<h3>📁 ' + esc(doc.name) + ' <button data-a="close">✕</button></h3>' +
       '<div class="grid2">' + tb('newsheet', '✨ NEW') + tb('gallery', '🗂 MY ANIMATIONS') + tb('rename', '✎ NAME IT') + tb('savecopy', '⧉ SAVE A COPY') + '</div>' +
-      '<div class="lbl">SAVE TO THE DEVICE</div><div class="grid2">' + tb('video', '🎬 VIDEO') + tb('png', '🖼 THIS FRAME') + tb('sheet', '🎞 ALL FRAMES') + '</div>' +
+      '<div class="lbl">SAVE TO THE DEVICE</div><div class="grid2">' + tb('video', '🎬 VIDEO') + tb('png', '🖼 THIS FRAME') + tb('sheet', '🎞 ALL FRAMES') + tb('seegallery', '🖼 SEE GALLERY') + '</div>' +
       '<div class="lbl">PAPER</div><div class="grid4">' + [['#ffffff', 'WHITE'], ['#fbf3e2', 'CREAM'], ['#1b1726', 'BLACK'], ['none', 'CLEAR']].map((p) => tb('paper', p[1], doc.paper === p[0] ? 'on' : '', p[0])).join('') + '</div>' +
       '<div class="note">Your animation saves by itself on this device. ALL FRAMES saves one picture with every frame in a grid (a sprite sheet).</div>';
   }
@@ -1910,6 +1910,7 @@
         closePanels(); break;
       }
       case 'video': closePanels(); exportVideo(); break;
+      case 'seegallery': closePanels(); MickleGallery.open(); break;
       case 'png': closePanels(); exportPNG(); break;
       case 'sheet': closePanels(); exportSheet(); break;
       case 'paper': structUndo(() => { doc.paper = v; }); changed(); buildFile(); break;
@@ -2094,6 +2095,7 @@
   let toastT = 0;
   function toast(html, ms) { const t = $('#toast'); t.innerHTML = html; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 1800); }
   function busy(on, txt) { const b = $('#busy'); b.textContent = txt || 'WORKING...'; b.classList.toggle('on', !!on); }
+  window.addEventListener('micklegallery', (e) => { if ($('#busy').classList.contains('on')) e.preventDefault(); else stopPlay(); });
   let actx = null;
   function beep(f, d) {
     try {
