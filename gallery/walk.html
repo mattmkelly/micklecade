@@ -74,6 +74,8 @@
   #snacks, #goods { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; gap: 10px; }
   #snacks button, #goods button { white-space: nowrap; }
   #goods b { color: #ffd23f; }
+  #goods button { line-height: 1.15; padding-top: 8px; padding-bottom: 8px; } #goods img, #goods i { display: block; width: 88px; height: 66px; margin: 0 auto 4px; border-radius: 6px; } #goods img { object-fit: contain; background: #fff; } #goods i { font: 50px/66px sans-serif; }
+  #talk i { display: block; text-align: center; font: 52px/66px sans-serif; } #talk img { display: block; width: 116px; height: 84px; margin: 6px auto 2px; object-fit: contain; border-radius: 8px; }
   #work { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; white-space: nowrap; }
   #bar.working .turn { display: none; }
   #bite { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; white-space: nowrap; min-width: 110px; }
@@ -417,20 +419,20 @@
     s.box(4.2, 1.08, z - 0.12, 4.52, 1.17, z + 0.12, colour('#4a7fb5')); s.box(4.2, 1.17, z - 0.12, 4.31, 1.28, z + 0.12, colour('#3a6796'));
     s.box(4.305, 1.19, z - 0.085, 4.33, 1.26, z + 0.085, colour('#bff0c8')); s.box(4.39, 1.17, z - 0.08, 4.49, 1.19, z + 0.08, colour('#f7f3ea'));
   };
-  // what the gift shop sells, and the tickets, each standing where it's put
+  // what the gift shop sells besides your own art (see stock), and the tickets. Each stands where it's put and looks along -x
   const GIFTS = [
-    { name: 'POSTCARD', price: 1, make: (s) => {
+    { name: 'POSTCARD', price: 1, icon: '\ud83d\udc8c', make: (s) => {
       s.box(-0.012, 0, -0.13, 0.012, 0.18, 0.13, colour('#ffffff'));
       [-0.03, 0.03].forEach((x) => { s.quad([[x, 0.02, -0.11], [x, 0.02, 0.11], [x, 0.09, 0.11], [x, 0.09, -0.11]], colour('#7ecb52')); s.quad([[x, 0.09, -0.11], [x, 0.09, 0.11], [x, 0.16, 0.11], [x, 0.16, -0.11]], colour('#8fd6ee')); });
     } },
-    { name: 'BALLOON', price: 2, make: (s) => {
+    { name: 'BALLOON', price: 2, icon: '\ud83c\udf88', make: (s) => {
       tube(s, 0, 0, 0.05, 0.03, 0, 0.04, '#ffd23f', 10); s.box(-0.004, 0.04, -0.004, 0.004, 0.42, 0.004, colour('#8a7a6a')); ball(s, 0, 0.56, 0, 0.15, '#e63946'); tube(s, 0, 0, 0.03, 0.005, 0.395, 0.425, '#b3283f', 8);
     } },
-    { name: 'TOY MONSTER', price: 3, make: (s) => {
+    { name: 'TOY MONSTER', price: 3, icon: '\ud83d\udc7e', make: (s) => {
       ball(s, 0, 0.13, 0, 0.125, '#8a5bd0'); ball(s, 0, 0.27, 0, 0.085, '#a57be6');
       [-1, 1].forEach((e) => { ball(s, -0.075, 0.29, e * 0.036, 0.03, '#ffffff'); ball(s, -0.1, 0.29, e * 0.036, 0.013, '#231a33'); tube(s, 0, e * 0.05, 0.022, 0.002, 0.34, 0.4, '#ffd23f', 7); ball(s, -0.06, 0.03, e * 0.08, 0.04, '#6b41b3'); ball(s, -0.03, 0.17, e * 0.125, 0.036, '#a57be6'); });
     } },
-    { name: 'PAINT SET', price: 4, make: (s) => {
+    { name: 'PAINT SET', price: 4, icon: '\ud83c\udfa8', make: (s) => {
       s.box(-0.1, 0, -0.17, 0.1, 0.035, 0.17, colour('#c98a4b'));
       ['#e63946', '#ff9f1c', '#ffd23f', '#5fbf5f', '#4a90e2', '#a66bd6'].forEach((c, i) => tube(s, i % 2 ? 0.045 : -0.045, -0.11 + (i >> 1) * 0.11, 0.034, 0.034, 0.035, 0.055, c, 10));
       s.box(-0.115, 0.035, -0.12, -0.095, 0.055, 0.14, colour('#4a3a34'));
@@ -447,16 +449,17 @@
     shop: (s, d, z, g) => {
       const put = (item, x, k, y, size, turn = 0) => { const one = new Shape(); GIFTS[item].make(one); s.take(one, Math.cos(turn), Math.sin(turn), x, z - k, y, size); };
       s.box(3.9, 0, z - 6.8, 4.8, 1.0, z - 2.6, colour('#2f7c86')); s.box(3.8, 1.0, z - 6.9, 4.9, 1.08, z - 2.5, colour('#fbf6ec')); blob(d, 4.3, z - 4.7, 1.2, 2.9);
-      till(s, z - 5.3); COUNTER.forEach((k, i) => put(i, 4.2, k, 1.08, 1.15));
+      till(s, z - 5.3);
       [1.35, 2.05].forEach((y, j) => {                              // shelves behind the counter
         s.box(5.95, y - 0.05, z - 6.8, WIDE / 2 - 0.02, y, z - 2.6, colour('#a9713f'));
-        for (let n = 0; n < 7; n++) put([[2, 3, 0], [0, 2, 3]][j][n % 3], 6.1, 3 + n * 0.57, y, 1);
+        for (let n = 0; n < 7; n++) { const item = [[2, 3, 1], [0, 0, 0]][j][n % 3]; if (item === 2 ? !stock.toys.length : item || !stock.cards.length) put(item, 6.1, 3 + n * 0.57, y, 1); }
       });
+      shelve(g);
       board(g, 3.4, 0.62, WIDE / 2 - 0.03, 3.0, z - 4.7, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#7d4b8c'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffd23f'; x.textAlign = 'center'; x.font = '800 74px ' + FONT; x.fillText('GIFT SHOP', w / 2, h / 2 + 26); });
       [4.55, 8.45].forEach((k, j) => {                              // tables of toys, and a bunch of balloons
         tube(s, -2.4, z - k, 0.62, 0.62, 0, 0.6, ['#f2b84b', '#e8748f'][j], 24); tube(s, -2.4, z - k, 0.7, 0.7, 0.6, 0.66, '#fbf6ec', 24); tube(s, -2.4, z - k, 0.36, 0.36, 0.66, 0.86, '#fbf6ec', 20);
         blob(d, -2.4, z - k, 1.2, 1.2);
-        for (let n = 0; n < 7; n++) { const a = n / 7 * 2 * Math.PI; put(j ? [0, 3][n % 2] : 2, -2.4 + Math.cos(a) * 0.53, k - Math.sin(a) * 0.53, 0.66, 0.85, a + Math.PI); }
+        for (let n = 0; n < 7; n++) { const a = n / 7 * 2 * Math.PI; if (j ? !stock.cards.length : !stock.toys.length) put(j ? 0 : 2, -2.4 + Math.cos(a) * 0.53, k - Math.sin(a) * 0.53, 0.66, 0.85, a + Math.PI); }
         for (let n = 0; n < 5; n++) { const a = n * 1.26, x = -2.4 + Math.cos(a) * 0.2, u = z - k + Math.sin(a) * 0.2, y = 1.75 + (n % 2) * 0.24; s.box(x - 0.005, 0.86, u - 0.005, x + 0.005, y, u + 0.005, colour('#8a7a6a')); ball(s, x, y + 0.13, u, 0.17, ['#e63946', '#4a90e2', '#ffd23f', '#5fbf5f', '#f28aa8'][n]); }
       });
     },
@@ -734,7 +737,7 @@
   const JOBS = {                                                   // k: how far down the room its counter's middle is
     cafe: { name: 'CAF\u00c9', offer: 'WORK IN THE CAF\u00c9', k: 4.7, show: true, bye: ['YUM! THANK YOU!', 'THAT LOOKS SO GOOD!', 'THANK YOU, CHEF!'],
       goods: () => SOLD },
-    shop: { name: 'GIFT SHOP', offer: 'WORK IN THE SHOP', k: 4.7, show: true, bye: ['THANK YOU!', 'I LOVE IT!', 'WHAT A GREAT SHOP!'], goods: () => GIFTS },
+    shop: { name: 'GIFT SHOP', offer: 'WORK IN THE SHOP', k: 4.7, show: true, bye: ['THANK YOU!', 'I LOVE IT!', 'WHAT A GREAT SHOP!'], goods: () => stock.all },
     entry: { name: 'TICKETS', offer: 'SELL TICKETS', k: 3.3, doors: true, bye: ['THANK YOU!', 'I CAN\u2019T WAIT TO SEE THE ART!', 'HOORAY, WE ARE GOING IN!'], goods: () => TICKETS }
   };
   TICKETS.forEach((t, i) => { t.ask = ['One ticket', 'Two tickets', 'Three tickets'][i] + ', please!'; });
@@ -956,7 +959,7 @@
     o.traverse((m) => {
       if (!m.isMesh) return;
       if (m.geometry !== flat) m.geometry.dispose();
-      if (![painted, floorMat, brickMat, skyMat, softMat, signMat].includes(m.material)) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+      if (![painted, floorMat, brickMat, skyMat, softMat, signMat, cardMat, ...Object.values(clayMat)].includes(m.material)) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
     });
     scene.remove(o);
   }
@@ -1237,6 +1240,68 @@
     tune();
   }
   const UP = new THREE.Vector3(0, 1, 0);
+
+  // ---- the gift shop's stock: postcards of your pictures and toys of your DreamClay monsters, some of each, picked
+  // anew every visit. Where there are none, or not yet, there are the plain ones. All the postcards are on one texture
+  const stock = { cards: [], toys: [], all: GIFTS }, CARDS = 8, TOYS = 4;
+  const sheet = document.createElement('canvas'); sheet.width = 1024; sheet.height = 512;
+  const cardMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sheet), side: THREE.DoubleSide }); cardMat.map.anisotropy = 4;
+  const some = (list, n) => list.map((v) => [Math.random(), v]).sort((a, b) => a[0] - b[0]).slice(0, n).map((q) => q[1]);
+  function takeStock(pictures, clays) {
+    const x = sheet.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 1024, 512);
+    stock.cards = some(pictures.filter((i) => !i.movie), CARDS).map((item, n) => ({ name: 'POSTCARD', ask: 'This postcard, please!', price: 1, card: n, w: 256, h: 192, item, src: Art.small(item) }));
+    stock.toys = some(clays, TOYS).map((item) => ({ name: item.called ? 'TOY ' + item.called.toUpperCase() : 'TOY', ask: item.called ? 'Toy ' + item.called + ', please!' : 'This toy, please!', price: 3, toy: true, item, src: item.img, icon: '\ud83d\udc7e' }));
+    stock.all = [...(stock.cards.length ? stock.cards : [GIFTS[0]]), GIFTS[1], ...(stock.toys.length ? stock.toys : [GIFTS[2]]), GIFTS[3]];
+    stock.ready = null;
+  }
+  // pictures drawn and toys shaped, once, the first time you come near the shop
+  function make1() {
+    return stock.ready = stock.ready || Promise.all([...stock.cards.map((c) => getImage(c.src).then((im) => im || Art.full(c.item).then(getImage)).then((im) => {
+      if (!im) return;
+      const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, k = Math.min(240 / w, 176 / h), cx = c.card % 4 * 256 + 128, cy = (c.card >> 2) * 256 + 96;
+      sheet.getContext('2d').drawImage(im, cx - w * k / 2, cy - h * k / 2, w * k, h * k); c.w = w * k + 16; c.h = h * k + 16; cardMat.map.needsUpdate = true; dirty = true;
+    }).catch(() => {})), ...stock.toys.map((t) => t.item.get().then((data) => data && shape(data, 28).then((m) => { if (m) { t.m = m; t.look = data.look || 0; t.front = front(data); } })).catch(() => {}))]);
+  }
+  function cardOn(s, it, x, y, z, turn, k) {                         // a postcard, the picture on both sides. Its middle's at x, z and it looks along -x, turned
+    const n = it.card, mu = (n % 4 + 0.5) / 4, mv = 1 - ((n >> 2) + 0.375) / 2, u = it.w / 2048, v = it.h / 1024, c = Math.cos(turn), q = Math.sin(turn), hi = it.h / 984 * k, wide = it.w / 1969 * k;
+    [-1, 1].forEach((e) => {
+      const at = (a, b) => { const px = e * 0.005, pz = a * wide * -e; return [x + px * c + pz * q, y + b * hi, z - px * q + pz * c]; };
+      s.quad([at(-1, 0), at(1, 0), at(1, 1), at(-1, 1)], [1, 1, 1], [[mu - u, mv - v], [mu + u, mv - v], [mu + u, mv + v], [mu - u, mv + v]]);
+    });
+  }
+  function model(it) {                                              // a thing for sale, looking along -x
+    const o = new THREE.Group(), s = new Shape();
+    if (it.card != null) { cardOn(s, it, 0, 0, 0, 0, 1.25); o.add(new THREE.Mesh(s.done(), cardMat)); }
+    else if (it.m) {
+      const k = Math.min(0.4 / it.m.tall, 0.34 / it.m.wide), f = it.m.foot, m = meshOf(it.m, it.look), a = -Math.PI / 2 - it.front;
+      m.scale.setScalar(k); m.position.set(-f[0] * k, -f[1] * k, -f[2] * k).applyAxisAngle(UP, a); m.rotation.y = a; o.add(m);
+    } else { (it.make || GIFTS[2].make)(s); o.add(new THREE.Mesh(s.done(), painted)); }
+    return o;
+  }
+  // your art on the tables and shelves, and four things on the counter: when you work there, what you can choose from
+  function shelve(g) {
+    make1().then(() => {
+      const R = rooms.find((q) => q.group === g); if (!R) return;
+      const s = new Shape(), n = stock.cards.length;
+      if (n) for (let k = 0; k < 8; k++) { const a = k / 8 * 2 * Math.PI; cardOn(s, stock.cards[k % n], -2.4 + Math.cos(a) * 0.53, 0.665, -8.45 + Math.sin(a) * 0.53, Math.PI - a, 1.15); }
+      if (n) for (let k = 0; k < 9; k++) cardOn(s, stock.cards[k * 3 % n], 6.1, 2.055, -3 - k * 0.44, 0, 1.3);
+      if (n) g.add(new THREE.Mesh(s.done(), cardMat));
+      if (stock.toys.length) for (let k = 0; k < 6; k++) {
+        const o = model(stock.toys[k % stock.toys.length]), a = k / 6 * 2 * Math.PI; o.position.set(-2.4 + Math.cos(a) * 0.53, 0.665, -4.55 + Math.sin(a) * 0.53); o.rotation.y = Math.PI - a; g.add(o);
+      }
+      if (stock.toys.length) for (let k = 0; k < 7; k += 3) { const o = model(stock.toys[k / 3 % stock.toys.length]); o.position.set(6.1, 1.355, -3 - k * 0.57); o.scale.setScalar(0.95); g.add(o); }
+      onCounter(R, work && work.offer || mixed(any(stock.all)));
+    });
+  }
+  function onCounter(R, list) {
+    if (!R.group) return;
+    if (R.spread) { R.group.remove(R.spread); wipe(R.spread); }
+    R.spread = new THREE.Group(); R.shown = list;
+    list.forEach((it, i) => { const o = model(it); o.position.set(4.2, 1.085, -COUNTER[i]); o.scale.setScalar(1.05); R.spread.add(o); });
+    R.group.add(R.spread); dirty = true;
+  }
+  // it, and three other things, in any order
+  const mixed = (it) => some([it, ...some(stock.all.filter((q) => q !== it), 3)], 4);
   function put(s, m, cells) {
     if (!s.fit) { s.fit = { k: Math.min(1.75 / m.tall, 0.95 / m.wide), foot: m.foot }; s.tall = m.tall * s.fit.k; }
     const mesh = meshOf(m, s.look), { k, foot } = s.fit, old = s.mesh;
@@ -1939,7 +2004,7 @@
     $('bite').hidden = !pay; if (pay) $('bite').textContent = 'TAKE $' + work.want.price;
     if (ask && $('goods').hidden) {
       $('goods').textContent = '';
-      J.goods().forEach((it) => { const b = document.createElement('button'), m = document.createElement('b'); b.type = 'button'; m.textContent = '$' + it.price; b.append(it.name + ' ', m); b.addEventListener('click', () => give(it)); $('goods').append(b); });
+      work.offer.forEach((it) => { const b = document.createElement('button'), m = document.createElement('b'); b.type = 'button'; m.textContent = '$' + it.price; const pic = portrait(it); if (pic) b.append(pic); b.append(it.name + ' ', m); b.addEventListener('click', () => give(it)); $('goods').append(b); });
     }
     $('goods').hidden = !ask;
   }
@@ -1959,28 +2024,33 @@
     send(g, lineSpot(at, line.length)); g.queue = true; g.perch = null; g.piece = null; g.tell = 0; g.fast = true; line.push(g);
   }
   const drop = (g) => { if (g.holds) { g.group.remove(g.holds); wipe(g.holds); g.holds = null; } };
+  function portrait(it) {                                           // what it looks like, for those who can't read yet
+    if (it.src) { const im = document.createElement('img'); im.alt = ''; im.onerror = () => { im.onerror = null; if (it.card != null) Art.full(it.item).then((from) => { im.src = from; }); else im.remove(); }; im.src = it.src; return im; }
+    if (!it.icon) return null;
+    const e = document.createElement('i'); e.textContent = it.icon; e.setAttribute('aria-hidden', 'true'); return e;
+  }
   function counterTop() {                                           // what's between you: the thing they asked for, and their coins
     if (work.things) wipe(work.things);
-    const { at, want } = work, s = new Shape(), one = new Shape(), o = new THREE.Group(), p = out(at.R, 4.18, at.job.k);
-    want.make(one); const e = at.job.doors || at.R.kind === 'cafe' ? 1 : -1; s.take(one, e * Math.cos(at.R.turn), e * Math.sin(at.R.turn), p.x, p.z, 1.085, 1.25);
+    const { at, want } = work, s = new Shape(), o = new THREE.Group(), p = out(at.R, 4.18, at.job.k), m = model(want);
+    m.position.set(p.x, 1.085, p.z); m.rotation.y = at.R.turn + (at.R.kind === 'shop' ? Math.PI : 0); m.scale.setScalar(want.toy ? 0.85 : 1.25); o.add(m);      // a toy looks at you
     for (let k = 0; k < want.price; k++) { const c = out(at.R, 4.5, at.job.k - 0.2 - k * 0.16); tube(s, c.x, c.z, 0.075, 0.075, 1.085, 1.11, '#e0a92e', 16); tube(s, c.x, c.z, 0.05, 0.05, 1.11, 1.131, '#ffd95e', 12); }
     o.add(new THREE.Mesh(s.done(), painted)); scene.add(o); work.things = o; dirty = true;
   }
   function give(it) {
     if (!work || work.stage !== 'ask') return;
     const g = work.line[0], w = work.want;
-    if (it !== w) { speech(g, asks(w).toUpperCase(), 60); outLoud(g, 'Oops! ' + asks(w)); g.hop = 0.3; noise([[0, 0.12, 300, 0.25]]); return; }
+    if (it !== w) { speech(g, asks(w).toUpperCase(), 60, w); outLoud(g, 'Oops! ' + asks(w)); g.hop = 0.3; noise([[0, 0.12, 300, 0.25]]); return; }
     work.stage = 'pay'; counterTop(); noise([[0, 0.05, 2600, 0.12]]);
     speech(g, 'HERE IS $' + w.price + '!', 60); outLoud(g, 'Here ' + (w.price > 1 ? 'are ' : 'is ') + COUNT[w.price].toLowerCase() + (w.price > 1 ? ' dollars!' : ' dollar!'));
     sayWork();
   }
   function takeMoney() {
     if (!work || work.stage !== 'pay') return;
-    const g = work.line[0], w = work.want, s = new Shape();
+    const g = work.line[0], w = work.want;
     earned += w.price; try { localStorage.setItem('myArt.till', earned); } catch (e) { /* no storage */ }
     chime([[988, 0], [1319, 0.09]]);
     wipe(work.things); work.things = null; dirty = true;
-    w.make(s); g.holds = new THREE.Group(); g.holds.add(new THREE.Mesh(s.done(), painted));      // they carry it off
+    g.holds = model(w);      // they carry it off
     g.holds.position.set(0, w.name === 'BALLOON' ? 0.75 : 0.55, 0.36); g.holds.rotation.y = Math.PI / 2; g.group.add(g.holds); g.left = 40;
     const bye = any(work.at.job.bye); speech(g, bye, 2.4); outLoud(g, bye.toLowerCase()); g.hop = 0.5;
     work.stage = 'bye'; work.t = 1.5; sayWork();
@@ -2008,19 +2078,21 @@
     if (line.length < 3 && !((work.gap = (work.gap || 0) - dt) > 0)) { join(); work.gap = 1.6; }
     if (work.stage === 'come' && work.t <= 0 && line[0] && line[0].state === 'queue') {
       const goods = work.at.job.goods(), u = Math.random();
-      do work.want = work.at.job.doors ? goods[u < 0.5 ? 0 : u < 0.8 ? 1 : 2] : any(goods); while (!work.at.job.doors && work.want === work.last);
+      const shop = work.at.R.kind === 'shop', kinds = [[stock.cards, 0.45], [stock.toys, 0.85]].find((q) => u < q[1] && q[0].length);
+      do work.want = work.at.job.doors ? goods[u < 0.5 ? 0 : u < 0.8 ? 1 : 2] : any(shop && kinds ? kinds[0] : goods); while (!work.at.job.doors && work.want === work.last && (!kinds || kinds[0].length > 1));
+      work.offer = shop ? mixed(work.want) : goods; if (shop) onCounter(work.at.R, work.offer);
       work.last = work.want; work.stage = 'ask';
       const w = asks(work.want);
-      speech(line[0], w.toUpperCase(), 60); outLoud(line[0], w); line[0].hop = 0.4; sayWork();
+      speech(line[0], w.toUpperCase(), 60, work.want); outLoud(line[0], w); line[0].hop = 0.4; sayWork();
     }
   }
   $('work').addEventListener('click', () => { if (here && here.job && !perch) sitOn(here.job); });
 
   // ---- what they say, in Cozy Cove's bubbles, over their heads or at the edge of the screen beside them
   let bubbles = [];
-  function speech(g, text, t = 3.6) {
+  function speech(g, text, t = 3.6, it = null) {
     bubbles.filter((b) => b.g === g).forEach((b) => { b.t = 0; });
-    const el = document.createElement('p'); el.textContent = text; el.style.opacity = 0; $('talk').append(el);
+    const el = document.createElement('p'); el.textContent = text; el.style.opacity = 0; const pic = it && (it.src || it.toy) && portrait(it); if (pic) el.append(pic); $('talk').append(el);
     bubbles.push({ g, el, t, w: el.offsetWidth, h: el.offsetHeight });
   }
   function chatter(dt) {
@@ -2318,7 +2390,10 @@
       Q.perches.forEach((p) => { if (p !== perch) plateAt(p.dish.x, 0.86, p.dish.z, 0.2, p, null); });
       const free = Q.perches.filter((p) => p !== perch && !guests.some((g) => g.perch === p)).sort((a, b) => awayFrom(a) - awayFrom(b))[0];
       const by = perch && Q.job === perch ? perch : free;
-      if (by) COUNTER.forEach((k, i) => { const c = out(Q, 4.3, k); plateAt(c.x, 1.35, c.z, 0.36, by, by.job ? by.job.goods()[i] : FOODS[i]); });
+      if (by) {                                                     // the one of the four you were nearest to
+        const miss = COUNTER.map((k) => { const c = out(Q, 4.2, k), w = new THREE.Vector3(c.x - o.x, 1.3 - o.y, c.z - o.z); return w.addScaledVector(d, -w.dot(d)).length(); }), i = miss.indexOf(Math.min(...miss)), c = out(Q, 4.2, COUNTER[i]);
+        plateAt(c.x, 1.3, c.z, 0.36, by, by.job ? (Q.shown || by.job.goods())[i] : FOODS[i]);
+      }
     });
     guests.forEach((g) => {
       const flatLen = d.x * d.x + d.z * d.z, t = ((g.px - o.x) * d.x + (g.pz - o.z) * d.z) / flatLen, y = o.y + d.y * t - g.y;
@@ -2496,6 +2571,7 @@
   Promise.all([Art.list().catch(() => []), savedClay().catch(() => [])]).then(([all, clays]) => {
     files = all.filter((i) => !i.clay);                             // the sculptures themselves are here
     $('hint').innerHTML = greeting;
+    takeStock(files, clays);
     plan(files, clays);
     if (!stops.length) $('hint').textContent = 'Yellow stick: walk. Blue stick: look around.';
     setSharp(); size();
