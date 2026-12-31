@@ -2618,6 +2618,9 @@
     }
   }
 
+  function showStat() {
+    statEl.textContent = (islandName() ? islandName() + ' \u00b7 ' : '') + (towns.length > 1 ? 'TOWNS ' + towns.length + ' \u00b7 ' : '') + 'HOMES ' + homes + ' \u00b7 PEOPLE ' + people;
+  }
   function recount(quiet) {
     homes = 0; people = 0; maxTop = 4;
     for (let i = 0; i < N * N; i++) {
@@ -2625,7 +2628,7 @@
       if (land[i] || kind[i]) maxTop = Math.max(maxTop, topOf(i));
     }
     findTowns(quiet);
-    statEl.textContent = (towns.length > 1 ? 'TOWNS ' + towns.length + ' \u00b7 ' : '') + 'HOMES ' + homes + ' \u00b7 PEOPLE ' + people;
+    showStat();
     let grassN = 0, shoreN = 0;
     for (let i = 0; i < N * N; i++) { if (land[i] > 0 && kind[i] === NONE) grassN++; else if (isShore(i)) shoreN++; }
     wantA[SHEEP] = Math.min(AMAX[SHEEP], Math.floor(grassN / 10));
@@ -2648,15 +2651,19 @@
 
   // ---------- Save ----------
   let dirty = false, saveT = 0, night = 0, nightK = 0;
-  function save() {
+  function islandText() {       // the open island, as it is stored
     const cells = [];
     for (let i = 0; i < N * N; i++) if (land[i] || kind[i]) cells.push(twn[i] ? [i, land[i], kind[i], hgt[i], col[i], vr[i], twn[i]] : [i, land[i], kind[i], hgt[i], col[i], vr[i]]);
-    if (!curId) return;
+    return JSON.stringify({ v: 2, n: N, night: night, mile: mile, style: styleN, weather: weather, towns: townNames, cells: cells });
+  }
+  function save() {
+    if (!curId) return false;
     try {
-      localStorage.setItem(islandKey(curId), JSON.stringify({ v: 2, n: N, night: night, mile: mile, style: styleN, weather: weather, towns: townNames, cells: cells }));
-    } catch (e) { storageFull(); return; }
+      localStorage.setItem(islandKey(curId), islandText());
+    } catch (e) { storageFull(); return false; }
     const e = entry(curId);
     if (e) { e.homes = homes; e.people = people; e.updated = Date.now(); writeIndex(); }
+    return true;
   }
   function clearAll() {
     for (let i = 0; i < N * N; i++) {
@@ -2974,7 +2981,7 @@
   }
   document.getElementById('undo').addEventListener('click', function () { unlockAudio(); undo(); });
 
-  // ---------- MY ISLANDS: make, open, rename, copy and delete islands ----------
+  // ---------- Islands: make, open, rename, copy and delete them ----------
   const NAMES_A = ['SUNNY', 'PEBBLE', 'MAPLE', 'CORAL', 'BREEZY', 'HONEY', 'MOSSY', 'STARRY', 'LUCKY', 'MISTY', 'BERRY', 'PUFFIN',
     'OTTER', 'SEASHELL', 'TURTLE', 'MANGO', 'CLOVER', 'WILLOW', 'PEARL', 'SAILOR'];
   const NAMES_B = ['BAY', 'ISLE', 'COVE', 'HARBOR', 'KEY', 'POINT', 'HAVEN', 'ISLAND', 'SHORE', 'LAGOON'];
@@ -3045,7 +3052,7 @@
     if (!load()) { styleN = 0; weather = 0; night = 0; nightK = 0; starter(); }
     resetWorld();
     applyLook(); showNight(); recount(true); focusIsland();
-    showIslandBtn();
+    showIslandName();
   }
   function createIsland() {
     const id = makeId();
@@ -3057,17 +3064,77 @@
     resetWorld();
     applyLook(); showNight(); recount(true); focusIsland();
     save();
-    showIslandBtn();
+    showIslandName();
   }
   function leaveIsland() { if (curId) { captureThumb(); save(); } }
 
-  const islandsEl = document.getElementById('islands'), islandList = document.getElementById('islandList');
-  const islandBtn = document.getElementById('islandsBtn'), islandBtnName = document.getElementById('islandsName');
-  function showIslandBtn() {
-    if (islandBtnName) islandBtnName.textContent = islandName() || 'MY ISLANDS';
-    const t = document.getElementById('tPlayName'); if (t) t.textContent = islandName() || 'MY ISLAND';
+  // ---------- NEW, SAVE and LOAD ----------
+  // Every island still saves by itself. SAVE also keeps a copy the child can go back to later
+  // (OLD SAVES on its card): the newest KEEP_SAVES for each island, in the big storage (keep.js).
+  const KEEP_SAVES = 6;
+  const saveShelf = MickleKeep.open('cozyCove.saves', {
+    picture: function (e) { return e.img; },
+    info: function (e) { return { isl: e.isl, homes: e.homes, auto: e.auto }; },
+  });
+  const savesOf = (id) => saveShelf.list().then((all) => all.filter((c) => c.isl === id));
+  // Keep a copy of one island. Resolves to 'kept', 'same' (the newest copy is already just like it) or false (no room).
+  function keepCopy(e, text, auto) {
+    const copy = { isl: e.id, at: Date.now(), homes: e.homes || 0, auto: !!auto, img: e.thumb, text: text };
+    return savesOf(e.id).then(function (olds) {
+      return (olds.length ? saveShelf.get(olds[0].id) : Promise.resolve(null)).then(function (last) {
+        if (last && last.text === text) return 'same';
+        return saveShelf.save(copy).then(function (ok) {
+          if (!ok) return false;
+          const extra = olds.slice(KEEP_SAVES - 1).map((c) => c.id);
+          return extra.length ? saveShelf.remove(extra).then(() => 'kept') : 'kept';
+        });
+      });
+    }).catch(() => false);
   }
-  const islandsOpen = () => !islandsEl.hidden;
+  const noRoom = () => toast('NO ROOM TO SAVE -- DELETE AN ISLAND', true);
+
+  const islandsEl = document.getElementById('islands'), islandList = document.getElementById('islandList');
+  const islandsTitle = document.getElementById('islandsTitle'), islandsSub = document.getElementById('islandsSub');
+  const islandsBack = document.getElementById('islandsClose');
+  function showIslandName() {
+    const t = document.getElementById('tPlayName'); if (t) t.textContent = islandName() || 'MY ISLAND';
+    showStat();
+  }
+
+  // one question at a time, over everything else
+  const askEl = document.getElementById('ask'), askYes = document.getElementById('askYes'), askNo = document.getElementById('askNo');
+  const askName = document.getElementById('askName'), askPic = document.getElementById('askPic');
+  let askDo = null;
+  // o: title, text, yes, no, red, pic, name (shows a box to type in; yes gets what was typed)
+  function ask(o, fn) {
+    document.getElementById('askTitle').textContent = o.title;
+    document.getElementById('askText').textContent = o.text || '';
+    askYes.textContent = o.yes; askNo.textContent = o.no || 'GO BACK';
+    askYes.classList.toggle('red', !!o.red);
+    askPic.hidden = !o.pic;
+    if (o.pic) askPic.src = o.pic;
+    askName.hidden = o.name == null;
+    askDo = fn;
+    askEl.hidden = false;
+    if (o.name != null) { askName.value = o.name; askName.focus(); askName.select(); }
+    blipSfx();
+  }
+  function closeAsk() { askEl.hidden = true; askDo = null; askName.blur(); }
+  function answerYes() {
+    const fn = askDo, v = askName.value.toUpperCase().replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
+    closeAsk();
+    if (fn) fn(v);
+  }
+  askYes.addEventListener('click', answerYes);
+  askNo.addEventListener('click', function () { closeAsk(); softSfx(); });
+  askName.addEventListener('keydown', function (ev) {
+    ev.stopPropagation();
+    if (ev.key === 'Enter') answerYes(); else if (ev.key === 'Escape') closeAsk();
+  });
+  askEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+
+  const islandsOpen = () => !islandsEl.hidden || !askEl.hidden;
+  let savesFor = '';               // the island whose OLD SAVES are showing, if any
   function openIslands() {
     captureThumb(); save();
     renderIslands();
@@ -3075,91 +3142,168 @@
     blipSfx();
   }
   function closeIslands() { islandsEl.hidden = true; softSfx(); }
+  function backOut() {             // one step back: the question, then OLD SAVES, then the screen itself
+    if (!askEl.hidden) closeAsk();
+    else if (savesFor) renderIslands();
+    else closeIslands();
+  }
   const ago = (t) => {
-    const m = Math.floor((Date.now() - t) / 60000);
-    return m < 1 ? 'JUST NOW' : m < 60 ? m + ' MIN AGO' : m < 1440 ? Math.floor(m / 60) + ' HR AGO' : Math.floor(m / 1440) + ' DAYS AGO';
+    const m = Math.floor((Date.now() - t) / 60000), h = Math.floor(m / 60), d = Math.floor(m / 1440);
+    return m < 1 ? 'JUST NOW' : m < 60 ? m + ' MIN AGO' : h < 24 ? h + ' HR AGO' : d + (d === 1 ? ' DAY AGO' : ' DAYS AGO');
   };
+  const homesText = (n) => (n || 0) + (n === 1 ? ' HOME' : ' HOMES');
+
+  let savingNow = false;
+  function saveNow() {
+    const e = entry(curId);
+    if (!e || savingNow) return;
+    if (!e.named) {                // the first time, let the child name it
+      ask({ title: 'NAME YOUR ISLAND', yes: 'SAVE', name: e.name }, function (v) {
+        if (v) e.name = v;
+        e.named = 1;
+        writeIndex(); showIslandName();
+        saveNow();
+      });
+      return;
+    }
+    savingNow = true;
+    captureThumb();
+    const stored = save();
+    keepCopy(e, islandText()).then(function (did) {
+      savingNow = false;
+      if (!did || !stored) { noRoom(); return; }
+      toast(did === 'same' ? 'ALREADY SAVED!' : 'SAVED ' + e.name + '!');
+      pluck(5); pluck(9, 0.1);
+    });
+  }
+  function newIsland() { leaveIsland(); createIsland(); toast('A FRESH NEW ISLAND!'); fanfare(); }
+  function askNew() {
+    captureThumb(); save();
+    ask({ title: 'START A NEW ISLAND?', text: islandName() + ' IS SAVED. YOU CAN GO BACK TO IT WITH LOAD.', yes: 'NEW ISLAND' }, newIsland);
+  }
+  // Put an old save back. How the island is now is kept first, so this can be undone the same way.
+  let goingBack = false;
+  function goBackTo(e, saveId) {
+    if (goingBack) return;
+    goingBack = true;
+    leaveIsland();
+    let now = null;
+    try { now = e.id === curId ? islandText() : localStorage.getItem(islandKey(e.id)); } catch (err) { /* fine */ }
+    saveShelf.get(saveId).then(function (old) {
+      if (!old || !old.text) { toast("CAN'T OPEN THAT ONE"); return; }
+      return (now ? keepCopy(e, now, true) : Promise.resolve('same')).then(function (did) {
+        if (!did) { noRoom(); return; }
+        try { localStorage.setItem(islandKey(e.id), old.text); } catch (err) { noRoom(); return; }
+        e.thumb = old.img; e.homes = old.homes;
+        openIsland(e.id);
+        save();
+        closeIslands();
+        toast('BACK TO YOUR OLD SAVE!'); pluck(5); pluck(7, 0.1); pluck(9, 0.2);
+      });
+    }).catch(function () { toast("CAN'T OPEN THAT ONE"); }).then(function () { goingBack = false; });
+  }
+
+  function picCard(thumb, label, badge, name, info, tap) {
+    const card = document.createElement('div');
+    card.className = 'icard';
+    const pic = document.createElement('button');
+    pic.type = 'button';
+    pic.className = 'ipic';
+    if (thumb) pic.style.backgroundImage = 'url(' + thumb + ')';
+    pic.setAttribute('aria-label', label);
+    pic.addEventListener('click', tap);
+    if (badge) { const b = document.createElement('span'); b.className = 'ihere'; b.textContent = badge; pic.appendChild(b); }
+    card.appendChild(pic);
+    [['iname', name], ['iinfo', info]].forEach(function (p) {
+      const d = document.createElement('div');
+      d.className = p[0]; d.textContent = p[1];
+      card.appendChild(d);
+    });
+    return card;
+  }
+  function heading(title, sub, back) {
+    islandsTitle.textContent = title; islandsSub.textContent = sub; islandsBack.textContent = back;
+    islandsEl.firstElementChild.scrollTop = 0;
+  }
+  function renderSaves(e, list) {
+    savesFor = e.id;
+    heading(e.name + ' -- OLD SAVES', 'TAP A PICTURE TO GO BACK TO THAT SAVE.', 'GO BACK');
+    islandList.innerHTML = '';
+    list.forEach(function (c) {
+      islandList.appendChild(picCard(c.thumb, 'Go back to this save', '', ago(c.at), homesText(c.homes) + (c.auto ? ' \u00b7 KEPT FOR YOU' : ''), function () {
+        ask({ title: 'GO BACK TO THIS ONE?', text: 'HOW ' + e.name + ' LOOKS NOW WILL BE KEPT IN OLD SAVES.', yes: 'YES', no: 'NO', pic: c.thumb }, function () { goBackTo(e, c.id); });
+      }));
+    });
+  }
+  let drawn = 0;
   function renderIslands() {
+    const mine = ++drawn;
+    savesFor = '';
+    heading('MY ISLANDS', 'EVERY ISLAND SAVES BY ITSELF. TAP ONE TO LOAD IT.', 'CLOSE');
     islandList.innerHTML = '';
     const add = document.createElement('button');
     add.type = 'button';
     add.className = 'icard inew';
     add.innerHTML = '<span class="plus">+</span><span class="iname">NEW ISLAND</span>';
-    add.addEventListener('click', function () { leaveIsland(); createIsland(); closeIslands(); toast('A FRESH NEW ISLAND!'); fanfare(); });
+    add.addEventListener('click', function () { newIsland(); closeIslands(); });
     islandList.appendChild(add);
+    const oldBtns = {};
     islands.forEach(function (e) {
-      const card = document.createElement('div');
-      card.className = 'icard' + (e.id === curId ? ' here' : '');
-      const pic = document.createElement('button');
-      pic.type = 'button';
-      pic.className = 'ipic';
-      if (e.thumb) pic.style.backgroundImage = 'url(' + e.thumb + ')';
-      pic.setAttribute('aria-label', 'Open ' + e.name);
-      pic.addEventListener('click', function () {
-        if (e.id !== curId) { leaveIsland(); openIsland(e.id); toast(e.name); pluck(5); pluck(7, 0.1); pluck(9, 0.2); }
+      const here = e.id === curId;
+      const card = picCard(e.thumb, 'Open ' + e.name, here ? 'YOU ARE HERE' : '', e.name, homesText(e.homes) + ' \u00b7 ' + ago(e.updated || Date.now()), function () {
+        if (!here) { leaveIsland(); openIsland(e.id); toast(e.name); pluck(5); pluck(7, 0.1); pluck(9, 0.2); }
         closeIslands();
       });
-      if (e.id === curId) { const here = document.createElement('span'); here.className = 'ihere'; here.textContent = 'YOU ARE HERE'; pic.appendChild(here); }
-      const nm = document.createElement('div');
-      nm.className = 'iname';
-      nm.textContent = e.name;
-      const info = document.createElement('div');
-      info.className = 'iinfo';
-      info.textContent = (e.homes || 0) + ' HOMES · ' + ago(e.updated || Date.now());
+      if (here) card.classList.add('here');
       const acts = document.createElement('div');
       acts.className = 'iacts';
-      const mk = (label, title, fn) => {
+      const mk = (label, fn) => {
         const b = document.createElement('button');
-        b.type = 'button'; b.textContent = label; b.title = title;
-        b.addEventListener('click', function (ev) { ev.stopPropagation(); fn(b); });
+        b.type = 'button'; b.textContent = label;
+        b.addEventListener('click', function (ev) { ev.stopPropagation(); fn(); });
         acts.appendChild(b);
         return b;
       };
-      mk('RENAME', 'Rename', function () {
-        const box = document.createElement('input');
-        box.type = 'text'; box.maxLength = NAME_MAX; box.value = e.name; box.className = 'irename';
-        nm.replaceWith(box);
-        box.focus(); box.select();
-        let done = false;
-        const finish = function () {
-          if (done) return;
-          done = true;
-          const v = box.value.toUpperCase().replace(/\s+/g, ' ').trim().slice(0, NAME_MAX);
-          if (v) e.name = v;
-          writeIndex(); showIslandBtn(); renderIslands();
-        };
-        box.addEventListener('keydown', function (ev) { ev.stopPropagation(); if (ev.key === 'Enter') finish(); if (ev.key === 'Escape') { box.value = e.name; finish(); } });
-        box.addEventListener('blur', finish);
+      mk('RENAME', function () {
+        ask({ title: 'NAME THIS ISLAND', yes: 'OK', name: e.name }, function (v) {
+          if (v) { e.name = v; e.named = 1; }
+          writeIndex(); showIslandName(); renderIslands();
+        });
       });
-      mk('COPY', 'Make a copy', function () {
-        if (e.id === curId) save();
+      mk('COPY', function () {
+        if (here) save();
         let raw = null;
         try { raw = localStorage.getItem(islandKey(e.id)); } catch (err) { /* fine */ }
         if (!raw) return;
         const id = makeId();
-        try { localStorage.setItem(islandKey(id), raw); } catch (err) { storageFull(); return; }
+        try { localStorage.setItem(islandKey(id), raw); } catch (err) { noRoom(); return; }
         const i = islands.indexOf(e);
         islands.splice(i + 1, 0, { id: id, name: (e.name.slice(0, NAME_MAX - 2) + ' 2'), homes: e.homes, people: e.people, updated: Date.now(), thumb: e.thumb });
         writeIndex(); renderIslands(); blipSfx();
       });
-      mk('DELETE', 'Delete', function (b) {
-        if (!b.classList.contains('armed')) {
-          b.classList.add('armed'); b.textContent = 'SURE?';
-          setTimeout(function () { b.classList.remove('armed'); b.textContent = 'DELETE'; }, 3500);
-          return;
-        }
-        try { localStorage.removeItem(islandKey(e.id)); } catch (err) { /* fine */ }
-        islands.splice(islands.indexOf(e), 1);
-        writeIndex();
-        if (e.id === curId) { if (islands.length) openIsland(islands[0].id); else createIsland(); }
-        renderIslands(); digSfx();
+      const old = oldBtns[e.id] = mk('OLD SAVES', function () { savesOf(e.id).then(function (list) { if (mine === drawn && list.length) { renderSaves(e, list); blipSfx(); } }); });
+      old.disabled = true;         // until we know there are some
+      mk('DELETE', function () {
+        ask({ title: 'DELETE ' + e.name + '?', text: "IT WILL BE GONE FOR GOOD, WITH ITS OLD SAVES.", yes: 'DELETE IT', no: 'KEEP IT', red: true, pic: e.thumb }, function () {
+          try { localStorage.removeItem(islandKey(e.id)); } catch (err) { /* fine */ }
+          islands.splice(islands.indexOf(e), 1);
+          writeIndex();
+          savesOf(e.id).then(function (list) { if (list.length) saveShelf.remove(list.map((c) => c.id)); });
+          if (e.id === curId) { if (islands.length) openIsland(islands[0].id); else createIsland(); }
+          renderIslands(); digSfx();
+        });
       });
-      card.appendChild(pic); card.appendChild(nm); card.appendChild(info); card.appendChild(acts);
+      card.appendChild(acts);
       islandList.appendChild(card);
     });
+    saveShelf.list().then(function (all) {
+      if (mine === drawn) all.forEach(function (c) { if (oldBtns[c.isl]) oldBtns[c.isl].disabled = false; });
+    });
   }
-  islandBtn.addEventListener('click', function () { unlockAudio(); openIslands(); });
-  document.getElementById('islandsClose').addEventListener('click', closeIslands);
+  document.getElementById('newBtn').addEventListener('click', function () { unlockAudio(); askNew(); });
+  document.getElementById('saveBtn').addEventListener('click', function () { unlockAudio(); saveNow(); });
+  document.getElementById('loadBtn').addEventListener('click', function () { unlockAudio(); openIslands(); });
+  islandsBack.addEventListener('click', backOut);
   islandsEl.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
   // keep the cards' pictures fresh: before the page goes away, and now and then while building
   document.addEventListener('visibilitychange', function () { if (document.hidden) { captureThumb(); save(); } });
@@ -3757,9 +3901,7 @@
   // the title's buttons: keep building this island, make a new one, or pick another
   const tPlay = document.getElementById('tPlay');
   tPlay.addEventListener('click', function () { start(); });
-  document.getElementById('tNew').addEventListener('click', function () {
-    start(); leaveIsland(); createIsland(); toast('A FRESH NEW ISLAND!'); fanfare();
-  });
+  document.getElementById('tNew').addEventListener('click', function () { start(); newIsland(); });
   document.getElementById('tPick').addEventListener('click', function () { start(); openIslands(); });
 
   // ---------- Keyboard and controller ----------
@@ -3781,7 +3923,7 @@
     if (window.MickleMenu && MickleMenu.isOpen()) return;
     const k = e.key.toLowerCase();
     if (islandsOpen() || !photoView.hidden) {
-      if (k === 'escape' || k === 'i') { islandsEl.hidden = true; photoView.hidden = true; e.preventDefault(); }
+      if (k === 'escape' || k === 'i') { if (islandsOpen()) backOut(); photoView.hidden = true; e.preventDefault(); }
       return;
     }
     if (movie) { if (k === 'n') toggleNight(); else if (k === 'm') toggleMusic(); else if (k === 't') toggleNames(); else stopMovie(); e.preventDefault(); return; }
@@ -3847,7 +3989,7 @@
     Pad360.poll();
     if (!Pad360.connected() || (window.MickleMenu && MickleMenu.isOpen())) return;
     if (islandsOpen() || !photoView.hidden) {
-      if (Pad360.pressed(Pad360.BTN.B)) { islandsEl.hidden = true; photoView.hidden = true; }
+      if (Pad360.pressed(Pad360.BTN.B)) { if (islandsOpen()) backOut(); photoView.hidden = true; }
       return;
     }
     const P = Pad360, Bt = Pad360.BTN;
