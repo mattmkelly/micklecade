@@ -876,7 +876,7 @@
       loading++;
       getImage(Art.small(s.item))
         .then((im) => im || (s.kind === 'movie' || !s.group ? null : Art.full(s.item).then(getImage)))
-        .then((im) => { if (g && s.group === g) hang(s, im); })
+        .then((im) => { if (g && s.group === g) { hang(s, im); gather(s.room); } })
         .finally(() => { loading--; pump(); });
     }
   }
@@ -892,6 +892,29 @@
     const t = new THREE.Texture(src);
     t.anisotropy = 4; t.needsUpdate = true;
     return t;
+  }
+  // dates to go under pictures, one above the other on a single texture
+  const dates = (list) => new THREE.MeshBasicMaterial({ map: drawn(256, 64 * list.length, (x) => {
+    x.fillStyle = '#fffaf0'; x.fillRect(0, 0, 256, 64 * list.length);
+    x.fillStyle = '#3b2c20'; x.font = '600 32px "Segoe UI", Roboto, Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    list.forEach((d, n) => x.fillText(d, 128, 34 + 64 * n, 240));
+  }) });
+  // Each thing drawn costs a tablet time, however small. So once all of a room's pictures are up, their frames become
+  // one thing, and so do their glows and their dates. The cinema's screen can change, so it's left as it is
+  function gather(R) {
+    if (!R.group || R.kind === 'cinema' || R.art.length < 2 || !R.art.every((s) => s.extra)) return;
+    const glow = new Shape(), frame = new Shape(), date = new Shape(), list = [...new Set(R.art.map((s) => when(s.item.time)))], N = list.length;
+    const c = Math.cos(R.turn), q = Math.sin(R.turn);
+    R.art.forEach((s) => {
+      const dx = s.x - R.ox, dz = s.z - R.oz, x = dx * c - dz * q, z = dx * q + dz * c, a = s.turn - R.turn, n = list.indexOf(when(s.item.time));      // where it is in the room
+      s.date.uv = s.date.uv.map((v, k) => k % 2 ? (N - 1 - n + v) / N : v);
+      [[glow, s.glow], [frame, s.frame], [date, s.date]].forEach(([all, one]) => all.take(one, Math.cos(a), Math.sin(a), x, z));
+      s.extra.forEach((m) => { s.group.remove(m); m.geometry.dispose(); });
+      s.extra[2].material.map.dispose(); s.extra[2].material.dispose();
+      s.extra = s.glow = s.frame = s.date = null;
+    });
+    R.group.add(new THREE.Mesh(glow.done(), softMat), new THREE.Mesh(frame.done(), painted), new THREE.Mesh(date.done(), dates(list)));
+    dirty = true;
   }
   function label(text, w, back, ink) {
     const t = drawn(256, 64, (x) => {
@@ -912,8 +935,6 @@
     const big = (k, dy, uv, z, tint) => glow.quad([[-w * k[0], y - h * k[1] + dy, z], [w * k[0], y - h * k[1] + dy, z], [w * k[0], y + h * k[1] + dy, z], [-w * k[0], y + h * k[1] + dy, z]], tint, uv);
     big([1.75, 1.9], 0.25, LIGHT, 0.02, [1, 1, 1]);
     big([1.35, 1.4], -0.12, SHADE, 0.035, [1, 1, 1]);
-    g.add(new THREE.Mesh(glow.done(), softMat));
-
     const f = new Shape(), [c, d] = (screen ? FRAMES[2] : FRAMES[(s.style * 5 + 1) % FRAMES.length]).map((v) => colour(v));
     const ring = (a, za, b, zb, cols) => {                          // a picture-frame shape between two rectangles
       const R = (e, z) => [[-w - e, y - h - e, z], [w + e, y - h - e, z], [w + e, y + h + e, z], [-w - e, y + h + e, z]], A = R(a, za), B = R(b, zb);
@@ -924,7 +945,10 @@
     ring(e, deep, mat + bar * 0.45, deep + 0.03, [mix(d, c, 0.35), mix(d, c, 0.6), mix(c, [1, 1, 1], 0.35), mix(d, c, 0.8)]);
     ring(mat + bar * 0.45, deep + 0.03, mat, deep - 0.04, [mix(c, [1, 1, 1], 0.25), mix(d, c, 0.8), mix(d, c, 0.3), mix(d, c, 0.6)]);
     if (mat) ring(mat, deep - 0.04, 0, deep - 0.045, ['#f6f1e6', '#f2ecdf', '#dcd4c4', '#ece5d7'].map((v) => colour(v)));
-    g.add(new THREE.Mesh(f.done(), painted));
+    s.date = new Shape();
+    const low = y - h - e - 0.2;
+    s.date.quad([[-0.36, low - 0.09, 0.07], [0.36, low - 0.09, 0.07], [0.36, low + 0.09, 0.07], [-0.36, low + 0.09, 0.07]], [1, 1, 1], [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    s.frame = f; s.glow = glow;
 
     s.fine = most(s); s.small = im ? textureOf(im, s.fine) : null;
     s.canvas = new THREE.Mesh(flat, new THREE.MeshBasicMaterial(im ? { map: s.small } : { color: '#241a3c' }));
@@ -937,9 +961,8 @@
     };
     if (s.kind === 'movie') sign();
     else if (MickleGif.is(s.item)) MickleGif.moves(file(s.item)).then((yes) => { if (yes && s.group === g) { sign(); s.sign.visible = !(s.gif && s.gif.want); dirty = true; } });
-    const tag = label(when(s.item.time), 0.72, '#fffaf0', '#3b2c20');
-    tag.position.set(0, y - h - e - 0.2, 0.07);
-    g.add(tag);
+    s.extra = [[glow, softMat], [f, painted], [s.date, dates([when(s.item.time)])]].map(([o, m]) => new THREE.Mesh(o.done(), m));
+    g.add(...s.extra);
     if (s === focus) arrive();
     dirty = true;
   }
@@ -1260,7 +1283,7 @@
       if (!im) return;
       const w = im.naturalWidth || im.width, h = im.naturalHeight || im.height, k = Math.min(240 / w, 176 / h), cx = c.card % 4 * 256 + 128, cy = (c.card >> 2) * 256 + 96;
       sheet.getContext('2d').drawImage(im, cx - w * k / 2, cy - h * k / 2, w * k, h * k); c.w = w * k + 16; c.h = h * k + 16; cardMat.map.needsUpdate = true; dirty = true;
-    }).catch(() => {})), ...stock.toys.map((t) => t.item.get().then((data) => data && shape(data, 28).then((m) => { if (m) { t.m = m; t.look = data.look || 0; t.front = front(data); } })).catch(() => {}))]);
+    }).catch(() => {})), ...stock.toys.map((t) => t.item.get().then((data) => data && shape(data, 20).then((m) => { if (m) { t.m = m; t.look = data.look || 0; t.front = front(data); } })).catch(() => {}))]);
   }
   function cardOn(s, it, x, y, z, turn, k) {                         // a postcard, the picture on both sides. Its middle's at x, z and it looks along -x, turned
     const n = it.card, mu = (n % 4 + 0.5) / 4, mv = 1 - ((n >> 2) + 0.375) / 2, u = it.w / 2048, v = it.h / 1024, c = Math.cos(turn), q = Math.sin(turn), hi = it.h / 984 * k, wide = it.w / 1969 * k;
@@ -1317,7 +1340,7 @@
     const all = floors[here.level].rooms.flatMap((R) => R.stands).filter((s) => s.data && !s.busy);
     const far = (s) => Math.hypot(s.x - me.x, s.z - me.z), close = all.reduce((a, s) => far(s) < (a ? far(a) : 3.4) ? s : a, null);
     all.forEach((s) => {
-      const cells = s === close ? 110 : s.room === here ? 80 : 44, g = s.group;
+      const cells = s === close ? 110 : s.room === here ? 64 : 44, g = s.group;
       if (s.cells === cells) return;
       s.busy = true;
       shape(s.data, cells).then((m) => {
@@ -1384,7 +1407,7 @@
       stopFilm(s); stopGif(s);
       const w = waiting.indexOf(s); if (w >= 0) waiting.splice(w, 1);
       wipe(s.group); if (s.small) s.small.dispose();
-      s.group = s.canvas = s.small = s.sign = null;
+      s.group = s.canvas = s.small = s.sign = s.extra = s.glow = s.frame = s.date = null;
     });
     R.stands.forEach((s) => { wipe(s.group); s.group = s.mesh = s.data = s.cells = null; s.busy = false; });
     wipe(R.group); R.group = R.spread = null;
@@ -1416,11 +1439,13 @@
   }
 
   // Draw only what can be seen from here: from room to room through the doors, keeping to what the last one leaves open
+  // and in a room seen through a door, only the pictures, sculptures and visitors in what's left open
   let inSight = new Set();
   function sight() {
-    const seen = new Set(), cross = (a, b) => a.x * b.z - a.z * b.x;
+    const seen = new Map(), cross = (a, b) => a.x * b.z - a.z * b.x;
     const look = (R, left, right, came) => {
-      seen.add(R);
+      if (!seen.has(R)) seen.set(R, []);
+      seen.get(R).push(left && [left, right]);
       Object.entries(R.doors).forEach(([side, to]) => {
         const S = SIDES[side], x = R.mx + S.east * LONG / 2 - me.x, z = R.mz - S.north * LONG / 2 - me.z, far = x * S.east - z * S.north, w = DOOR + 0.1;
         if (side === came || !to.group || far < -0.3) return;
@@ -1433,11 +1458,20 @@
     };
     look(roomAt(me), null, null, '');
     inSight = seen;
-    guests.forEach((g) => { g.group.visible = seen.has(roomAt(g)); });
+    const open = (R, s, east, south) => {                           // is any of it, from one end to the other, in view through the doors?
+      const x = s.x - me.x, z = s.z - me.z, a = { x: x - east, z: z - south }, b = { x: x + east, z: z + south };
+      return seen.has(R) && seen.get(R).some((v) => !v || !(cross(v[0], a) < 0 && cross(v[0], b) < 0) && !(cross(a, v[1]) < 0 && cross(b, v[1]) < 0));
+    };
+    const round = (R, s, r) => {                                    // the same for something round: from its left to its right as you see it
+      const x = s.x - me.x, z = s.z - me.z, d = Math.hypot(x, z) || 1;
+      return d < 1.5 ? seen.has(R) : open(R, s, -z / d * r, x / d * r);
+    };
+    guests.forEach((g) => { g.group.visible = round(roomAt(g), g, 0.9); });
     rooms.forEach((R) => {
       if (!R.group) return;
       const on = R.group.visible = seen.has(R);
-      R.art.forEach((s) => { s.group.visible = on; }); R.stands.forEach((s) => { s.group.visible = on; });
+      R.art.forEach((s) => { const w = s.pw || s.w; s.group.visible = on && open(R, s, s.nz * w, s.nx * w); });
+      R.stands.forEach((s) => { s.group.visible = on && round(R, s, 1.2); });
     });
   }
 
