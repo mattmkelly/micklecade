@@ -186,6 +186,10 @@
   // between a room's own measure (x across, d how far in from its door) and the floor's
   const out = (R, x, d) => ({ x: R.ox + x * R.cos - d * R.sin, z: R.oz - x * R.sin - d * R.cos });
   const into = (R, p) => { const x = p.x - R.ox, z = p.z - R.oz; return { x: x * R.cos - z * R.sin, d: -(x * R.sin + z * R.cos) }; };
+  // In front of the museum it's lower, down some steps, and the house across the street has a doorstep. FRONT is the
+  // museum's front wall. Heights such as me.y are above the ground you're on
+  const LOW = -0.96, SILL = -0.86, FRONT = 2 * LONG, OVER = 2 * LONG;      // OVER: from there to the house
+  const groundAt = (p) => { const d = p.z - FRONT; return d < 4 ? 0 : d < 5.4 ? LOW * (d - 4) / 1.4 : d < OVER - 0.4 ? LOW : d < OVER ? LOW + (SILL - LOW) * (d - OVER + 0.4) / 0.4 : SILL; };
   const LIFT = 3.9;                                                // the lift is in the hall's far wall, this far to the right
   const PAINT = ['#2f7c86', '#7d4b8c', '#d08f36', '#4a7fb5', '#c4624f', '#5c8a5b'];
   const FRAMES = [['#e3b04b', '#8a5f1c'], ['#f7f3ea', '#b9ae9a'], ['#3a3340', '#17131c'], ['#9a6236', '#54311a'], ['#f28aa8', '#a84a68'], ['#5fc4c0', '#24706f']];
@@ -200,7 +204,7 @@
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(AIR);
   scene.fog = new THREE.Fog(AIR, 12, 30);
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 42);
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.2, 110);
   camera.rotation.order = 'YXZ';
 
   // ---- geometry with a colour at every corner
@@ -235,7 +239,7 @@
     take(other, cos, sin, x, z, y = 0, k3 = 1) {
       const n = this.p.length / 3, p = other.p;
       for (let k = 0; k < p.length; k += 3) this.p.push(x + (p[k] * cos + p[k + 2] * sin) * k3, y + p[k + 1] * k3, z + (p[k + 2] * cos - p[k] * sin) * k3);
-      this.c.push(...other.c); this.uv.push(...other.uv); this.i.push(...other.i.map((v) => v + n));
+      other.c.forEach((v) => this.c.push(v)); other.uv.forEach((v) => this.uv.push(v)); other.i.forEach((v) => this.i.push(v + n));      // one by one: there may be too many to push at once
     }
     done() {
       const g = new THREE.BufferGeometry();
@@ -316,6 +320,7 @@
   const softMat = new THREE.MeshBasicMaterial({ map: soft, transparent: true, depthWrite: false, side: THREE.DoubleSide });
   const brickMat = new THREE.MeshBasicMaterial({ vertexColors: true, map: bricks, side: THREE.DoubleSide });
   const skyMat = new THREE.MeshBasicMaterial({ map: heaven, fog: false, side: THREE.DoubleSide });
+  const outMat = painted.clone(), outSoft = softMat.clone(); outMat.fog = outSoft.fog = false;      // outdoors it stays clear, however far off
   const signMat = new THREE.MeshBasicMaterial({ map: playSign, transparent: true });
   const flat = new THREE.PlaneGeometry(1, 1);
 
@@ -445,6 +450,170 @@
       [-0.025, 0.025].forEach((d) => s.quad([[x + d, 0.035, z - 0.06], [x + d, 0.035, z + 0.06], [x + d, 0.085, z + 0.06], [x + d, 0.085, z - 0.06]], colour('#c62848')));
     }
   } }));
+  // ---- outside: the museum's front with its columns and steps, a square with trees, the road, and the houses across it.
+  // In the measure of the middle square by the museum: x to the west, and d from the front wall to the house's
+  const POSTS = [-6.1, -4.1, -2.1, 2.1, 4.1, 6.1], STATUES = [-8.2, 8.2], SEATS1 = [-4.2, 4.2];
+  const TREES = [[-12, 9], [12, 9], [-16.5, 9], [16.5, 9], [-14.2, 12.6], [14.2, 12.6]], LAMPS = [[-2.6, 14.2], [2.6, 14.2], [-9, 14.2], [9, 14.2], [-7.4, 23.4], [7.4, 23.4]];
+  function street(R) {
+    const g = new THREE.Group(), far = 34, stone = colour('#efe3c8'), pale = colour('#fbf5e6'), white = colour('#ffffff'), dusk = colour('#cdbd9c');
+    const add = (s, m) => g.add(new THREE.Mesh(s.done(), m || outMat));
+    // a flat sheet standing across x, looking at the street from distance d, lighter towards the top
+    const face = (s, x0, x1, y0, y1, d, c) => { const a = mix(c, [0, 0, 0], 0.12); s.quad([[x0, y0, -d], [x1, y0, -d], [x1, y1, -d], [x0, y1, -d]], [a, a, c, c]); };
+    const cube = (s, x0, x1, y0, y1, d0, d1, c) => s.box(x0, y0, -d1, x1, y1, -d0, c);
+    // a wall with an arched way through the middle, trimmed. e: which way it looks
+    const gate = (s, x0, x1, y0, y1, d, e, c, trim) => {
+      const N = 16, q = DOOR + 0.03, arc = (k, r) => { const a = Math.PI * k / N; return [-Math.cos(a) * r, y0 + SPRING + Math.sin(a) * r]; };
+      face(s, x0, -q, y0, y1, d, c); face(s, q, x1, y0, y1, d, c);
+      const D = -d - e * 0.12;
+      for (let k = 0; k < N; k++) {
+        const [xa, ya] = arc(k, q), [xb, yb] = arc(k + 1, q), A = arc(k, DOOR), B = arc(k + 1, DOOR), C = arc(k + 1, DOOR + 0.3), E = arc(k, DOOR + 0.3);
+        s.quad([[xa, ya, -d], [xb, yb, -d], [xb, y1, -d], [xa, y1, -d]], [ya, yb, y1, y1].map((y) => mix(mix(c, [0, 0, 0], 0.12), c, (y - y0) / (y1 - y0))));
+        s.quad([[...A, D], [...B, D], [...C, D], [...E, D]], trim); s.quad([[...E, D], [...C, D], [...C, -d], [...E, -d]], mix(trim, [0, 0, 0], 0.2)); s.quad([[...A, D], [...B, D], [...B, -d], [...A, -d]], mix(trim, [0, 0, 0], 0.25));
+      }
+      [-1, 1].forEach((j) => cube(s, Math.min(j * DOOR, j * (DOOR + 0.3)), Math.max(j * DOOR, j * (DOOR + 0.3)), y0, y0 + SPRING, Math.min(d, d + e * 0.12), Math.max(d, d + e * 0.12), trim));
+    };
+    // a window. e: which way it looks
+    const pane = (s, x, y, w, h, d, e, trim, box) => {
+      const lo = (a, b) => [Math.min(d + e * a, d + e * b), Math.max(d + e * a, d + e * b)], [a, b] = lo(0, 0.12), [a1, b1] = lo(0.05, 0.16);
+      cube(s, x - w / 2 - 0.14, x + w / 2 + 0.14, y - 0.14, y + h + 0.14, a, b, trim);
+      const top = colour('#dcf1fb'), low = colour('#6f9fc0'), z = -(d + e * 0.17); s.quad([[x - w / 2, y, z], [x + w / 2, y, z], [x + w / 2, y + h, z], [x - w / 2, y + h, z]], [low, mix(low, top, 0.3), top, mix(low, top, 0.7)]);
+      const [m, n] = lo(0.17, 0.24); cube(s, x - 0.04, x + 0.04, y, y + h, m, n, trim); for (let k = 1; k < Math.round(h / 0.9); k++) cube(s, x - w / 2, x + w / 2, y + h * k / Math.round(h / 0.9) - 0.03, y + h * k / Math.round(h / 0.9) + 0.03, m, n, trim);
+      const [p, q] = lo(0, 0.36); cube(s, x - w / 2 - 0.22, x + w / 2 + 0.22, y - 0.26, y - 0.12, p, q, trim);
+      if (box) { const [u, v] = lo(0.1, 0.44); cube(s, x - w / 2, x + w / 2, y - 0.12, y + 0.08, u, v, colour('#8a5a34')); for (let k = 0; k < 5; k++) ball(s, x + (k - 2) * w / 5, y + 0.16, -(d + e * 0.3), 0.13, ['#e63946', '#ffd23f', '#ff8fc7', '#ffffff', '#a98af0'][k], 0.8); }
+    };
+
+    // ---- the museum
+    const m = new Shape(), T = 5.6;
+    gate(m, -6.8, 6.8, 0, T + 0.9, 0.2, 1, stone, white);
+    m.sheet([-far, 0, 0], [far * 2, 0, 0], [0, 0, -4], 34, 2, (a, b) => mix(colour('#e6dac0'), pale, 0.5 + 0.5 * Math.sin(Math.round(a * 34) * 2.6 + Math.round(b * 2)) * 0.5));      // the landing
+    for (let k = 0; k < 6; k++) {                                   // and its steps, all the way along
+      const y = -0.16 * k, d = 4 + 0.28 * k, edge = colour('#c9b996');
+      m.quad([[-far, y, -d], [far, y, -d], [far, y - 0.16, -d], [-far, y - 0.16, -d]], [edge, edge, dusk, dusk]);
+      if (k < 5) m.quad([[-far, y - 0.16, -d], [far, y - 0.16, -d], [far, y - 0.16, -d - 0.28], [-far, y - 0.16, -d - 0.28]], pale);
+    }
+    [-1, 1].forEach((e) => {                                        // a wing each side, with tall windows between flat columns
+      const x = (a, b) => [Math.min(e * a, e * b), Math.max(e * a, e * b)], [a, b] = x(6.8, far);
+      face(m, a, b, 0, T, 0.2, colour('#e9dbbb')); cube(m, a, b, 0, 0.7, 0.2, 0.42, dusk);
+      cube(m, a, b, T, T + 0.35, 0.2, 0.75, white); cube(m, a, b, T + 0.35, T + 0.95, 0.2, 0.45, pale); cube(m, a, b, T + 0.95, T + 1.1, 0.1, 0.65, white);
+      for (let k = 0; k < 7; k++) {
+        const at = e * (9 + k * 3.9);
+        pane(m, at, 1.3, 1.5, 3.2, 0.2, 1, white);
+        const [c0, c1] = x(9 + k * 3.9 - 2.2, 9 + k * 3.9 - 1.7); cube(m, c0, c1, 0.7, T - 0.25, 0.2, 0.45, pale); cube(m, c0 - 0.08, c1 + 0.08, T - 0.25, T, 0.2, 0.55, white);
+      }
+      [0, 1].forEach((k) => { const X = e * (6.96 + k * 3.9) + e * 0.09, c = colour(['#c4624f', '#4a7fb5'][k]); if (k) m.quad([[X - 0.45, 1.5, -0.62], [X + 0.45, 1.5, -0.62], [X + 0.45, 4.9, -0.62], [X - 0.45, 4.9, -0.62]], [mix(c, [0, 0, 0], 0.2), mix(c, [0, 0, 0], 0.2), c, c]); });
+      pane(m, e * 4.1, 1.2, 1.3, 2.9, 0.2, 1, white);               // under the portico
+    });
+    POSTS.forEach((x) => {
+      cube(m, x - 0.5, x + 0.5, 0, 0.16, 2.8, 3.8, white); tube(m, x, -3.3, 0.46, 0.42, 0.16, 0.34, '#fffaf0', 18);
+      const N = 20, at = (k, y, r) => { const a = k / N * 2 * Math.PI, q = r * (k % 2 ? 0.93 : 1); return [x + Math.cos(a) * q, y, -3.3 + Math.sin(a) * q]; }, lit = (k) => mix(colour('#cbbd9f'), white, 0.5 + 0.5 * Math.cos(k / N * 2 * Math.PI + 2.2)).map((v) => v * (k % 2 ? 0.9 : 1));      // fluted
+      for (let k = 0; k < N; k++) m.quad([at(k, 0.34, 0.38), at(k + 1, 0.34, 0.38), at(k + 1, T - 0.34, 0.32), at(k, T - 0.34, 0.32)], [lit(k), lit(k + 1), lit(k + 1), lit(k)]);
+      tube(m, x, -3.3, 0.34, 0.48, T - 0.34, T - 0.18, '#fffaf0', 18); cube(m, x - 0.52, x + 0.52, T - 0.18, T, 2.78, 3.82, white);
+    });
+    cube(m, -6.8, 6.8, T, T + 0.95, 0.2, 3.9, pale); cube(m, -7.05, 7.05, T + 0.95, T + 1.15, 0.2, 4.15, white);
+    const peak = T + 3.3, base = T + 1.15;
+    m.quad([[-6.6, base, -3.7], [6.6, base, -3.7], [0, peak - 0.25, -3.7], [0, peak - 0.25, -3.7]], [stone, stone, pale, pale]);
+    [-1, 1].forEach((e) => {                                        // the slopes over it, with their edges
+      const p = (x, y, d) => [e * x, y, -d];
+      m.quad([p(7.05, base, 4.15), p(0, peak, 4.15), p(0, peak - 0.32, 4.15), p(6.1, base, 4.15)], white);
+      m.quad([p(6.1, base, 4.15), p(0, peak - 0.32, 4.15), p(0, peak - 0.32, 3.7), p(6.1, base, 3.7)], dusk);
+      m.quad([p(7.05, base, 4.15), p(0, peak, 4.15), p(0, peak, 0.2), p(7.05, base, 0.2)], colour('#c98b6a'));
+    });
+    tube(m, 0, -3.95, 0, 0, 0, 0, '#ffffff', 3);
+    const wheel = (s, x, y, d, r, c) => { for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, b = a + Math.PI / 8; s.quad([[x, y, -d], [x + Math.cos(a) * r, y + Math.sin(a) * r, -d], [x + Math.cos(b) * r, y + Math.sin(b) * r, -d], [x, y, -d]], c); } };
+    wheel(m, 0, base + 0.85, 3.8, 0.66, colour('#e3b04b')); wheel(m, 0, base + 0.85, 3.9, 0.55, colour('#7d4b8c'));      // a palette in the gable
+    ['#e63946', '#ffd23f', '#5fbf5f', '#4a90e2'].forEach((c, k) => wheel(m, Math.cos(k * 1.5 + 0.5) * 0.31, base + 0.85 + Math.sin(k * 1.5 + 0.5) * 0.31, 4.0, 0.13, colour(c)));
+    add(m);
+    board(g, 5.6, 0.72, 0, T + 0.48, -4.02, Math.PI, (x, w, h) => { x.fillStyle = '#5a3f6e'; x.textAlign = 'center'; x.font = '800 62px ' + FONT; try { x.letterSpacing = '14px'; } catch (e) { /* older */ } x.fillText('GALLERY', w / 2 + 7, h / 2 + 21); });
+
+    // ---- the ground, in tiles that never lie on one another: at this distance they'd flicker
+    const low = new Shape(), d = new Shape(), W = 58;
+    const flag = (x0, x1, d0, d1, c) => low.quad([[x0, 0, -d0], [x1, 0, -d0], [x1, 0, -d1], [x0, 0, -d1]], c);
+    const grass = (x, k) => Math.abs(x) > 10.4 && Math.abs(x) < 18.2 && k > 7.2 && k < 13.4;
+    for (let i = -24; i < 24; i++) for (let k = 0; k < 7; k++) {    // the square, with two lawns
+      const x = i * 1.3, y = 5.4 + k * 1.3, lawn = grass(x + 0.65, y + 0.65), v = 0.5 + 0.5 * Math.sin(i * 12.9 + k * 7.7);
+      flag(x, x + 1.3, y, y + 1.3, lawn ? mix(colour('#6aa84f'), colour('#86c25f'), v) : mix(colour((i + k) % 2 ? '#dccfb4' : '#cfc0a2'), white, v * 0.12));
+    }
+    [-1, 1].forEach((e) => { const [a, b] = e < 0 ? [-W, -31.2] : [31.2, W]; flag(a, b, 0, 14.5, colour('#7db35c')); flag(a, b, 14.5, 15.3, colour('#d3c6ab')); });
+    for (let i = -24; i < 24; i++) flag(i * 1.3, i * 1.3 + 1.3, 14.5, 15.3, colour(i % 2 ? '#e0d6c2' : '#d3c6ab'));
+    const tar = colour('#6d6f78'), line = colour('#f4f1e6');        // the road, 15.3 to 20.9, and its crossing
+    [[-W, -1.8], [1.8, W]].forEach(([a, b]) => {
+      flag(a, b, 15.3, 18, tar); flag(a, b, 18.2, 20.9, tar);
+      const n = Math.round((b - a) / 1.6); for (let i = 0; i < n; i++) { const w = (b - a) / n; flag(a + i * w, a + (i + 0.5) * w, 18, 18.2, line); flag(a + (i + 0.5) * w, a + (i + 1) * w, 18, 18.2, tar); }
+    });
+    for (let k = 0; k < 14; k++) flag(-1.8, 1.8, 15.3 + k * 0.4, 15.7 + k * 0.4, k % 2 ? line : tar);
+    for (let i = -44; i < 44; i++) flag(i * 1.3, i * 1.3 + 1.3, 20.9, 23.2, colour(i % 2 ? '#e0d6c2' : '#d3c6ab'));
+    flag(-W, -1.5, 23.2, 60, colour('#7db35c')); flag(1.5, W, 23.2, 60, colour('#7db35c'));
+    for (let k = 0; k < 4; k++) flag(-1.5, 1.5, 23.2 + k * 0.65, 23.85 + k * 0.65, colour(k % 2 ? '#d9b28c' : '#cda27a'));      // the house's path
+
+    // ---- what stands on it
+    TREES.forEach(([x, k], i) => tree(low, d, x, -k, 3.8 + (i % 3) * 0.5));
+    LAMPS.forEach(([x, k]) => { tube(low, x, -k, 0.16, 0.1, 0, 0.3, '#2f3b44', 8); tube(low, x, -k, 0.05, 0.045, 0.3, 2.9, '#2f3b44', 7); ball(low, x, 3.1, -k, 0.24, '#fff2c4'); tube(low, x, -k, 0.2, 0.02, 3.3, 3.45, '#2f3b44', 8); });
+    SEATS1.forEach((x) => { seat(low, d, x - 1.1, -11.5, x + 1.1, -10.9); cube(low, x - 1.1, x + 1.1, 0.62, 0.92, 11.46, 11.54, colour('#a9713f')); [-1, 1].forEach((e) => cube(low, x + e * 0.95 - 0.04, x + e * 0.95 + 0.04, 0.4, 0.92, 11.4, 11.46, colour('#5d3b22'))); });
+    STATUES.forEach((x) => { cube(low, x - 0.8, x + 0.8, 0, 0.2, 6.4, 8, dusk); cube(low, x - 0.65, x + 0.65, 0.2, 1.1, 6.55, 7.85, pale); cube(low, x - 0.75, x + 0.75, 1.1, 1.22, 6.45, 7.95, white); blob(d, x, -7.2, 1.5, 1.5); });
+    const petals = ['#ff8fc7', '#ffd23f', '#ffffff', '#e63946', '#a98af0'];
+    for (let k = 0; k < 30; k++) { const e = k % 2 ? 1 : -1, x = e * (10.9 + (k >> 1) * 0.48); ball(low, x, 0.16, -7.6 - 0.12 * Math.sin(k * 3), 0.17, k % 3 ? petals[k % 5] : '#4f9447', 0.8); }
+    [-1, 1].forEach((e) => { for (let k = 0; k < 14; k++) if (k < 7 || k > 9) ball(low, e * 19.6, 0.45, -(6 + k * 1.4), 0.75, ['#4f9447', '#5fa64f', '#3d7a3a'][k % 3], 0.9, 0.09);      // hedges at both ends, and a barrier on the road
+      for (let k = 0; k < 8; k++) cube(low, e * 19.6 - 0.06, e * 19.6 + 0.06, 0.75, 1, 15.6 + k * 0.64, 16.24 + k * 0.64, colour(k % 2 ? '#ffffff' : '#e63946')); [15.6, 20.6].forEach((k) => cube(low, e * 19.6 - 0.1, e * 19.6 + 0.1, 0, 1.05, k, k + 0.12, colour('#5d6b7c'))); });
+    // a parked car
+    const cx = -10.2, cd = 17, red = colour('#e8534a');
+    cube(low, cx - 1.9, cx + 1.9, 0.35, 0.85, cd - 0.8, cd + 0.8, red); cube(low, cx - 1.1, cx + 1.0, 0.85, 1.4, cd - 0.7, cd + 0.7, colour('#bfe6f8')); cube(low, cx - 1.15, cx + 1.05, 1.4, 1.5, cd - 0.74, cd + 0.74, red);
+    [-1.1, -0.1, 1].forEach((x) => cube(low, cx + x - 0.06, cx + x + 0.06, 0.85, 1.4, cd - 0.74, cd + 0.74, red));
+    [-1.15, 1.15].forEach((x) => [-0.88, 0.88].forEach((k) => { wheel(low, cx + x, 0.35, cd + k, 0.35, colour('#2b2a30')); wheel(low, cx + x, 0.35, cd + k * 1.05, 0.17, colour('#e4e4ea')); cube(low, cx + x - 0.3, cx + x + 0.3, 0.06, 0.6, cd + Math.min(k, k * 0.8), cd + Math.max(k * 0.8, k), colour('#2b2a30')); }));
+    [-1, 1].forEach((e) => [-0.55, 0.55].forEach((k) => ball(low, cx + e * 1.88, 0.62, -(cd + k), 0.13, e < 0 ? '#fff2c4' : '#c62848'))); blob(d, cx, -cd, 2.5, 1.3);
+
+    // ---- the houses. Yours is the one straight across, with its door open
+    const roof = (s, x0, x1, y, top, d0, d1, c) => { const x = (x0 + x1) / 2, k = colour(c), o = 0.35; [[x0 - o, 1], [x1 + o, 0.84]].forEach(([a, v]) => { const y0 = y - (top - y) * o / (x - x0); s.quad([[a, y0, -d0], [x, top, -d0], [x, top, -d1], [a, y0, -d1]], k.map((q) => q * v)); s.quad([[a, y0, -d0], [x, top, -d0], [x, top - 0.28, -d0], [a, y0 - 0.28, -d0]], white); }); };
+    const gable = (s, x0, x1, y, top, k, c) => s.quad([[x0, y, -k], [x1, y, -k], [(x0 + x1) / 2, top, -k], [(x0 + x1) / 2, top, -k]], c);
+    const H = OVER - 0.2, up = SILL - LOW, home = colour('#f6d58a'), rim = colour('#fffaf0');
+    gate(low, -6.4, 6.4, up, 4.8, H, -1, home, rim); cube(low, -6.4, 6.4, 0, up, H - 0.05, H, dusk);
+    [-6.4, 6.4].forEach((x) => low.quad([[x, 0, -H], [x, 4.8, -H], [x, 4.8, -40], [x, 0, -40]], mix(home, [0, 0, 0], 0.2)));
+    gable(low, -6.4, 6.4, 4.8, 8.1, H, home); roof(low, -6.4, 6.4, 4.8, 8.1, H - 0.5, 40, '#c0563f');
+    [-4.1, 4.1].forEach((x) => pane(low, x, 1.35, 1.7, 1.6, H, -1, rim, true)); pane(low, 0, 5.1, 1.2, 1.2, H, -1, rim, true);
+    cube(low, 3.4, 4.3, 5.4, 8.4, 29, 29.9, colour('#b5533f')); cube(low, 3.3, 4.4, 8.4, 8.6, 28.9, 30, rim);
+    [-1, 1].forEach((e) => { for (let k = 0; k < 7; k++) ball(low, e * (2.4 + k * 0.6), 0.24, -(H - 0.4), 0.27, k % 2 ? '#5fa64f' : petals[(k >> 1) % 5], 0.85, 0.06); });
+    cube(low, -2.45, -2.35, 0, 1, 23.6, 23.7, colour('#8a5a34')); cube(low, -2.62, -2.18, 1, 1.32, 23.4, 23.9, colour('#4a7fb5'));      // letters go here
+    [[-13.2, 9.4, '#f0a8b8', '#6b5b95', 3.4, 6.4], [13.2, 9.4, '#a9d3e8', '#3f6f8f', 3.6, 6.8], [-23.6, 9, '#bfe0b0', '#8a5a34', 3.2, 6], [23.6, 9, '#f7c59f', '#a8482a', 3.6, 6.2], [-34.4, 9.6, '#ded1ee', '#5a7f5a', 3.5, 6.6], [34.4, 9.6, '#fbe7a1', '#6b5b95', 3.3, 6.3]].forEach(([x, w, c, r, y, top], i) => {
+      const a = x - w / 2, b = x + w / 2, k = colour(c), D = H + 0.6 + (i % 3) * 0.5;
+      face(low, a, b, 0, y, D, k); gable(low, a, b, y, top, D, k); roof(low, a, b, y, top, D - 0.45, D + 11, r);
+      const s = x > 0 ? a : b; low.quad([[s, 0, -D], [s, y, -D], [s, y, -D - 11], [s, 0, -D - 11]], mix(k, [0, 0, 0], 0.18));
+      cube(low, x - 0.75, x + 0.75, 0, 2.35, D - 0.12, D, rim); cube(low, x - 0.58, x + 0.58, 0, 2.2, D - 0.22, D - 0.12, colour(['#7d4b8c', '#c62848', '#2f7c86'][i % 3])); ball(low, x + 0.4, 1.1, -(D - 0.28), 0.07, '#ffd23f');
+      [-1, 1].forEach((e) => pane(low, x + e * w * 0.31, 1.1, 1.4, 1.4, D, -1, rim, true)); pane(low, x, y + 0.5, 0.9, 0.9, D, -1, rim);
+      for (let j = 0; j < 6; j++) { const u = x + (j < 3 ? -1 : 1) * (1.4 + (j % 3) * 1.1); ball(low, u, 0.26, -(D - 0.45), 0.32, ['#4f9447', '#5fa64f', '#43843f'][j % 3], 0.9, 0.09); }
+    });
+    [-18.4, 18.4, -29, 29, 9, -9].forEach((x, i) => tree(low, d, x, -(i < 4 ? 29 : 43), 5 + (i % 2)));
+    for (let k = 0; k < 9; k++) ball(low, -56 + k * 14, -3, -58 + 5 * Math.sin(k * 2), 13 + 3 * Math.sin(k * 5), k % 2 ? '#8fc07a' : '#7db36a', 0.75);      // hills
+    [-1, 1].forEach((e) => [4, 24].forEach((k) => ball(low, e * 60, -3, -k, 14, '#84b970', 0.7)));
+    const lay = (s, mat) => { const o = new Shape(); o.take(s, 1, 0, 0, 0, LOW); add(o, mat); };
+    lay(low); lay(d, outSoft);
+
+    // ---- the sky: all round, but for a gap low down behind the museum, where its rooms are
+    const sky = new Shape(), Y = 62, blue = colour('#5fb0ee'), haze = colour('#e2f3fb');
+    for (let a = 0; a < 32; a++) for (let b = -1; b < 8; b++) {
+      const at = (i, j) => { const u = i / 32 * 2 * Math.PI, v = Math.max(j, -0.6) / 8 * Math.PI / 2; return [Math.cos(v) * Math.cos(u) * Y, Math.sin(v) * Y, -14 + Math.cos(v) * Math.sin(u) * Y]; }, p = [at(a, b), at(a + 1, b), at(a + 1, b + 1), at(a, b + 1)];
+      if (b < 1 && p.every((q) => q[2] > 0 && Math.abs(q[0]) < 33)) continue;
+      sky.quad(p, [b, b, b + 1, b + 1].map((j) => mix(haze, blue, clamp(j / 5, 0, 1))));
+    }
+    const first = sky.c.length;
+    [[-30, 24, -40], [8, 30, -46], [34, 22, -30], [-20, 27, 26], [14, 23, 34], [38, 27, 14], [-42, 25, 2]].forEach(([x, y, z], i) => [[0, 0, 4], [-4, -0.6, 2.8], [4.2, -0.5, 3], [1.5, 1.4, 2.8]].forEach(([a, b, k]) => ball(sky, x + a * (z < -20 || z > 20 ? 1 : 0.3), y + b, z + a * (z < -20 || z > 20 ? 0.1 : 1), k, '#ffffff', 0.55)));
+    for (let k = first; k < sky.c.length; k++) sky.c[k] = 0.7 + 0.3 * sky.c[k];      // clouds are bright underneath too
+    add(sky);
+    // until the house itself is there, its doorway is just dim
+    const dim = new Shape(); face(dim, -DOOR, DOOR, SILL, SILL + SPRING + DOOR, OVER + 0.3, colour('#b98d5c')); add(dim); R.dim = g.children[g.children.length - 1];
+
+    // the statues by the steps are your own monsters, or little trees
+    const pot = new Shape(), shade = new Shape(), mine = stock.toys.slice(0, 2);
+    STATUES.forEach((x, i) => {
+      if (!mine[i]) { tree(pot, shade, x, -7.2, 2.2, true); return; }
+      mine[i].item.get().then((data) => data && shape(data, 40).then((q) => {
+        if (!q || R.group !== g) return;
+        const k = Math.min(1.7 / q.tall, 1.3 / q.wide), o = meshOf(q, data.look || 0), a = front(data) ? -front(data) : 0;
+        o.scale.setScalar(k); o.rotation.y = Math.PI + a; o.position.set(-q.foot[0] * k, -q.foot[1] * k, -q.foot[2] * k).applyAxisAngle(UP, Math.PI + a); o.position.x += x; o.position.y += LOW + 1.22; o.position.z -= 7.2;
+        g.add(o); dirty = true;
+      })).catch(() => {});
+    });
+    if (pot.i.length) { const o = new Shape(); o.take(pot, 1, 0, 0, 0, LOW + 1.22); add(o); }
+    return g;
+  }
   const DECOR = {
     shop: (s, d, z, g) => {
       const put = (item, x, k, y, size, turn = 0) => { const one = new Shape(); GIFTS[item].make(one); s.take(one, Math.cos(turn), Math.sin(turn), x, z - k, y, size); };
@@ -469,18 +638,51 @@
       till(s, z - 3.9); tube(s, 4.25, z - 2.35, 0.13, 0.13, 1.08, 1.24, '#ffd23f', 16); tube(s, 4.25, z - 2.35, 0.05, 0.05, 1.24, 1.26, '#c62848', 10);      // the roll of tickets
       board(g, 2.4, 0.9, WIDE / 2 - 0.03, 2.75, z - 3.2, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#7d4b8c'; x.fillRect(0, 0, w, h); x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.font = '800 78px ' + FONT; x.fillText('TICKETS $1', w / 2, h / 2 + 28); });
       board(g, 1.9, 0.5, 3.87, 0.55, z - 3.3, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#ffe9b8'; x.font = '800 80px ' + FONT; x.textAlign = 'center'; x.fillText('WELCOME', w / 2, h / 2 + 28); });
-      // the front doors, with daylight in the glass
-      s.box(-1.75, 0, far, 1.75, 3.35, far + 0.08, colour('#fbf6ec'));
+      // the front doors, folded back against the wall
       [-1, 1].forEach((e) => {
-        const a = e > 0 ? 0.03 : -1.5, b = a + 1.47;
-        s.box(a, 0.02, far + 0.08, b, 2.55, far + 0.14, wood); s.quad([[a + 0.2, 0.9, far + 0.17], [b - 0.2, 0.9, far + 0.17], [b - 0.2, 2.35, far + 0.17], [a + 0.2, 2.35, far + 0.17]], [colour('#cfe6c0'), colour('#cfe6c0'), colour('#a9dcf6'), colour('#a9dcf6')]);
-        s.box(e * 0.12 - 0.025, 1.0, far + 0.14, e * 0.12 + 0.025, 1.5, far + 0.22, gold);
+        const a = e > 0 ? 1.75 : -3.25, b = a + 1.5;
+        s.box(a, 0.02, far + 0.06, b, 2.6, far + 0.13, wood); s.quad([[a + 0.2, 0.9, far + 0.16], [b - 0.2, 0.9, far + 0.16], [b - 0.2, 2.35, far + 0.16], [a + 0.2, 2.35, far + 0.16]], [colour('#cfe6c0'), colour('#cfe6c0'), colour('#a9dcf6'), colour('#a9dcf6')]);
+        s.box(e * 3.1 - 0.025, 1.0, far + 0.13, e * 3.1 + 0.025, 1.5, far + 0.21, gold);
       });
-      s.quad([[-1.5, 2.65, far + 0.12], [1.5, 2.65, far + 0.12], [1.5, 3.2, far + 0.12], [-1.5, 3.2, far + 0.12]], [colour('#bfe6f8'), colour('#bfe6f8'), colour('#8fd0f5'), colour('#8fd0f5')]);
-      s.box(-0.03, 2.65, far + 0.1, 0.03, 3.2, far + 0.16, colour('#fbf6ec'));
       s.quad([[-1.1, 0.03, z - 0.3], [1.1, 0.03, z - 0.3], [1.1, 0.03, far + 0.3], [-1.1, 0.03, far + 0.3]], colour('#b3283f'));      // a red carpet, all the way in
       [-1.1, 1.0].forEach((x) => s.quad([[x, 0.05, z - 0.3], [x + 0.1, 0.05, z - 0.3], [x + 0.1, 0.05, far + 0.3], [x, 0.05, far + 0.3]], gold));
       [-4.9, 4.9].forEach((x) => tree(s, d, x, z - 12.05, 2.4, true));
+    },
+    // your own house: a sofa by the fire, a table, a bed, books, and your pictures on the walls
+    house: (s, d, z, g, R) => {
+      const X = WIDE / 2, brown = colour('#8a5a34'), white = colour('#fbf6ec'), blue = colour('#4a7fb5'), brick = colour('#b5533f'), box = (x0, x1, y0, y1, k0, k1, c) => s.box(x0, y0, z - k1, x1, y1, z - k0, c);
+      s.quad([[1.0, 0.03, z - 4.6], [5.4, 0.03, z - 4.6], [5.4, 0.03, z - 8.4], [1.0, 0.03, z - 8.4]], colour('#c4624f')); s.quad([[1.3, 0.05, z - 4.9], [5.1, 0.05, z - 4.9], [5.1, 0.05, z - 8.1], [1.3, 0.05, z - 8.1]], colour('#f2dcae'));      // the rug
+      // the fireplace
+      box(5.6, X, 0, 1.25, 5.4, 5.85, brick); box(5.6, X, 0, 1.25, 7.15, 7.6, brick); box(5.6, X, 1.25, 1.5, 5.4, 7.6, brick); box(5.45, X, 1.5, 1.62, 5.25, 7.75, white); box(5.9, X, 1.62, 4.38, 5.8, 7.2, colour('#c4624f')); box(5.75, X, 0, 0.08, 5.85, 7.15, colour('#4a3a34')); box(6.1, 6.2, 0, 1.25, 5.85, 7.15, colour('#3a2a26'));
+      [6.2, 6.5, 6.8].forEach((k, i) => { box(5.75, 6.0, 0.08, 0.2, k - 0.22, k + 0.12, brown); [[5.9, 0.2, 0.7, '#ff7a1c'], [5.85, 0.13, 0.52, '#ffb02e'], [5.8, 0.07, 0.38, '#ffe680']].forEach(([x, w, h, c]) => { const t = h + (i % 2) * 0.16, u = z - k; s.quad([[x, 0.2, u - w * 0.7], [x, 0.2, u + w * 0.7], [x, 0.2 + t * 0.35, u + w], [x, 0.2 + t * 0.35, u - w]], colour(c)); s.quad([[x, 0.2 + t * 0.35, u - w], [x, 0.2 + t * 0.35, u + w], [x, 0.2 + t, u + w * 0.2], [x, 0.2 + t, u + w * 0.2]], colour(c)); }); });
+      // the sofa, looking at it
+      box(2.4, 3.4, 0.12, 0.46, 5.1, 7.9, blue); box(2.4, 2.7, 0.46, 0.98, 5.1, 7.9, blue); box(2.4, 3.4, 0.46, 0.68, 5.1, 5.32, blue); box(2.4, 3.4, 0.46, 0.68, 7.68, 7.9, blue);
+      box(2.72, 2.86, 0.48, 0.8, 5.4, 5.9, colour('#ffd23f')); box(2.72, 2.86, 0.48, 0.8, 7.1, 7.6, colour('#e8748f')); blob(d, 2.9, z - 6.5, 0.9, 1.8);
+      // table and chairs
+      tube(s, -3.2, z - 3.8, 0.06, 0.06, 0, 0.7, '#8a5a34', 8); tube(s, -3.2, z - 3.8, 0.72, 0.72, 0.7, 0.77, '#c98a4b', 22); blob(d, -3.2, z - 3.8, 1.3, 1.3);
+      tube(s, -3.2, z - 3.8, 0.24, 0.3, 0.77, 0.88, '#fbf6ec', 16); [[-0.09, 0.05, '#e63946'], [0.1, 0.04, '#ff9f1c'], [0, -0.1, '#7ecb52']].forEach(([a, b, c]) => ball(s, -3.2 + a, 0.95, z - 3.8 + b, 0.09, c));
+      [[-1, 0], [1, 0]].forEach(([a]) => { const x = -3.2 + a * 1.05; box(x - 0.22, x + 0.22, 0.4, 0.46, 3.58, 4.02, brown); box(x + a * 0.2 - 0.03, x + a * 0.2 + 0.03, 0.46, 0.95, 3.58, 4.02, brown); [-0.18, 0.14].forEach((u) => [3.62, 3.94].forEach((k) => box(x + u, x + u + 0.05, 0, 0.4, k, k + 0.05, brown))); });
+      // the bed
+      box(-6.2, -3.6, 0.15, 0.4, 9.9, 12.3, brown); box(-6.25, -6.1, 0, 1.25, 9.8, 12.4, brown); box(-6.05, -3.55, 0.4, 0.58, 9.95, 12.25, white); box(-5.9, -5.3, 0.58, 0.74, 10.2, 11, white); box(-5.9, -5.3, 0.58, 0.74, 11.2, 12, white);
+      for (let i = 0; i < 4; i++) for (let k = 0; k < 6; k++) box(-5.1 + i * 0.4, -4.7 + i * 0.4, 0.58, 0.64, 9.9 + k * 0.4, 10.3 + k * 0.4, colour(['#f28aa8', '#5fc4c0', '#ffd23f', '#a98af0'][(i + k * 3) % 4]));      // a patchwork quilt
+      blob(d, -4.9, z - 11.1, 1.7, 1.6);
+      // books, a window onto the garden and a lamp
+      box(1.7, 4.5, 0, 2.3, 12.45, 12.78, brown); for (let r = 0; r < 4; r++) { box(1.78, 4.42, 0.12 + r * 0.54, 0.56 + r * 0.54, 12.4, 12.45, colour('#5d3b22')); for (let k = 0, x = 1.84; x < 4.25; k++) { const w = 0.08 + 0.05 * Math.abs(Math.sin(k * 3 + r)), h = 0.3 + 0.1 * Math.abs(Math.sin(k * 7 + r * 2)); if ((k + r) % 9) box(x, x + w, 0.13 + r * 0.54, 0.13 + r * 0.54 + h, 12.2, 12.4, colour(['#e63946', '#4a90e2', '#ffd23f', '#5fbf5f', '#a66bd6', '#ff9f1c'][(k * 5 + r) % 6])); x += w + 0.015; } }
+      box(-1.6, 1.2, 1.0, 2.9, 12.7, 12.8, white); s.quad([[-1.45, 1.15, z - 12.66], [1.05, 1.15, z - 12.66], [1.05, 2.75, z - 12.66], [-1.45, 2.75, z - 12.66]], [colour('#9fd07f'), colour('#9fd07f'), colour('#7cc4f2'), colour('#7cc4f2')]); box(-0.24, -0.16, 1.1, 2.8, 12.58, 12.64, white); box(-1.5, 1.1, 1.92, 1.98, 12.58, 12.64, white);
+      [-1.95, 1.2].forEach((x) => box(x, x + 0.4, 0.9, 3.05, 12.5, 12.62, colour('#e8748f'))); box(-2.1, 1.75, 3.05, 3.13, 12.48, 12.64, brown);
+      tube(s, 5.6, z - 11.9, 0.22, 0.2, 0, 0.05, '#4a3a34'); tube(s, 5.6, z - 11.9, 0.025, 0.025, 0.05, 1.5, '#4a3a34', 6); tube(s, 5.6, z - 11.9, 0.34, 0.18, 1.45, 1.85, '#ffe9b8', 16);
+      box(1.8, 3.2, 0.02, 2.75, 0.22, 0.3, colour('#c62848')); ball(s, 2.95, 1.2, z - 0.36, 0.07, '#ffd23f');      // the front door, open
+      // three of your pictures, framed: over the fire, by the table and by the bed
+      [[5.86, 6.5, 2.75, -1, 1.2], [-X + 0.03, 3.8, 2.0, 1, 1.5], [-X + 0.03, 11.1, 2.2, 1, 1.3]].forEach(([x, k, y, e, w], i) => {
+        const c = stock.cards[i]; if (!c) return;
+        getImage(c.src).then((im) => im || Art.full(c.item).then(getImage)).then((im) => {
+          if (!im || R.group !== g) return;
+          const W = im.naturalWidth || im.width, H = im.naturalHeight || im.height, q = Math.min(w / W, w * 0.8 / H), a = W * q, b = H * q, f = new Shape(), t = 0.08;
+          f.box(Math.min(x, x + e * 0.06), y - b / 2 - t, z - k - a / 2 - t, Math.max(x, x + e * 0.06), y + b / 2 + t, z - k + a / 2 + t, colour(['#e3b04b', '#7d4b8c', '#2f7c86'][i]));
+          const m = new THREE.Mesh(flat, new THREE.MeshBasicMaterial({ map: textureOf(im, 512) })); m.scale.set(a, b, 1); m.position.set(x + e * 0.09, y, z - k); m.rotation.y = e * Math.PI / 2;
+          g.add(new THREE.Mesh(f.done(), painted), m); dirty = true;
+        });
+      });
     },
     atrium: (s, d, z, g) => {
       // the fountain
@@ -569,6 +771,8 @@
     cafe: { round: [[-2.4, 4.55, 1], [-2.4, 8.45, 1], [2.2, 7.4, 1]], square: [[3.8, 4.9, 2.5, 6.9]] },
     shop: { round: [[-2.4, 4.55, 0.75], [-2.4, 8.45, 0.75]], square: [[3.8, 4.9, 2.5, 6.9]] },
     entry: { round: [[-4.9, 12.05, 0.5], [4.9, 12.05, 0.5]], square: [[3.8, 4.9, 1.9, 4.7]] },
+    street: { round: [...POSTS.map((x) => [x, 3.3, 0.42]), ...TREES.map(([x, d]) => [x, d, 0.3]), ...LAMPS.map(([x, d]) => [x, d, 0.12]), ...STATUES.map((x) => [x, 7.2, 0.85]), ...SEATS1.map((x) => [x, 11.2, 0.75]), [-10.2, 17, 0.9], [-9, 17, 0.9], [-11.4, 17, 0.9]], square: [] },
+    house: { round: [[-3.2, 3.8, 0.75], [5.6, 11.9, 0.3]], square: [[2.4, 3.4, 5.1, 7.9], [5.5, 6.3, 5.4, 7.6], [-6.3, -3.5, 9.6, 12.6]] },
     cinema: { round: [], square: [[-4.7, -1.05, 3.8, 8.2], [1.05, 4.7, 3.8, 8.2]] }
   };
 
@@ -582,7 +786,9 @@
     cafe: { high: 4.4, roof: 1.2, walls: '#e6a07c', plan: '#efe3d0', name: 'CAF\u00c9' },
     shop: { high: 4.4, roof: 1.2, walls: '#8fc4b4', plan: '#dcebe2', name: 'GIFT SHOP' },
     entry: { high: 4.4, roof: 1.6, walls: '#e6d3b4', plan: '#e4dccb', name: 'ENTRANCE' },
-    cinema: { high: 4.4, roof: 0, walls: '#3b2144', plan: '#7c2b3d', name: 'CINEMA' }
+    cinema: { high: 4.4, roof: 0, walls: '#3b2144', plan: '#7c2b3d', name: 'CINEMA' },
+    street: { plan: '#cfc8bb', name: 'STREET' },
+    house: { high: 4.4, roof: 0, lid: '#f3e6cd', walls: '#f2cf9b', plan: '#f0d9a8', name: 'MY HOUSE' }
   };
   function liftDoors(s, z, g, R) {
     const steel = colour('#c9d2dc'), dark = colour('#5d6b7c'), a = LIFT - 0.85, b = LIFT + 0.85;
@@ -645,14 +851,14 @@
     [['N', X, 0, z1], ['S', X, 0, z0], ['W', len / 2, -X, mid], ['E', len / 2, X, mid]].forEach(([side, wide, x, z]) => {
       const { cos, sin } = SIDES[side];
       s = new Shape();
-      wallAt(door(side), wide, 'NW'.includes(facingOut(R, side)));
+      wallAt(door(side), wide, 'NW'.includes(facingOut(R, side)) || (door(side) && door(side).kind === 'street'));
       if (!open) bands(door(side), wide);
       all.take(s, cos, sin, x, z);
     });
     s = all;
 
     // ceiling: none outdoors, a plain dark one, or one with a window in it
-    if (!K.roof) s.quad([[-X, HIGH, z0], [X, HIGH, z0], [X, HIGH, z1], [-X, HIGH, z1]], colour('#241530'));
+    if (!K.roof) s.quad([[-X, HIGH, z0], [X, HIGH, z0], [X, HIGH, z1], [-X, HIGH, z1]], colour(K.lid || '#241530'));
     else if (!open) {
       const wx = K.roof, edge = wx > 3 ? 1.4 : 2.6, wz0 = z0 - edge, wz1 = z1 + edge, up = HIGH + 0.55, c0 = colour('#cfc4b4'), c1 = colour('#f6efe3');
       const under = (x, z) => mix(c1, c0, clamp(Math.hypot(Math.max(0, Math.abs(x) - wx), Math.max(0, z - wz0, wz1 - z)) / 4, 0, 1));
@@ -667,6 +873,7 @@
 
     const lit = (x, z) => { const e = clamp(Math.min(X - Math.abs(x), z0 - z, z - z1) / 1.3, 0, 1), m = Math.exp(-(x * x) / 14); const v = 0.6 + 0.24 * e + 0.22 * m; return [v, v * 0.985, v * 0.96]; };
     if (R.kind === 'room') f.sheet([-X, 0, z0], [WIDE, 0, 0], [0, 0, -len], 12, 12, (a, b) => lit(-X + WIDE * a, z0 - len * b), (x, y, z) => [z / 3.2, x / 3.2]);
+    else if (R.kind === 'house') f.sheet([-X, 0, z0], [WIDE, 0, 0], [0, 0, -len], 8, 8, (a, b) => lit(-X + WIDE * a, z0 - len * b), (x, y, z) => [z / 3.2, x / 3.2]);
     else FLOORS[R.kind](s, z0, z1, (x, z) => lit(x, z)[0]);
     const g = new THREE.Group();
     const under = new Shape();                                        // soft shadows on the floor
@@ -691,7 +898,7 @@
       if (R.kind === 'atrium' && !door('N')) add(at(0, end, 0, 3.7, 2.3), 0);
       [[X, -9.95, 4], [X, -3.05, 2]].forEach(([x, z, best]) => add(at(x, z, -Math.PI / 2), best));
     } else if (R.kind === 'cinema') add(Object.assign(at(0, end, 0, 5.8, 3.1), { y: 2.25 }), 0);
-    else if (R.kind !== 'garden') {
+    else if (R.kind !== 'garden' && R.kind !== 'street' && R.kind !== 'house') {
       const off = (side) => door(side) ? [-3.9, 3.9] : [-3.9, 0, 3.9], mid = -LONG / 2;
       off('W').forEach((k) => add(at(-X, mid - k, Math.PI / 2), k ? 3 : 1));
       const desk = R.kind === 'cafe' || R.kind === 'shop' || R.kind === 'entry';
@@ -743,27 +950,32 @@
   TICKETS.forEach((t, i) => { t.ask = ['One ticket', 'Two tickets', 'Three tickets'][i] + ', please!'; });
   const TOUR = [[0, 1, 'N', 0], [0, 2, 'N', 1], [1, 2, 'E', 1], [2, 2, 'E', 1], [2, 1, 'S', 1], [2, 0, 'E', 1], [1, 0, 'E', 0], [2, -1, 'S', 2], [2, -2, 'S', 2], [1, -2, 'W', 2],
     [0, -2, 'S', 2], [0, -1, 'S', 0], [-1, -2, 'W', 3], [-2, -2, 'W', 3], [-2, -1, 'N', 3], [-2, 0, 'W', 3], [-1, 0, 'W', 0], [-2, 1, 'N', 4], [-2, 2, 'N', 4], [-1, 2, 'E', 4]];
+  // outside: a square and a road, two squares deep and three wide, and the house on the other side
+  const STREET = [[0, -3], [0, -4], [-1, -3], [1, -3], [-1, -4], [1, -4], [0, -5]].map(([e, n]) => [e, n, 'S', 0]);
   const EACH = 8;                                                   // about how many pieces a room gets before the gallery grows
   let rooms = [], floors = [], stops = [];                         // stops: every piece in the order you'd walk past them. floors: { title, rooms, at }, the hall first
   function plan(pictures, clays) {
     pictures = pictures.slice(); clays = clays.slice();
     const first = pictures.findIndex((p) => p.movie), film = first < 0 ? pictures.findIndex(MickleGif.is) : first, big = film < 0 ? [] : pictures.splice(film, 1);       // the newest movie goes in the cinema, or failing that the newest GIF
     let style = 0, count = 0;
+    // the only ways in from the street are the museum's front doors and the house's
+    const joined = (A, B) => (A.kind === 'street') === (B.kind === 'street') || (!A.east && !B.east && [A, B].some((q) => q.kind === 'entry' || q.kind === 'house'));
     // a floor with these squares: { 'east,north': kind }
     const lay = (title, middle, squares) => {
       const level = floors.length, F = { title, rooms: [], at: {} };
       floors.push(F);
-      [[0, 0, 'N'], ...TOUR].forEach(([east, north, head]) => {
+      [[0, 0, 'N'], ...TOUR, ...STREET].forEach(([east, north, head]) => {
         const key = east + ',' + north, centre = !east && !north, kind = centre ? middle : squares[key], S = SIDES[head];
         if (!kind) return;
         const mx = east * LONG, mz = -(north + 0.5) * LONG;         // the middle of the square
         const R = { kind, level, centre, east, north, head, mx, mz, ox: mx - S.east * LONG / 2, oz: mz + S.north * LONG / 2, turn: S.turn, cos: S.cos, sin: S.sin,
-          name: KINDS[kind].name || (centre ? 'FLOOR ' + level : 'ROOM ' + ++count), doors: {}, group: null, stands: [], art: [], solid: SOLID[kind] || { round: [], square: [] } };
+          name: KINDS[kind].name || (centre ? 'FLOOR ' + level : 'ROOM ' + ++count), doors: {}, group: null, stands: [], art: [], y: kind === 'house' ? SILL : kind === 'street' ? LOW : 0, main: kind === 'street' && !east && north === -3, solid: kind === 'street' && (east || north !== -3) ? null : SOLID[kind] || { round: [], square: [] } };
+        if (!R.solid) R.solid = { round: [], square: [] };       // the middle one by the museum has all of the street's things
         if (kind === 'room') R.paint = PAINT[(count - 1) % PAINT.length];
         if (kind === 'hall') R.paint = ['#e3d3b8', '#d3dccb', '#dcd0dd', '#cfd9e2'][level % 4];
         F.rooms.push(R); F.at[key] = R; rooms.push(R);
       });
-      F.rooms.forEach((R) => Object.entries(SIDES).forEach(([side, S]) => { const to = F.at[(R.east + S.east) + ',' + (R.north + S.north)]; if (to) R.doors[side] = to; }));
+      F.rooms.forEach((R) => Object.entries(SIDES).forEach(([side, S]) => { const to = F.at[(R.east + S.east) + ',' + (R.north + S.north)]; if (to && joined(R, to)) R.doors[side] = to; }));
       F.rooms.forEach((R) => {                                      // how many doors away every other room is
         R.steps = new Map([[R, 0]]);
         for (const Q of R.steps.keys()) Object.values(Q.doors).forEach((to) => { if (!R.steps.has(to)) R.steps.set(to, R.steps.get(Q) + 1); });
@@ -795,7 +1007,7 @@
     const want = Math.max(Math.ceil((pictures.length - 4) / EACH), clays.length ? Math.ceil(clays.length / 2) + 1 : 0);       // rooms for art, the café too
     const stage = stageFor(want, (k) => (big.length ? 2 : 1) + (k > 1 ? 1 : 0)), squares = {};      // the entrance is there from the start, and isn't counted
     grown(stage).forEach((key) => { squares[key] = 'room'; });
-    squares['-1,0'] = 'garden'; squares['1,0'] = 'cafe'; squares['0,-1'] = 'shop'; squares['0,-2'] = 'entry';
+    squares['-1,0'] = 'garden'; squares['1,0'] = 'cafe'; squares['0,-1'] = 'shop'; squares['0,-2'] = 'entry'; STREET.forEach(([e, n]) => { squares[e + ',' + n] = n < -4 ? 'house' : 'street'; });
     if (big.length) squares[stage ? '0,2' : '0,1'] = 'cinema';
     if (!stage && want < 3 && squares['0,1'] === 'room') delete squares['0,1'];
     const ground = lay('The newest art', 'atrium', squares).rooms, atrium = ground[0], some = ground.filter((R) => ['room', 'cafe', 'shop', 'entry'].includes(R.kind));
@@ -849,6 +1061,11 @@
     if (R.bench) add('bench', mid, 1.2, null, [-0.5, 0.5, 5.3, 7.7, 0.55], { round: 0, away: 1.65 });
     if (R.kind === 'hall') add('bench', mid, 1.2, null, [-1.2, 1.2, 5.3, 7.7, 0.55], { round: 0.92, away: 1.85 });       // round the tree, on the side you come from
     if (R.kind === 'garden') [-1, 1].forEach((e) => add('bench', from(e * 5.55, 6.5), 1.2, from(e * 4.5, 6.5), [e * 5.6 - 0.4, e * 5.6 + 0.4, 5.3, 7.7, 0.6], { yaw: R.turn + e * Math.PI / 2 }));
+    if (R.main) SEATS1.forEach((x) => add('bench', from(x, 11.2), 1.2, from(x, 10.1), [x - 1.1, x + 1.1, 10.9, 11.5, 0.6], { yaw: 0 }));      // looking at the museum
+    if (R.kind === 'house') {
+      [5.9, 7.1].forEach((k) => add('sofa', from(3.05, k), 1.15, from(4.4, k), [2.4, 3.5, k - 0.6, k + 0.6, 1], { yaw: R.turn - Math.PI / 2 }));
+      add('bed', from(-3.95, 11), 1.2, from(-2.7, 11), [-6.2, -3.6, 9.8, 12.4, 0.8], { yaw: R.turn - Math.PI / 2 });
+    }
     if (R.kind === 'cafe') TABLES.forEach(([x, k], i) => [0, 1, 2].forEach((j) => {
       const q = stoolAt(i, j), s = from(q.x, q.k), c = from(x, k), dx = s.x - c.x, dz = s.z - c.z, len = Math.hypot(dx, dz);
       add('stool', s, 1.25, { x: c.x + dx / len * 1.75, z: c.z + dz / len * 1.75 }, [q.x - 0.34, q.x + 0.34, q.k - 0.34, q.k + 0.34, 0.6],
@@ -862,7 +1079,8 @@
   const waiting = [];
   let loading = 0;
   const NEAR = 2;                                                  // rooms this many doors away are up
-  const doorsTo = (R) => here && here.steps.has(R) ? here.steps.get(R) : 99;
+  const whole = (R) => R.kind === 'street' ? floors[0].rooms.filter((Q) => Q.kind === 'street') : [R];      // the street is all one place
+  const doorsTo = (R) => here && here.steps.has(R) ? Math.min(...whole(here).flatMap((A) => whole(R).map((B) => A.steps.get(B)))) - (here !== R && [here, R].every((Q) => Q.kind !== 'street') && [here, R].some((Q) => Q.kind === 'house') ? 1 : 0) : 99;
   const most = (s) => doorsTo(s.room) > 1 ? 256 : 512;            // how big to load it: from two rooms off you can't tell
   function getImage(url) {
     return new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.onerror = () => ok(null); im.src = url; });
@@ -982,7 +1200,7 @@
     o.traverse((m) => {
       if (!m.isMesh) return;
       if (m.geometry !== flat) m.geometry.dispose();
-      if (![painted, floorMat, brickMat, skyMat, softMat, signMat, cardMat, ...Object.values(clayMat)].includes(m.material)) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
+      if (![painted, outMat, outSoft, floorMat, brickMat, skyMat, softMat, signMat, cardMat, ...Object.values(clayMat)].includes(m.material)) { if (m.material.map) m.material.map.dispose(); m.material.dispose(); }
     });
     scene.remove(o);
   }
@@ -1021,8 +1239,8 @@
     const w = (s.pw || s.w) / 2;
     if (aside(s) > (margin || 0) + halfH() + Math.atan2(w, awayFrom(s))) return false;
     return [-0.9, 0, 0.9].some((k) => {                             // some of it not behind a wall
-      const d = new THREE.Vector3(s.x + s.nz * w * k - me.x, (s.y || HANG) - me.y, s.z - s.nx * w * k - me.z), far = d.length();
-      return through(me, d.divideScalar(far), far);
+      const d = new THREE.Vector3(s.x + s.nz * w * k - me.x, (s.y || HANG) - me.y - groundAt(me), s.z - s.nx * w * k - me.z), far = d.length();
+      return through({ x: me.x, y: me.y + groundAt(me), z: me.z }, d.divideScalar(far), far);
     });
   }
   // stop and start whatever should be, and set the sound
@@ -1390,11 +1608,11 @@
     });
   }
   function putUp(R) {
-    R.group = shell(R);
+    R.group = R.main ? street(R) : R.kind === 'street' ? new THREE.Group() : shell(R);
     if (R.bench) bench(R.group, -6.5);
     if (R.kind === 'cafe') setTables(R);
-    signs(R);
-    R.group.position.set(R.ox, 0, R.oz); R.group.rotation.y = R.turn;
+    if (R.kind !== 'street' && R.kind !== 'house') signs(R);
+    R.group.position.set(R.ox, R.kind === 'house' ? R.y : 0, R.oz); R.group.rotation.y = R.turn;
     scene.add(R.group);
     const place = (s) => { s.group = new THREE.Group(); s.group.position.set(s.x, 0, s.z); scene.add(s.group); };
     R.art.forEach((s) => { place(s); s.group.rotation.y = s.turn; waiting.push(s); });
@@ -1417,10 +1635,10 @@
     const now = roomAt(me), l = into(now, me);
     const doorway = here && now.steps.get(here) === 1 && Math.min(l.d, LONG - l.d, LONG / 2 - Math.abs(l.x)) < 0.7;      // not until you're well in, so that pacing about in a doorway changes nothing
     if (now !== here && !doorway) {
-      here = now;
+      const was = here && here.kind; here = now;
       $('room').querySelector('span').textContent = now.name;
       $('room').hidden = false;
-      const tip = now.kind === 'cinema' ? 'Tap a seat to sit down and watch!' : now.kind === 'cafe' ? 'Tap any snack to sit down and eat it!' : now.kind === 'shop' ? 'Tap the counter to work in the gift shop!' : now.kind === 'entry' ? 'Tap the desk to sell tickets!' : now.bench && !told ? 'Tap the bench to sit down and look at the art!' : '';
+      const tip = now.kind === 'cinema' ? 'Tap a seat to sit down and watch!' : now.kind === 'cafe' ? 'Tap any snack to sit down and eat it!' : now.kind === 'shop' ? 'Tap the counter to work in the gift shop!' : now.kind === 'entry' ? 'Tap the desk to sell tickets!' : now.kind === 'street' && was !== 'street' ? 'Visit the museum, or the house across the street!' : now.bench && !told ? 'Tap the bench to sit down and look at the art!' : '';
       if (tip && !focus && !perch) {
         if (now.bench) told = true;
         $('hint').textContent = tip; $('hint').classList.add('stay');
@@ -1434,7 +1652,7 @@
       dirty = true;
     }
     let next = null;
-    here.steps.forEach((n, R) => { if (!next && n <= NEAR && !R.group) next = R; });       // they're in order of nearness
+    here.steps.forEach((n, R) => { if (!next && !R.group && doorsTo(R) <= NEAR) next = R; });       // they're in order of nearness
     if (next) { putUp(next); dirty = true; }
   }
 
@@ -1444,19 +1662,19 @@
   function sight() {
     const seen = new Map(), cross = (a, b) => a.x * b.z - a.z * b.x;
     const look = (R, left, right, came) => {
-      if (!seen.has(R)) seen.set(R, []);
-      seen.get(R).push(left && [left, right]);
-      Object.entries(R.doors).forEach(([side, to]) => {
-        const S = SIDES[side], x = R.mx + S.east * LONG / 2 - me.x, z = R.mz - S.north * LONG / 2 - me.z, far = x * S.east - z * S.north, w = DOOR + 0.1;
-        if (side === came || !to.group || far < -0.3) return;
-        if (!left && far < 0.35) { if (Math.abs(x * S.north + z * S.east) < w) look(to, null, null, opposite(side)); return; }      // you're in the doorway
+      const all = whole(R);
+      all.forEach((Q) => { if (!seen.has(Q)) seen.set(Q, []); seen.get(Q).push(Q.kind !== 'street' && left && [left, right]); });
+      all.forEach((Q) => Object.entries(Q.doors).forEach(([side, to]) => {
+        const S = SIDES[side], x = Q.mx + S.east * LONG / 2 - me.x, z = Q.mz - S.north * LONG / 2 - me.z, far = x * S.east - z * S.north, w = DOOR + 0.1;
+        if (whole(to).includes(came) || !to.group || far < -0.3 || (Q.kind === 'street' && to.kind === 'street')) return;
+        if (!left && far < 0.35) { if (Math.abs(x * S.north + z * S.east) < w) look(to, null, null, Q); return; }      // you're in the doorway
         let l = { x: x - S.north * w, z: z - S.east * w }, r = { x: x + S.north * w, z: z + S.east * w };
         if (left && cross(left, l) < 0) l = left;
         if (right && cross(r, right) < 0) r = right;
-        if (cross(l, r) > 0) look(to, l, r, opposite(side));
-      });
+        if (cross(l, r) > 0) look(to, l, r, Q);
+      }));
     };
-    look(roomAt(me), null, null, '');
+    look(roomAt(me), null, null, null);
     inSight = seen;
     const open = (R, s, east, south) => {                           // is any of it, from one end to the other, in view through the doors?
       const x = s.x - me.x, z = s.z - me.z, a = { x: x - east, z: z - south }, b = { x: x + east, z: z + south };
@@ -1470,6 +1688,7 @@
     rooms.forEach((R) => {
       if (!R.group) return;
       const on = R.group.visible = seen.has(R);
+      if (R.main) R.dim.visible = !rooms.some((Q) => Q.kind === 'house' && Q.group);
       R.art.forEach((s) => { const w = s.pw || s.w; s.group.visible = on && open(R, s, s.nz * w, s.nx * w); });
       R.stands.forEach((s) => { s.group.visible = on && round(R, s, 1.2); });
     });
@@ -1502,7 +1721,7 @@
     const X = LONG / 2 - THICK / 2 - BODY, long = THICK / 2 + BODY + 0.05, narrow = DOOR - 0.35, spots = [];
     const within = (x, z, w, d) => { const n = { x: clamp(p.x, x - w, x + w), z: clamp(p.z, z - d, z + d) }; n.far = Math.hypot(n.x - p.x, n.z - p.z); spots.push(n); };
     within(R.mx, R.mz, X, X);
-    Object.keys(R.doors).forEach((side) => { const S = SIDES[side]; within(R.mx + S.east * LONG / 2, R.mz - S.north * LONG / 2, S.east ? long : narrow, S.east ? narrow : long); });
+    Object.keys(R.doors).forEach((side) => { const S = SIDES[side]; const wide = R.kind === 'street' && R.doors[side].kind === 'street', along = wide ? X : narrow; within(R.mx + S.east * LONG / 2, R.mz - S.north * LONG / 2, S.east ? (wide ? X : long) : along, S.east ? along : (wide ? X : long)); });
     const n = spots.reduce((a, b) => b.far < a.far ? b : a);
     p.x = n.x; p.z = n.z;
     return p;
@@ -1551,8 +1770,14 @@
     // from a doorway straight into the room first, not across the corner of the wall, and the same at the other end
     const clear = (R, p) => { const X = LONG / 2 - THICK / 2 - BODY, q = { x: clamp(p.x, R.mx - X, R.mx + X), z: clamp(p.z, R.mz - X, R.mz + X) }; if (Math.hypot(q.x - p.x, q.z - p.z) > 0.05) pts.push(q); };
     const doors = doorsOn(A, B), heads = (R, p, side) => side && (p.x - R.mx) * SIDES[side].east - (p.z - R.mz) * SIDES[side].north > LONG / 2 - THICK / 2 - BODY;
+    const open = (R, side) => R.kind === 'street' && R.doors[side].kind === 'street', steps = () => pts.push({ x: 0, z: FRONT + 5.8 });      // up and down the steps in the middle
     if (!heads(A, from, doors.length && doors[0][1])) clear(A, from);
-    doors.forEach(([R, side]) => { const S = SIDES[side]; [-0.8, 0.8].forEach((k) => pts.push({ x: R.mx + S.east * (LONG / 2 + k), z: R.mz - S.north * (LONG / 2 + k) })); });
+    doors.forEach(([R, side]) => {
+      if (open(R, side)) return;
+      if (R.kind === 'street' && side === 'N' && pts[pts.length - 1].z > FRONT + 5) steps();
+      const S = SIDES[side]; [-0.8, 0.8].forEach((k) => pts.push({ x: R.mx + S.east * (LONG / 2 + k), z: R.mz - S.north * (LONG / 2 + k) }));
+      if (R.kind === 'entry' && side === 'S' && to.z > FRONT + 5) steps();
+    });
     if (!heads(B, to, doors.length && opposite(doors[doors.length - 1][1]))) clear(B, to);
     pts.push({ x: to.x, z: to.z });
     for (let k = 1; k < pts.length; k++) {
@@ -1651,11 +1876,11 @@
   function lookUp() { focus = null; route = null; near = 1; sayPerch(); }        // done with that piece, but staying put
   function sayPerch() {
     if (perch.job) { sayWork(); return; }
-    const cafe = !!perch.dish;
+    const cafe = !!perch.dish; $('prev').hidden = $('next').hidden = !(perch.R.art.length + perch.R.stands.length);
     ['paint', 'loop', 'speed', 'pick'].forEach((id) => { $(id).hidden = true; });
     $('sit').hidden = false; $('sit').textContent = 'STAND UP';
     $('about').querySelector('b').textContent = dish ? dish.food.name : cafe ? 'SNACK TIME!' : 'TAKE A REST';
-    $('about').querySelector('span').textContent = dish ? (dish.left ? (dish.left < 4 ? 'Tap for more' : 'Tap it to have some') : 'All gone. Yum!') : cafe ? 'What would you like?' : 'Tap any art to look at it';
+    $('about').querySelector('span').textContent = dish ? (dish.left ? (dish.left < 4 ? 'Tap for more' : 'Tap it to have some') : 'All gone. Yum!') : cafe ? 'What would you like?' : perch.R.art.length + perch.R.stands.length ? 'Tap any art to look at it' : perch.R.kind === 'house' ? 'Home sweet home' : 'What a view!';
     $('prev').disabled = $('next').disabled = false; $('prev').style.opacity = $('next').style.opacity = 1;
     $('bar').hidden = false;
     $('snacks').hidden = !cafe || !perch.down || !!focus || !!(dish && dish.left && (dish.left < 4 || dish.up));      // till the first bite you can have something else
@@ -1817,6 +2042,7 @@
   const paints = Art.paint;                                         // the try-out page has none
   $('paint').addEventListener('click', () => { const s = focus; if (s && !leaving) Art.full(s.item, true).then((from) => { if (focus === s && !leaving) paints(from); }); });
   function say(s, extra) {
+    $('prev').hidden = $('next').hidden = false;
     $('paint').hidden = !paints || s.kind !== 'picture' || s.room.kind === 'cinema';
     $('loop').hidden = s.kind !== 'movie'; showSpeed(s);
     $('sit').hidden = s.room.kind !== 'cinema'; $('sit').textContent = mySeat ? 'STAND UP' : 'SIT DOWN';
@@ -1911,7 +2137,7 @@
     return keepOut({ x: s.x + s.nx * 0.8 + s.nz * off, z: s.z + s.nz * 0.8 - s.nx * off });
   }
   const freeSide = (g, s) => [1, -1].sort(() => Math.random() - 0.5).find((e) => !guests.some((q) => q !== g && q.piece === s && !q.perch && q.side === e));
-  const open = (R) => R.level === me.level && R.kind !== 'cinema' && doorsTo(R) <= NEAR;
+  const open = (R) => R.level === me.level && R.kind !== 'cinema' && R.kind !== 'house' && doorsTo(R) <= NEAR;
   function wander(g) {                                              // on to something else, here or next door
     g.queue = false;
     const R = roomAt(g), next = [R, R, ...Object.values(R.doors)].filter(open), Q = any(next.length ? next : [R]);
@@ -1921,6 +2147,10 @@
       const p = any(seats), step = p.step || out(p.R, into(p.R, g).x < 0 ? -1.65 : 1.65, LONG / 2);
       send(g, keepOut({ x: step.x, z: step.z })); g.perch = p; g.piece = null; g.off = { x: g.x, z: g.z };
       return;
+    }
+    if (Q.kind === 'street') {                                      // a stroll in the square, or back in
+      const inside = R.kind === 'street' && Math.random() < 0.4 && rooms.find((q) => q.kind === 'entry');
+      g.perch = null; g.piece = null; send(g, inside ? keepOut(out(inside, 1.6, 8 + Math.random() * 3)) : keepOut({ x: (Math.random() - 0.5) * 24, z: FRONT + 6 + Math.random() * 7 })); return;
     }
     const all = Q.art.concat(Q.stands).filter((s) => s !== g.piece && s !== focus && freeSide(g, s));
     if (all.length) admire(g, any(all)); else { g.t = 4 + Math.random() * 4; if (g.perch) { g.perch = null; send(g, keepOut(out(Q, 2.5, 3))); } }
@@ -2000,7 +2230,7 @@
       g.px += (px - g.px) * ease(12, dt); g.pz += (pz - g.pz) * ease(12, dt);
       if (!moved) return;
       const jump = g.hop > 0 ? Math.sin(g.hop / 0.5 * Math.PI) * 0.22 : g.state === 'walk' ? Math.abs(Math.sin(g.phase)) * 0.07 : 0;
-      g.group.position.set(g.px, 0, g.pz); g.group.rotation.y = g.yaw; g.body.position.y = g.y + jump; g.shade.visible = g.y < 0.2;
+      g.group.position.set(g.px, groundAt({ z: g.pz }), g.pz); g.group.rotation.y = g.yaw; g.body.position.y = g.y + jump; g.shade.visible = g.y < 0.2;
       if (inSight.has(roomAt(g)) && (awayFrom(g) < 2 || aside(g) < halfH() + 0.35)) stir = true;
     });
   }
@@ -2048,7 +2278,7 @@
     if (at.job.doors) {                                             // somebody new, in from the street
       g = free.find(unseen) || guests.find((q) => !q.queue && unseen(q)); if (!g) return;
       g.body.geometry.dispose(); g.body.geometry = figure(work.faces = (work.faces || Math.floor(Math.random() * 84)) + 5); drop(g);
-      Object.assign(g, out(R, 0, 13.3), { level: me.level, y: 0, state: 'look', hop: 0, meet: 0 }); g.px = g.x; g.pz = g.z; g.yaw = g.want = R.turn;
+      Object.assign(g, out(R, 5.2, 20), { level: me.level, y: 0, state: 'look', hop: 0, meet: 0 }); g.px = g.x; g.pz = g.z; g.yaw = g.want = R.turn;
     } else {
       const all = free.length ? free : guests.filter((q) => !q.queue);
       g = all.filter((q) => q.level === me.level).sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
@@ -2133,7 +2363,7 @@
     bubbles = bubbles.filter((b) => {
       b.t -= dt;
       if (b.t <= 0 || b.g.level !== me.level) { b.el.remove(); return false; }
-      const p = new THREE.Vector3(b.g.px, b.g.y + TALL + 0.12, b.g.pz).project(camera), on = p.z < 1 && Math.abs(p.x) < 1.35 && inSight.has(roomAt(b.g)) && awayFrom(b.g) < 14;
+      const p = new THREE.Vector3(b.g.px, groundAt({ z: b.g.pz }) + b.g.y + TALL + 0.12, b.g.pz).project(camera), on = p.z < 1 && Math.abs(p.x) < 1.35 && inSight.has(roomAt(b.g)) && awayFrom(b.g) < 14;
       const x = clamp((p.x + 1) / 2 * innerWidth - b.w / 2, 10, innerWidth - b.w - 10), y = clamp((1 - p.y) / 2 * innerHeight - b.h, 74, innerHeight - 300);
       b.el.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)'; b.el.style.opacity = on ? Math.min(1, b.t * 3) : 0;
       return true;
@@ -2218,7 +2448,7 @@
       box.className = 'level'; f.className = 'floor'; f.style.width = (right - left) * u + 'px'; f.style.height = (foot - top) * u + 'px'; f.style.setProperty('--p', Math.max(26, u * 2.5) + 'px');
       title.textContent = n ? F.title : '';
       h.append(n ? 'FLOOR ' + n : 'GROUND FLOOR', title);
-      const paint = (el, R) => { el.style.setProperty('--wall', R.paint || { atrium: '#fbf6ec', garden: '#3f7f42', cafe: '#e08a63', shop: '#4f9c8a', entry: '#b98d4f', cinema: '#54305f' }[R.kind]); el.style.setProperty('--floor', KINDS[R.kind].plan); return el; };
+      const paint = (el, R) => { el.style.setProperty('--wall', R.paint || { atrium: '#fbf6ec', garden: '#3f7f42', cafe: '#e08a63', shop: '#4f9c8a', entry: '#b98d4f', cinema: '#54305f', street: '#cfc8bb', house: '#c0563f' }[R.kind]); el.style.setProperty('--floor', KINDS[R.kind].plan); return el; };
       F.rooms.forEach((R) => {
         const go = paint(make('button', 'go'), R);
         go.type = 'button'; go.setAttribute('aria-label', 'Go to ' + R.name + (n ? ', floor ' + n : ''));
@@ -2227,10 +2457,11 @@
       });
       F.rooms.forEach((R) => {
         'NE'.split('').forEach((side) => {                          // the doorways
-          const S = SIDES[side], w = S.east ? 1 : DOOR * 2, d = S.east ? DOOR * 2 : 1;
+          const S = SIDES[side], gap = R.kind === 'street' && R.doors[side] && R.doors[side].kind === 'street' ? LONG : DOOR * 2, w = S.east ? 1 : gap, d = S.east ? gap : 1;
           if (R.doors[side]) put(paint(make('i'), R), R.mx + S.east * LONG / 2 - w / 2, R.mz - S.north * LONG / 2 - d / 2, w, d);
         });
         const name = make('p'), b = make('b'), low = R.stands.some((s) => Math.abs(s.x - R.mx) < 2 && Math.abs(s.z - R.mz) < 2);       // under a sculpture in the middle
+        if (R.kind === 'street' && !R.main) return;
         b.textContent = R.name; name.append(b, R.centre ? '' : R.dates);
         name.className = R.kind === 'cinema' ? 'name pale' : 'name';
         put(name, R.mx - 3.6, R.mz + (low ? 1.3 : -1.1), 7.2, 2.2);
@@ -2274,10 +2505,12 @@
   // nearby you walk there; for farther, blink, and to another floor, blink and step out of the lift
   function travel(R, s) {
     if (s) { visit(s); return; }
-    if (R === here) return;
+    if (R === here || (R.kind === 'street' && here.kind === 'street')) return;
     stepAway();
+    if (R.kind === 'street') { if (tooFar(R)) hop(R); else go(SQUARE, 0, 0.18); return; }
     if (tooFar(R)) hop(R); else go(R.centre ? { x: 0, z: -3.6 } : out(R, 0, 1.5), R.turn, -0.02);
   }
+  const SQUARE = { x: 0, z: FRONT + 14.8 };                         // where you arrive outside, with the museum before you
   let hopping = false;
   function hop(R, then) {
     if (hopping) return;
@@ -2286,8 +2519,8 @@
     if (was || perch) { focus = orbit = null; mySeat = perch = null; near = 1; clearDish(); $('bar').hidden = true; }
     $('fade').classList.add('on');
     setTimeout(() => {
-      const at = R.centre ? { x: LIFT, z: -LONG + 1.7 } : out(R, 0, 1.5);
-      Object.assign(me, at, { level: R.level, y: EYE, yaw: R.centre ? facing(-at.x, -6.5 - at.z) : R.turn, pitch: -0.02, vx: 0, vz: 0 });
+      const at = R.centre ? { x: LIFT, z: -LONG + 1.7 } : R.kind === 'street' ? SQUARE : out(R, 0, 1.5);
+      Object.assign(me, at, { level: R.level, y: EYE, yaw: R.centre ? facing(-at.x, -6.5 - at.z) : R.kind === 'street' ? 0 : R.turn, pitch: R.kind === 'street' ? 0.18 : -0.02, vx: 0, vz: 0 });
       hopping = false; dirty = true;
       fill();
       if (then) { focus = was; then(); }
@@ -2386,7 +2619,7 @@
       const side = [[d.x > 0 ? 'E' : 'W', (R.mx + Math.sign(d.x) * LONG / 2 - o.x) / d.x], [d.z > 0 ? 'S' : 'N', (R.mz + Math.sign(d.z) * LONG / 2 - o.z) / d.z]].filter((q) => Number.isFinite(q[1])).reduce((a, b) => b[1] < a[1] ? b : a);
       const h = side[1], off = 'EW'.includes(side[0]) ? o.z + d.z * h - R.mz : o.x + d.x * h - R.mx;
       if (h >= t - 0.3) return true;
-      if (!R.doors[side[0]] || Math.abs(off) > DOOR || o.y + d.y * h > SPRING + DOOR) return false;
+      const to = R.doors[side[0]]; if (!to || (!(R.kind === 'street' && to.kind === 'street') && (Math.abs(off) > DOOR || o.y + d.y * h > SPRING + DOOR))) return false;
       R = R.doors[side[0]];
     }
     return true;
@@ -2411,12 +2644,12 @@
     });
     let chair = null, guest = null, seat = null, food = null, snack = false;
     const boxed = (a, dx, dd, [x0, x1, d0, d1, top]) => {           // how far off the line of sight goes into a box standing on the floor
-      const span = [[x0, x1, a.x, dx], [0, top, o.y, d.y], [d0, d1, a.d, dd]].map(([lo, hi, p, v]) => [(lo - p) / v, (hi - p) / v].sort((m, n) => m - n)), t = Math.max(...span.map((q) => q[0]));
+      const span = [[x0, x1, a.x, dx], [0, top, o.y - a.y, d.y], [d0, d1, a.d, dd]].map(([lo, hi, p, v]) => [(lo - p) / v, (hi - p) / v].sort((m, n) => m - n)), t = Math.max(...span.map((q) => q[0]));
       return t < Math.min(...span.map((q) => q[1])) && t > 0 ? t : 1e9;
     };
     floors[me.level].rooms.forEach((Q) => {
       if (!Q.group || !(Q.perches.length || Q.job)) return;
-      const a = into(Q, o), dx = d.x * Q.cos - d.z * Q.sin, dd = -(d.x * Q.sin + d.z * Q.cos);
+      const a = Object.assign(into(Q, o), { y: Q.y }), dx = d.x * Q.cos - d.z * Q.sin, dd = -(d.x * Q.sin + d.z * Q.cos);
       Q.perches.forEach((p) => { if (p === perch) return; const t = boxed(a, dx, dd, p.box); if (t < at && through(o, d, t)) { at = t; best = null; seat = p; food = null; } });
       if (Q.job && Q.job !== perch) { const t = boxed(a, dx, dd, Q.job.box); if (t < at && through(o, d, t)) { at = t; best = null; seat = Q.job; food = null; } }
       if (Q.kind !== 'cafe' && !(Q.job && Q.job === perch && Q.job.job.show)) return;
@@ -2430,7 +2663,7 @@
       }
     });
     guests.forEach((g) => {
-      const flatLen = d.x * d.x + d.z * d.z, t = ((g.px - o.x) * d.x + (g.pz - o.z) * d.z) / flatLen, y = o.y + d.y * t - g.y;
+      const flatLen = d.x * d.x + d.z * d.z, t = ((g.px - o.x) * d.x + (g.pz - o.z) * d.z) / flatLen, y = o.y + d.y * t - g.y - groundAt({ z: g.pz });
       if (t > 0 && t < at && Math.hypot(o.x + d.x * t - g.px, o.z + d.z * t - g.pz) < 0.42 && y > -0.1 && y < TALL + 0.15 && through(o, d, t)) { at = t; best = seat = null; guest = g; }
     });
     if (dish && dish.left) { const p = dish.up ? dish.hand.position : dish.group.position, w = new THREE.Vector3(p.x - o.x, p.y + 0.08 - o.y, p.z - o.z), t = w.dot(d); if (t > 0 && t < at + 0.5 && w.addScaledVector(d, -t).length() < 0.24) { snack = true; best = seat = guest = null; at = Math.min(at, t); } }
@@ -2463,10 +2696,11 @@
     if (art) { visit(art); return; }
     if (chair) { sit(chair); return; }
     // walk toward the spot: the floor there, or as far as the first wall
-    const far = Math.min(d.y < -0.01 ? -o.y / d.y : 40, 40) * Math.hypot(d.x, d.z), l = Math.hypot(d.x, d.z) || 1;
+    const l = Math.hypot(d.x, d.z) || 1;
     let to = null;
-    for (let t = 0.5; t <= far; t += 0.25) {
+    for (let t = 0.5; t <= 40; t += 0.25) {
       const want = { x: o.x + d.x / l * t, z: o.z + d.z / l * t };
+      if (o.y + d.y / l * (t - 0.25) < groundAt(want)) break;
       if (!through(o, { x: d.x / l, y: 0, z: d.z / l }, t + 0.3)) break;
       const p = keepOut({ x: want.x, z: want.z });
       if (Math.hypot(p.x - want.x, p.z - want.z) > 0.9 && bumps().every((s) => Math.hypot(s.x - want.x, s.z - want.z) > s.keep)) break;
@@ -2474,7 +2708,7 @@
     }
     if (!to) return;
     stepAway();
-    ring.position.set(to.x, 0.02, to.z); ring.visible = true;
+    ring.position.set(to.x, groundAt(to) + 0.03, to.z); ring.visible = true;
     const pts = way(to), last = pts.length > 1 ? pts[pts.length - 2] : me;
     go(to, pts.length > 1 ? facing(to.x - last.x, to.z - last.z) : facing(d.x, d.z), -0.02);
   }
@@ -2565,7 +2799,7 @@
   const SHARP = [1.5, 1.25, 1, 0.8];
   let level = 0, late = 0, counted = 0;
   const setSharp = () => { renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, SHARP[level])); };
-  let before = 0, drew = false, tick = 0;
+  let before = 0, drew = false, tick = 0, air = 0;
   function frame(t) {
     requestAnimationFrame(frame);
     const gap = t - before, dt = Math.min(0.05, gap / 1000);
@@ -2578,13 +2812,15 @@
     if (Math.abs(near - zoom) > 0.002) { zoom += (near - zoom) * ease(4, dt); if (Math.abs(near - zoom) <= 0.002) zoom = near; camera.fov = lens / zoom; camera.updateProjectionMatrix(); dirty = true; }
     eating(dt);
     mingle(dt); working(dt);
+    const clear = here && (here.kind === 'street' || here.kind === 'house') ? 1 : 0;      // no haze when you look into the museum from out here
+    if (Math.abs(clear - air) > 0.001) { air += (clear - air) * ease(4, dt); if (Math.abs(clear - air) <= 0.001) air = clear; scene.fog.near = 12 + 28 * air; scene.fog.far = 30 + 60 * air; dirty = true; }
     if (stir && (tick & 1)) { stir = false; dirty = true; }
     if (++tick % 15 === 0) tune();
     if (live.length && tick % 8 === 0) tend();
     if (live.some((l) => l.v && l.seen && !l.v.paused)) dirty = true;
     if (!dirty) { drew = false; chatter(dt); return; }
     dirty = false;
-    camera.position.set(me.x, me.y, me.z);
+    camera.position.set(me.x, me.y + groundAt(me), me.z);
     camera.rotation.set(me.pitch, me.yaw, 0);
     sight();
     renderer.render(scene, camera);
