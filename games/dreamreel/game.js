@@ -489,7 +489,7 @@
   }
   // the tiles move gently while nothing heavy is going on
   setInterval(function () {
-    if (exporting || playing || document.hidden || !bgTiles.length) return;
+    if (exporting || playing || document.hidden || !bgTiles.length || MickleGallery.isOpen()) return;
     drawBgTiles(performance.now() / 1000);
   }, 120);
   // A fun background goes into the movie at the line. Into an empty movie with clips on top,
