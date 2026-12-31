@@ -537,7 +537,7 @@
         buildModes();
       });
       box.append(b);
-      if (m.id === S.mode) setTimeout(function () { box.scrollLeft = b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2 - box.offsetLeft; });
+      if (m.id === S.mode) setTimeout(function () { box.scrollLeft = b.offsetLeft - (box.clientWidth - b.offsetWidth) / 2 - box.offsetLeft; box.showArrows(); });
     });
     shutterLook(); buildRates();
   }
@@ -550,6 +550,38 @@
     sideBtn.looks.classList.toggle('on', S.look !== 'none'); sideBtn.mirrors.classList.toggle('on', S.mirror !== 'none');
     sideBtn.frames.classList.toggle('on', S.frame !== 'none'); sideBtn.stickers.classList.toggle('on', S.stickers.length > 0);
     sideBtn.tune.classList.toggle('on', S.zoom > 1 || S.tone.some(Boolean));
+  }
+
+  // A row that's wider than the screen: fingers swipe it, a mouse can use the wheel, drag it, or press the arrows at its ends
+  function row(strip) {
+    var box = el('div', 'row'), arrows = [-1, 1].map(function (d) {
+      var b = el('button', 'more ' + (d < 0 ? 'l' : 'r')); b.innerHTML = icon(d < 0 ? 'left' : 'right'); b.setAttribute('aria-label', d < 0 ? 'Go back' : 'See more');
+      b.addEventListener('click', function () { strip.scrollBy({ left: d * strip.clientWidth * 0.75, behavior: 'smooth' }); });
+      return b;
+    });
+    var show = function () {
+      var max = strip.scrollWidth - strip.clientWidth;
+      arrows[0].hidden = strip.scrollLeft < 4; arrows[1].hidden = strip.scrollLeft > max - 4;
+    };
+    strip.addEventListener('scroll', show); new ResizeObserver(show).observe(strip); strip.showArrows = show;
+    strip.addEventListener('wheel', function (e) {
+      if (e.ctrlKey || strip.scrollWidth <= strip.clientWidth) return;
+      e.preventDefault();
+      strip.scrollLeft += (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) * (e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? strip.clientWidth : 1);
+    }, { passive: false });
+    var from = null, dragged = false;
+    strip.addEventListener('pointerdown', function (e) { dragged = false; from = e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, at: strip.scrollLeft } : null; });
+    strip.addEventListener('pointermove', function (e) {
+      if (!from) return;
+      if (!e.buttons) { from = null; return; }
+      if (!dragged && Math.abs(e.clientX - from.x) > 6) { dragged = true; strip.setPointerCapture(e.pointerId); }
+      if (dragged) strip.scrollLeft = from.at + from.x - e.clientX;
+    });
+    strip.addEventListener('pointerup', function () { from = null; }); strip.addEventListener('pointercancel', function () { from = null; });
+    strip.addEventListener('click', function (e) { if (dragged && e.detail) { e.stopPropagation(); e.preventDefault(); } dragged = false; }, true);   // that was a drag, not a choice
+    if (strip.parentNode) strip.parentNode.insertBefore(box, strip);
+    box.append(strip, arrows[0], arrows[1]);
+    return box;
   }
 
   // ---------------------------------------------------------------- the trays
@@ -596,9 +628,10 @@
         DreamProps.sticker(q.x, s.id, 48, 48, 78, 0);
       });
     }
-    t.append(strip);
+    t.append(row(strip));
     if (scroll != null) strip.scrollLeft = scroll;
     else { var on = strip.querySelector('.on'); if (on) strip.scrollLeft = on.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + on.offsetWidth / 2; }
+    strip.showArrows();
   }
   function tuneTray(t) {
     var g = el('div'); g.id = 'tune';
@@ -748,7 +781,7 @@
   window.addEventListener('resize', layout);
   new ResizeObserver(layout).observe(stage);
 
-  layout(); buildModes(); marks(); showLast();
+  row($('#modes')); layout(); buildModes(); marks(); showLast();
   start();
   requestAnimationFrame(loop);
 
