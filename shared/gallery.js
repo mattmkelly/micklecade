@@ -9,7 +9,8 @@
 //                            because a website can't look through the device's files. -> promise: true once it's there.
 //                            In the MickleCade app the Gallery finds the file itself, so nothing is copied.
 //   window gets a 'micklegallery' event first: stop what's playing, or preventDefault() to stay (a movie
-//   being recorded can't wait). While the Gallery is open the game's drawing loop and sound stand still.
+//   being recorded can't wait). While the Gallery is open the game's drawing loop, sound, reading
+//   aloud and CSS animations stand still. Timers (setInterval) don't: one that draws has to check isOpen().
 // The launcher loads this too: when the game runs inside it, the Gallery opens in the launcher's page, so
 // there is only ever one. The MickleCade app's save card (app-bridge.js) opens it there as well.
 (function (global) {
@@ -17,7 +18,7 @@
   var BASE = new URL('..', document.currentScript.src).href;
 
   // ---- in the game: standing still
-  var still = false, waiting = new Map(), count = 0, sounds = [], paused = [];
+  var still = false, waiting = new Map(), count = 0, sounds = [];
   if (!/\/launcher\//.test(global.location.pathname)) {
     var ask = global.requestAnimationFrame.bind(global), drop = global.cancelAnimationFrame.bind(global);
     global.requestAnimationFrame = function (fn) {
@@ -28,22 +29,34 @@
     global.cancelAnimationFrame = function (id) { if (!waiting.delete(id)) drop(id); };
     if (global.AudioContext) {
       global.AudioContext = class AudioContext extends global.AudioContext {
-        constructor(o) { super(o); sounds.push(this); }
+        // .on: the game wants it to sound. While the Gallery is open it stays silent whatever the game asks,
+        // even one that was only just starting, and release() gives the game what it asked for
+        constructor(o) { super(o); this.on = true; sounds.push(this); if (still) super.suspend().catch(function () {}); }
+        resume() { this.on = true; return still ? Promise.resolve() : super.resume(); }
+        suspend() { this.on = false; return super.suspend(); }
+        hush() { if (this.state !== 'closed') super.suspend().catch(function () {}); }
       };
     }
   }
+  var stop = null;      // a style that pauses the page's own animations
   function hold() {
     if (!global.dispatchEvent(new CustomEvent('micklegallery', { cancelable: true }))) return false;
     if (global.MickleMenu) global.MickleMenu.close();
+    if (global.MickleVoice) global.MickleVoice.cancel();
     still = true;
-    paused = sounds.filter(function (a) { return a.state === 'running'; });
-    paused.forEach(function (a) { a.suspend().catch(function () {}); });
+    sounds.forEach(function (a) { a.hush(); });
+    if (!stop) {
+      stop = document.createElement('style');
+      stop.textContent = '*,*::before,*::after{animation-play-state:paused!important}';
+    }
+    document.head.appendChild(stop);
     return true;
   }
   function release() {
     if (!still) return;
     still = false;
-    paused.forEach(function (a) { if (a.state !== 'closed') a.resume().catch(function () {}); });
+    stop.remove();
+    sounds.forEach(function (a) { if (a.on && a.state !== 'closed') a.resume().catch(function () {}); });
     var go = Array.from(waiting.values());
     waiting.clear();
     go.forEach(function (fn) { global.requestAnimationFrame(fn); });
