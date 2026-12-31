@@ -4931,7 +4931,10 @@
     fitK = tall ? 1.4 : 1;
     camera.updateProjectionMatrix();
     ui.classList.toggle('tall', tall);
-    ui.style.fontSize = Math.max(7, tall ? Math.min(r.width / 22, r.height / 40) : Math.min(r.width / 32, r.height / 28)) + 'px';
+    const em = Math.max(7, tall ? Math.min(r.width / 22, r.height / 40) : Math.min(r.width / 41, r.height / 28));
+    ui.style.fontSize = em + 'px';
+    // the building tools take 40em: with no room left beside them (tablets), the TURN buttons go above them
+    ui.classList.toggle('snug', !tall && r.width / em < 47.5);
   }
   window.addEventListener('resize', resize);
   if (window.ResizeObserver) new ResizeObserver(resize).observe(stage);
