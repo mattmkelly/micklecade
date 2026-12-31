@@ -2361,9 +2361,12 @@
     const chunks = [];
     rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
     rec.onstop = () => {
-      busy(false);
       const mt = rec.mimeType || type || 'video/webm';
-      deliver(new Blob(chunks, { type: mt }), fname(/mp4/.test(mt) ? '.mp4' : '.webm'));
+      // a browser that can only record WebM gets it turned into an MP4, which plays everywhere
+      MickleMp4.from(new Blob(chunks, { type: mt }), 8e6, (p) => busy(true, '🎬 TURNING IT INTO AN MP4... ' + Math.round(p * 100) + '%')).then((b) => {
+        busy(false);
+        deliver(b, fname(/mp4/.test(b.type) ? '.mp4' : '.webm'));
+      });
     };
     const loops = Math.max(1, Math.ceil(3 * doc.fps / doc.len)), total = doc.len * loops;
     let i = 0;

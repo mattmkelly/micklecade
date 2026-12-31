@@ -2534,8 +2534,16 @@
     if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
     setOutSize(false);
     if (ex.cancel || !ex.chunks.length) { hideSheet(); if (!ex.cancel) toast('NOTHING GOT RECORDED -- TRY AGAIN', 3000); return; }
-    var type = ex.mime.split(';')[0];
-    var blob = new Blob(ex.chunks, { type: type });
+    var movie = new Blob(ex.chunks, { type: ex.mime.split(';')[0] });
+    if (movie.type === 'video/mp4') { showMovie(movie); return; }
+    // this browser can only record WebM: turn it into an MP4, which plays everywhere
+    var bar = el('div', 'bar2'), fill = el('b');
+    bar.appendChild(fill);
+    showSheet([el('h2', null, 'ALMOST READY...'), el('p', null, 'Turning your movie into an MP4.'), bar]);
+    MickleMp4.from(movie, 6000000, function (p) { fill.style.width = Math.round(p * 100) + '%'; }).then(showMovie);
+  }
+  function showMovie(blob) {
+    var type = blob.type;
     var ext = type === 'video/mp4' ? 'mp4' : 'webm';
     var name = 'dreamreel-movie-' + stamp() + '.' + ext;
     var v = el('video');
