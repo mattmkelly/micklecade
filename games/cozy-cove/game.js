@@ -478,7 +478,17 @@
       '#include <begin_vertex>\n  vWaveW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = 'varying vec3 vWaveW;\nuniform sampler2D uShore;\nuniform float uTime;\nuniform vec3 uShallow;\n' +
       sh.fragmentShader.replace('#include <map_fragment>', [
-        '#include <map_fragment>',
+        // Close up: the small wash. It repeats every 20 units, so from high up it fades out and the big
+        // patches take over: the same wash, blurred, stretched very wide and laid twice at different
+        // angles and sizes so no repeat shows. They drift slowly.
+        '  vec3 fine = texture2D(map, vMapUv).rgb;',
+        '  float high = smoothstep(45.0, 260.0, distance(cameraPosition, vWaveW));',
+        '  diffuseColor.rgb *= mix(fine, vec3(0.84), high * 0.85);',
+        '  vec2 mp = vWaveW.xz;',
+        '  float big1 = texture2D(map, vec2(mp.x * 0.8 + mp.y * 0.6, mp.y * 0.8 - mp.x * 0.6) / 310.0 + uTime * 0.0007, 2.5).g;',
+        '  float big2 = texture2D(map, vec2(mp.x * 0.5 - mp.y * 0.87, mp.y * 0.5 + mp.x * 0.87) / 127.0 - uTime * 0.0011, 2.5).g;',
+        '  float macro = smoothstep(0.77, 0.92, big1 * 0.6 + big2 * 0.4);',
+        '  diffuseColor.rgb *= mix(vec3(0.66, 0.78, 0.9), vec3(1.16, 1.14, 1.06), macro);',
         '  vec2 shUv = (vWaveW.xz - vec2(' + SH_O.toFixed(2) + ')) / ' + SH_W.toFixed(2) + ';',
         '  float shD = texture2D(uShore, shUv).r * ' + SH_MAX.toFixed(1) + ';',      // world units out from the shore
         '  float near = 1.0 - smoothstep(0.5, 5.0, shD);',
