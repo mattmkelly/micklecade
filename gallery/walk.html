@@ -1100,7 +1100,13 @@
     s.group.add(new THREE.Mesh(p.done(), painted), new THREE.Mesh(d.done(), softMat));
     [s.face || 0, (s.face || 0) + Math.PI].forEach((a) => {
       const tag = label(when(s.item.at), 0.62, '#3b2c20', '#ffe9b8');
-      tag.position.set(Math.sin(a) * (ROUND + 0.02), STAND * 0.6, Math.cos(a) * (ROUND + 0.02)); tag.rotation.y = a;
+      const called = s.item.called, x = Math.sin(a) * (ROUND + 0.02), z = Math.cos(a) * (ROUND + 0.02);
+      tag.position.set(x, called ? 0.28 : STAND * 0.6, z); tag.rotation.y = a;
+      if (called) board(s.group, 0.8, 0.2, x, 0.49, z, a, (c, w, h) => {      // its name, over the date
+        c.fillStyle = '#3b2c20'; c.fillRect(0, 0, w, h); c.fillStyle = '#ffd23f'; c.textAlign = 'center'; c.textBaseline = 'middle';
+        let size = 84; do c.font = '800 ' + size + 'px ' + FONT; while (c.measureText(called).width > w - 36 && (size -= 4) > 30);
+        c.fillText(called, w / 2, h / 2 + 4, w - 36);
+      });
       s.group.add(tag);
     });
   }
@@ -1148,12 +1154,12 @@
   function savedClay() {
     const KEY = 'dreamClay.gallery';
     if (window.MickleKeep && MickleKeep.open) {
-      const shelf = MickleKeep.open(KEY, { picture: (e) => e.img, info: (e) => ({ mode: e.mode }) });
-      return shelf.list().then((l) => l.map((c) => ({ at: c.at, img: c.thumb, get: () => shelf.get(c.id).then((e) => e && e.scene) })));
+      const shelf = MickleKeep.open(KEY, { picture: (e) => e.img, info: (e) => ({ mode: e.mode, title: e.name || '' }) });
+      return shelf.list().then((l) => l.map((c) => ({ at: c.at, called: c.title || '', img: c.thumb, get: () => shelf.get(c.id).then((e) => e && e.scene) })));
     }
     let l = null;
     try { l = JSON.parse(localStorage.getItem(KEY)); } catch (e) { /* none */ }
-    return Promise.resolve((Array.isArray(l) ? l : []).filter((e) => e && e.scene).map((e) => ({ at: e.at, img: e.img, get: () => Promise.resolve(e.scene) })));
+    return Promise.resolve((Array.isArray(l) ? l : []).filter((e) => e && e.scene).map((e) => ({ at: e.at, called: e.name || '', img: e.img, get: () => Promise.resolve(e.scene) })));
   }
 
   // ---------------------------------------------------------------- putting rooms up and taking them down
@@ -1415,6 +1421,7 @@
     $('pick').hidden = $('sit').hidden || files.filter(shows).length < 2;
     $('about').querySelector('b').textContent = s.kind === 'clay' ? 'SCULPTURE' : s.kind === 'movie' ? 'MOVIE' : MickleGif.is(s.item) && !s.item.anim ? 'GIF' : s.item.thumb ? s.item.name : 'PICTURE';      // art kept in a game has a proper name
     $('about').querySelector('span').textContent = extra || (s.kind === 'clay' ? 'Drag to go around it' : when(s.item.time));
+    if (s.item.called) $('about').querySelector('b').textContent = s.item.called;      // a monster with a name
     const n = stops.indexOf(s);
     $('prev').disabled = n <= 0; $('next').disabled = n >= stops.length - 1;
     $('prev').style.opacity = n <= 0 ? 0.35 : 1; $('next').style.opacity = n >= stops.length - 1 ? 0.35 : 1;
@@ -1488,7 +1495,7 @@
   function piece(s) {
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'piece ' + s.kind;
-    b.setAttribute('aria-label', (s.kind === 'clay' ? 'Sculpture, ' + when(s.item.at) : (s.kind === 'movie' ? 'Movie, ' : 'Picture, ') + when(s.item.time)));
+    b.setAttribute('aria-label', (s.kind === 'clay' ? 'Sculpture, ' + (s.item.called ? s.item.called + ', ' : '') + when(s.item.at) : (s.kind === 'movie' ? 'Movie, ' : 'Picture, ') + when(s.item.time)));
     const src = s.kind === 'clay' ? s.item.img : Art.small(s.item);
     if (src) {
       const im = document.createElement('img');
