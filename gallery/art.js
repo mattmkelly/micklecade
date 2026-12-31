@@ -2,9 +2,10 @@
 // themselves in shared/keep.js and, in the MickleCade app, the files saved on the tablet. A website can't look
 // through those, so there only the games' own art shows. (window.MickleNative is there only in the app, which
 // also serves the files, under /_saved/.) A picture that is in both places shows once.
-//   MickleArt.list()   -> promise of items, newest first: { key, name, type, time, movie, clay, home, real, what }
+//   MickleArt.list()   -> promise of items, newest first: { key, name, type, time, movie, clay, home, real, what, called }
 //                         home: the game that keeps it, if one does. real: what it is there ('painting', 'sculpture'...),
 //                         so deleting it deletes that too. what: the word for it on the Gallery page. clay: a picture of a DreamClay sculpture
+//                         called: the name a kid gave their monster, if they did
 //   MickleArt.small(i) -> address of a small copy
 //   MickleArt.full(i)  -> promise of the address of the whole thing. DreamDraw's drawings are see-through, so
 //                         they come on paper; full(i, true) leaves the paper out, for PAINT ON IT
@@ -21,7 +22,7 @@
       info: (e) => ({ name: e.name, moves: e.anim ? (e.anim.frames || e.anim.imgs || []).length : 0 }) },
     { home: 'DOODLEPHONE', real: 'book', key: 'doodlePhone.books', pic: firstPic,
       info: (b) => ({ title: b.pages[0] && b.pages[0].type === 'words' ? b.pages[0].text : b.starter + "'s book", starter: b.starter, n: b.pages.length }) },
-    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode }), clay: true },
+    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode, title: e.name || '' }), clay: true },
     // photos these two take, kept only for the Gallery. The file's name has the photo's time in it
     { home: 'DREAMSCAPE', real: 'photo', only: true, key: 'dreamscape.photos', file: /^dreamscape-(\d{13})\./i, pic: (e) => e.img },
     { home: 'COZY COVE', real: 'photo', only: true, key: 'cozyCove.photos', file: /^cozy-cove-(\d{13})\./i, pic: (e) => e.img, info: (e) => ({ title: e.title }) }
@@ -123,6 +124,7 @@
       i.real = g && !g.only ? g.real : '';
       i.what = i.real || (by && !i.movie ? (by.clay ? 'sculpture photo' : by.real) : '');       // a painting is a painting, also an earlier version that's only on the tablet
     });
+    files.concat(kept).forEach((i) => { const k = i.twin || i; i.called = k.game && k.clay && k.name !== k.home ? k.name : ''; });
     return files.filter((f) => !f.extra).concat(kept).sort((a, b) => b.time - a.time);
   }
   async function remove(i) {

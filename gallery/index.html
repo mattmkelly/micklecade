@@ -28,6 +28,7 @@
   .item img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .item .when { position: absolute; left: 0; right: 0; bottom: 0; padding: 18px 10px 6px; text-align: left; font-size: .85rem;
     background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+  .item .when b { display: block; font-size: 1.15rem; line-height: 1.2; margin-bottom: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .real { position: absolute; right: 8px; bottom: 6px; padding: 2px 9px; border-radius: 8px; background: #ffd23f; color: #2a0f5a; font-size: .8rem; }
   .play { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px; border-radius: 50%; background: rgba(0,0,0,.6); border: 2px solid #fff; }
   .play::after { content: ""; position: absolute; left: 21px; top: 15px; border: 12px solid transparent; border-left: 19px solid #fff; border-right: 0; }
@@ -115,7 +116,7 @@
     $('grid').textContent = '';
     shown.forEach((i, n) => {
       const b = document.createElement('button');
-      b.type = 'button'; b.className = 'item'; b.setAttribute('aria-label', (moving(i) ? 'Movie, ' : i.what ? i.what[0].toUpperCase() + i.what.slice(1) + ', ' : 'Picture, ') + when(i));
+      b.type = 'button'; b.className = 'item'; b.setAttribute('aria-label', (moving(i) ? 'Movie, ' : i.what ? i.what[0].toUpperCase() + i.what.slice(1) + ', ' : 'Picture, ') + (i.called ? i.called + ', ' : '') + when(i));
       const img = document.createElement('img');
       img.loading = 'lazy'; img.alt = '';
       img.onerror = () => { img.onerror = null; if (i.movie) img.remove(); else MickleArt.full(i).then((u) => { img.src = u; }); };
@@ -126,6 +127,7 @@
       else if (MickleGif.is(i)) MickleGif.moves(link('full', i)).then((yes) => { if (yes) mark(); });
       const w = document.createElement('span'); w.className = 'when'; w.textContent = when(i); b.append(w);
       if (i.what) { const r = document.createElement('span'); r.className = 'real'; r.textContent = i.what.replace('sculpture photo', 'photo').toUpperCase(); b.append(r); }
+      if (i.called) { const c = document.createElement('b'); c.textContent = i.called; w.prepend(c); }
       const tick = document.createElement('span'); tick.className = 'tick'; b.append(tick);
       b.addEventListener('click', () => {
         if (!picking) { open(n); return; }
@@ -181,7 +183,7 @@
     const some = (n, word) => n ? n + ' ' + word + (n === 1 ? '' : 's') : '';
     const and = (l) => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l.join('');
     const movies = list.filter((i) => !i.what && moving(i)).length;
-    $('ask').querySelector('h2').textContent = one ? (only.real ? 'Delete the real ' + only.real + '?' : 'Delete this for good?') : 'Delete ' + list.length + ' for good?';
+    $('ask').querySelector('h2').textContent = one ? (only.real ? 'Delete the real ' + (only.called || only.real) + '?' : 'Delete this for good?') : 'Delete ' + list.length + ' for good?';
     $('ask').querySelector('p').textContent = one
       ? (only.real ? 'This is the ' + only.real + ' itself, not just a picture of it. It will be gone from ' + only.home + " too, and you can't get it back." : "You can't get it back.")
       : and([some(list.filter(plain).length, 'picture'), some(movies, 'movie')].concat(kinds.map((k) => some(list.filter((i) => i.what === k).length, k))).filter(Boolean)) + " will go. You can't get them back."
@@ -235,7 +237,7 @@
     const i = shown[n], my = turn;
     $('prev').hidden = n <= 0; $('next').hidden = n >= shown.length - 1;
     $('paint').hidden = i.movie; $('loop').hidden = !i.movie;
-    $('about').textContent = when(i) + '  ·  ' + (i.real ? i.real.toUpperCase() + ' in ' + i.home : (i.what ? i.what.toUpperCase() + '  ·  ' : '') + i.name);
+    $('about').textContent = (i.called ? i.called + '  ·  ' : '') + when(i) + '  ·  ' + (i.real ? i.real.toUpperCase() + ' in ' + i.home : (i.what ? i.what.toUpperCase() + '  ·  ' : '') + i.name);
     if (!i.movie) {
       if (MickleGif.is(i)) { showGif(i, my); return; }
       showPicture(i, my);
