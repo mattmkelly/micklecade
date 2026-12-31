@@ -64,7 +64,7 @@
     // the handles: which tool ('' = put away) and which way they point
     tool: typeof pref.tool === 'string' ? pref.tool : 'move', space: pref.space || 'world',
     jiggle: false, alive: !!pref.alive,
-    undo: [], redo: [], galId: null,
+    undo: [], redo: [], galId: null, name: '',
     cam: defaultCam()
   };
   let nextId = 1;
@@ -74,6 +74,8 @@
 
   // ---------------------------------------------------------------- sizing
   function fit() {
+    const typing = document.activeElement;
+    if (typing && typing.matches('.namebox')) return;       // the tablet's keyboard came up: the room it takes is no reason to rebuild the page
     const tall = window.innerHeight > window.innerWidth * 1.05;
     document.documentElement.classList.toggle('tall', tall);
     const r = stage.getBoundingClientRect();
@@ -356,7 +358,7 @@
   // ---------------------------------------------------------------- undo + saving
   function serialize() {
     return {
-      v: 1, mode: ST.mode, look: ST.look, bg: ST.bg, sf: { pivot: ST.sframe.pivot, bq: ST.sframe.bq },
+      v: 1, mode: ST.mode, name: ST.name, look: ST.look, bg: ST.bg, sf: { pivot: ST.sframe.pivot, bq: ST.sframe.bq },
       groups: ST.groups.filter((g) => g.kind !== 'ghost').map((g) => ({
         id: g.id, kind: g.kind, part: g.part, cat: g.cat, mirror: g.mirror, color: g.color, follow: g.follow, pivot: g.pivot, n: g.n, bq: g.bq, squish: g.squish,
         shapes: g.shapes.map((s) => {
@@ -376,27 +378,33 @@
     if (!keepLook) {
       if (typeof data.look === 'number') ST.look = data.look;
       if (typeof data.bg === 'number') ST.bg = data.bg;
+      ST.name = data.name || '';
     }
     ST.sel = -1;
     return true;
   }
-  const snap = () => { const s = serialize(); return JSON.stringify({ groups: s.groups, sf: s.sf }); };
-  function pushUndo() {
-    ST.undo.push(snap());
+  // named: also the monster's name, for a step that swaps it for another monster
+  const snap = (named) => { const s = serialize(); return JSON.stringify({ groups: s.groups, sf: s.sf, name: named ? s.name : undefined }); };
+  function stepTo(from, to) {
+    const back = JSON.parse(from.pop()), named = back.name != null;
+    to.push(snap(named));
+    restore(back, true);
+    if (named) { ST.name = back.name; showName(); }
+  }
+  function pushUndo(named) {
+    ST.undo.push(snap(named));
     if (ST.undo.length > UNDO_MAX) ST.undo.shift();
     ST.redo.length = 0;
     updateTop();
   }
   function undo() {
     if (!ST.undo.length) { toast('Nothing to undo'); return; }
-    ST.redo.push(snap());
-    restore(JSON.parse(ST.undo.pop()), true);
+    stepTo(ST.undo, ST.redo);
     sfx.squish(); changed(); renderSide(); updateTop();
   }
   function redo() {
     if (!ST.redo.length) return;
-    ST.undo.push(snap());
-    restore(JSON.parse(ST.redo.pop()), true);
+    stepTo(ST.redo, ST.undo);
     sfx.squish(); changed(); renderSide(); updateTop();
   }
   let saveT = 0, warned = false;
@@ -599,7 +607,7 @@
   }
   function startScene(mode, kind) {
     resetSframe();
-    ST.groups = []; ST.sel = -1; nextId = 1; ST.galId = null;
+    ST.groups = []; ST.sel = -1; nextId = 1; ST.galId = null; ST.name = '';
     if (mode === 'monster') { if (kind === 'random') { randomMonster(); ST.undo.length = 0; } else starterMonster(); }
     else if (kind !== 'empty') {
       const g = newGroup({ kind: 'free', part: 'shape/ball', color: curHex(), pivot: [0, -0.75, 0] });
@@ -775,6 +783,7 @@
       tscale: '<rect x="3.5" y="13" width="7.5" height="7.5" rx="1.5" fill="currentColor"/><path d="M12 12l7.5-7.5M13.5 4.5h6v6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
       copy: '<rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M5 15V6a2 2 0 0 1 2-2h8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
       del: '<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+      pencil: '<path d="M4 20l1-5L16 4l4 4L9 19z" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>',
       scoop: '<path d="M4 9a8 8 0 0 0 16 0z" fill="currentColor"/>',
       done: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>',
       dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2.4"/><circle cx="8.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="15.5" cy="15.5" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="15.5" cy="8.5" r="1.7" fill="currentColor"/><circle cx="8.5" cy="15.5" r="1.7" fill="currentColor"/>'
@@ -795,11 +804,12 @@
         '<button class="tb nav" data-t="new">' + svg('new') + 'NEW</button>' +
         '<button class="tb save nav" data-t="save">' + svg('save') + 'SAVE</button>' +
       '</div>' +
-      '<div class="view"><canvas id="giz"></canvas><div class="gtools hide"></div><div class="gspace hide"></div><div class="vhint hide"></div></div>' +
+      '<div class="view"><canvas id="giz"></canvas><div class="gtools hide"></div><div class="gspace hide"></div><div class="vhint hide"></div>' +
+        (ST.mode === 'monster' ? '<button class="mname nav"></button>' : '') + '</div>' +
       '<div class="side glass"></div>';
     screen.appendChild(st);
     els = { st, shelf: st.querySelector('.shelf'), top: st.querySelector('.top'), view: st.querySelector('.view'), side: st.querySelector('.side'), vhint: st.querySelector('.vhint'),
-      giz: st.querySelector('#giz'), gtools: st.querySelector('.gtools'), gspace: st.querySelector('.gspace') };
+      giz: st.querySelector('#giz'), gtools: st.querySelector('.gtools'), gspace: st.querySelector('.gspace'), mname: st.querySelector('.mname') };
     els.view.insertBefore(cv, els.giz);
     // on touch, not on click: a browser drops the click of a tap that comes right after a drag
     els.view.addEventListener('pointerdown', gizTap);
@@ -808,6 +818,8 @@
     els.side.addEventListener('click', sideClick);
     els.side.addEventListener('input', sideInput);
     els.side.addEventListener('pointerdown', sidePointer);
+    if (els.mname) els.mname.addEventListener('click', () => { sfx.click(); nameSheet(); });
+    showName();
     renderShelf(); renderSide(); updateTop();
     requestAnimationFrame(() => { if (E.ok) E.resize(); poke(); });
     navFirst();
@@ -1167,12 +1179,12 @@
       '<button class="go ghost nav" data-s="cancel">KEEP GOING</button></div>', (s) => {
       closeSheet();
       if (s === 'cancel') return;
-      pushUndo();
+      pushUndo(true);
       const keep = ST.undo.slice();
       startScene(ST.mode, s);
       ST.undo = keep; ST.redo.length = 0;
       ST.cam = defaultCam();
-      renderSide(); updateTop();
+      renderSide(); updateTop(); showName();
     });
   }
   // saved pictures: keep the angle you chose, but center and fill the frame with your clay
@@ -1208,12 +1220,58 @@
     redraw = true;
     return c;
   }
-  const shelf = MickleKeep.open(GAL_KEY, { picture: (e) => e.img, info: (e) => ({ mode: e.mode }) });
+  const shelf = MickleKeep.open(GAL_KEY, { picture: (e) => e.img, info: (e) => ({ mode: e.mode, title: e.name || '' }) });   // the Gallery's art.js and walk.html say the same
   let storing = false;
-  function saveSheet() {
+
+  // ---- the monster's name: on a tag in the studio, and on its label in the Gallery (shared/names.js keeps it nice)
+  function showName() {
+    if (!els.mname) return;
+    els.mname.innerHTML = svg('pencil') + '<span>' + (esc(ST.name) || 'NAME ME!') + '</span>';
+    els.mname.classList.toggle('none', !ST.name);
+  }
+  // saving: SAVE brought us here, so go on and save afterwards
+  function nameSheet(saving) {
+    openSheet('<h2>' + (saving ? 'WHAT IS ITS NAME?' : 'NAME YOUR MONSTER') + '</h2>' +
+      '<input class="namebox" type="text" maxlength="' + MickleNames.MAX + '" placeholder="TYPE A NAME" aria-label="Monster name" autocomplete="off" autocapitalize="words" autocorrect="off" spellcheck="false" enterkeyhint="done">' +
+      '<p class="nameno" role="status"></p>' +
+      '<div class="btns"><button class="go purple nav" data-s="pick">PICK ONE FOR ME</button><button class="go nav" data-s="ok">' + (saving ? 'SAVE' : 'DONE') + '</button></div>',
+      (s) => { if (s === 'pick') { box.value = MickleNames.surprise(); no.textContent = ''; } else done(); });
+    sheet.classList.add('naming');
+    const box = sheet.querySelector('.namebox'), no = sheet.querySelector('.nameno');
+    const blank = saving ? 'No name yet? You can leave it empty.' : '';
+    box.value = ST.name; no.textContent = blank;
+    box.addEventListener('input', () => { no.textContent = blank; });
+    // typing is typing: no shortcuts, no moving between the buttons
+    box.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') return;
+      e.stopPropagation();
+      if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); done(); }
+    });
+    if (!document.body.classList.contains('navmode')) box.focus();
+    function done() {
+      if (!MickleNames.ok(box.value)) { sfx.bloop(); no.textContent = "Let's pick a different name!"; box.select(); return; }
+      const name = MickleNames.clean(box.value), fresh = name !== ST.name;
+      box.blur(); closeSheet();
+      ST.name = name; showName(); saveNow();
+      if (saving) { saveSheet(true); return; }
+      if (fresh && ST.galId) rename(ST.galId, name);
+    }
+  }
+  // one that's already in MY CLAY gets its new name there right away; the clay itself waits for SAVE
+  function rename(id, name) {
+    if (storing) return;
+    storing = true;
+    const over = () => { storing = false; };
+    shelf.get(id).then((e) => e && shelf.save(Object.assign({}, e, { name, scene: Object.assign({}, e.scene, { name }) })))
+      .then((r) => { if (r === false) toast('This tablet is full, so the new name is not in MY CLAY yet.', 4000); }).then(over, over);
+  }
+
+  function saveSheet(asked) {
+    // a new monster is asked for its name once
+    if (ST.mode === 'monster' && !ST.name && !ST.galId && !asked) { nameSheet(true); return; }
     const c = picture(480, 270); if (!c) return;
     const img = c.toDataURL('image/jpeg', 0.85);
-    const entry = { id: ST.galId || Date.now(), at: Date.now(), mode: ST.mode, img, scene: serialize() };
+    const entry = { id: ST.galId || Date.now(), at: Date.now(), mode: ST.mode, name: ST.name, img, scene: serialize() };
     const toDevice = () => { const big = picture(1280, 720); if (big) saveToDevice(big.toDataURL('image/png')); };
     if (storing) return;
     storing = true;
@@ -1234,7 +1292,7 @@
     const img = entry.img;
     ST.galId = entry.id; saveNow();
     sfx.pop();
-    openSheet('<h2>' + (old ? 'YOUR CLAY IS UPDATED!' : 'SAVED TO MY CLAY!') + '</h2><img src="' + img + '" alt="">' +
+    openSheet('<h2>' + (old ? 'YOUR CLAY IS UPDATED!' : 'SAVED TO MY CLAY!') + '</h2><img src="' + img + '" alt="">' + (entry.name ? '<p class="called">' + esc(entry.name) + '</p>' : '') +
       '<div class="btns"><button class="go nav" data-s="ok">KEEP MAKING</button>' + (old ? '<button class="go orange nav" data-s="old">KEEP THE OLD ONE TOO</button>' : '') + '<button class="go blue nav" data-s="device">SAVE TO DEVICE</button><button class="go purple nav" data-s="gallery">MY CLAY</button><button class="go purple nav" data-s="seegallery">SEE GALLERY</button></div>', (s, b) => {
       if (s === 'seegallery') { closeSheet(); MickleGallery.open(); }
       else if (s === 'old') { b.remove(); shelf.saveOld(old).then((ok) => toast(ok ? 'Both are in MY CLAY!' : 'This tablet is full, so the old one could not be kept.', 3000)); }
@@ -1276,7 +1334,7 @@
       if (!wait.isConnected) return;
       if (!g.length) { wait.innerHTML = 'Nothing saved yet.<br>Press SAVE in SCULPT or MONSTER MAKER!'; return; }
       wait.outerHTML = '<div class="gal">' + g.map((x) => '<div class="gcard"><button class="nav" data-g="open" data-id="' + x.id + '" style="display:block;width:100%"><img src="' + x.thumb + '" alt="" loading="lazy" decoding="async"></button>' +
-        '<span class="tag">' + (x.mode === 'monster' ? 'MONSTER' : 'SCULPT') + '</span><button class="del nav" data-g="del" data-id="' + x.id + '" aria-label="Delete">&#10005;</button></div>').join('') + '</div>';
+        '<span class="tag">' + (x.mode === 'monster' ? 'MONSTER' : 'SCULPT') + '</span>' + (x.title ? '<span class="who">' + esc(x.title) + '</span>' : '') + '<button class="del nav" data-g="del" data-id="' + x.id + '" aria-label="Delete">&#10005;</button></div>').join('') + '</div>';
       MickleKeep.select({ gal: screen.querySelector('.gal'), item: '.gcard', idOf: (el) => el.querySelector('[data-id]').dataset.id, head: screen.querySelector('.gal-head'), host: screen.querySelector('.gal-scr'),
         chip: 'go blue nav', remove: shelf.remove, done: () => { if (ST.screen === 'gallery') goGallery(); },
         ask: (title, text, keep, gone, yes) => openSheet('<h2>' + title + '</h2><p>' + text + '</p><div class="btns"><button class="go nav" data-s="no">' + keep + '</button><button class="go red nav" data-s="yes">' + gone + '</button></div>',

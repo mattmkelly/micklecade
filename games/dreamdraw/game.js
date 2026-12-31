@@ -1234,6 +1234,7 @@
   }
   // tablets and phones get the share sheet (Save to Photos / Files); computers download it
   function saveFile(blob, name) {
+    if (blob.type === 'image/gif') MickleGallery.keep(blob, name);     // the sketchbook's copy doesn't move
     const file = typeof File === 'function' ? new File([blob], name, { type: blob.type }) : null;
     const touch = matchMedia && matchMedia('(pointer: coarse)').matches;
     if (touch && file && navigator.canShare && navigator.canShare({ files: [file] })) {

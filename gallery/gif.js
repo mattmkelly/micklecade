@@ -5,7 +5,9 @@
   const SPEEDS = [4, 6, 8, 10, 12, 24, 30, 60];      // DreamDraw's own list
   const known = new Map();       // address -> does it move?
 
-  const is = (item) => !item.movie && (item.type === 'image/gif' || /\.gif$/i.test(item.name || ''));
+  // DreamImation's animations (anims.js) go the same way: their address is anim: and the animation's id
+  const ANIM = /^anim:/;
+  const is = (item) => !item.movie && (!!item.anim || item.type === 'image/gif' || /\.gif$/i.test(item.name || ''));
   const bytes = (url) => fetch(url).then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
 
   // more than one frame? Hops from block to block without unpacking any picture
@@ -21,6 +23,7 @@
     return false;
   }
   function moves(url) {
+    if (ANIM.test(url)) return Promise.resolve(true);
     if (!known.has(url)) known.set(url, bytes(url).then(many).catch(() => { known.delete(url); return false; }));
     return known.get(url);
   }
@@ -28,6 +31,7 @@
   // Resolves with a player that is already going, or null when this WebView can't take a GIF apart.
   // changed() runs after each new frame, and when it stops or starts.
   async function open(url, changed) {
+    if (ANIM.test(url)) return drawn(await MickleAnims.open(url.slice(5)), changed);
     if (!window.ImageDecoder) return null;
     const dec = new ImageDecoder({ data: await bytes(url), type: 'image/gif' });
     await dec.tracks.ready;
@@ -59,6 +63,27 @@
     me.speed = () => { chosen = me.fps = SPEEDS.find((f) => f > me.fps) || SPEEDS[0]; if (me.playing) { me.pause(); me.play(); } changed(); };
     me.close = () => { me.playing = false; run++; clearTimeout(timer); dec.close(); };
     await me.play();                                                  // the first frame is on the canvas now
+    return me;
+  }
+
+  // the same player for one that's drawn frame by frame
+  function drawn(a, changed) {
+    if (!a) return null;
+    let next = 0, due = 0, timer = 0;
+    const me = { canvas: a.canvas, playing: false, fps: a.fps };
+    function step() {
+      a.draw(next);
+      next = (next + 1) % a.count;
+      const now = performance.now();
+      due = Math.max(now, due + 1000 / me.fps);
+      if (a.count > 1) timer = setTimeout(step, due - now);
+      changed();
+    }
+    me.play = () => { if (me.playing) return; me.playing = true; due = performance.now(); step(); };
+    me.pause = () => { if (!me.playing) return; me.playing = false; clearTimeout(timer); changed(); };
+    me.speed = () => { me.fps = SPEEDS.find((f) => f > me.fps) || SPEEDS[0]; if (me.playing) { me.pause(); me.play(); } changed(); };
+    me.close = () => { me.playing = false; clearTimeout(timer); };
+    me.play();
     return me;
   }
 

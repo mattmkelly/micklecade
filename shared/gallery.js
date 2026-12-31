@@ -5,6 +5,9 @@
 // (menu.js) then gets a GALLERY tile by itself.
 //   MickleGallery.open()     opens the Gallery (or, when this game was itself opened from it, goes back there)
 //   MickleGallery.isOpen()   true while it covers this game
+//   MickleGallery.keep(blob, name)  a movie, GIF or picture that goes to the device: puts a copy in the Gallery too,
+//                            because a website can't look through the device's files. -> promise: true once it's there.
+//                            In the MickleCade app the Gallery finds the file itself, so nothing is copied.
 //   window gets a 'micklegallery' event first: stop what's playing, or preventDefault() to stay (a movie
 //   being recorded can't wait). While the Gallery is open the game's drawing loop and sound stand still.
 // The launcher loads this too: when the game runs inside it, the Gallery opens in the launcher's page, so
@@ -45,6 +48,52 @@
     waiting.clear();
     go.forEach(function (fn) { global.requestAnimationFrame(fn); });
   }
+
+  // ---- in the game: a copy of a saved file for the Gallery (art.js reads the same shelf)
+  var kept = new WeakMap();
+  function script() {
+    return global.MickleKeep ? Promise.resolve() : new Promise(function (ok, fail) {
+      var s = document.createElement('script');
+      s.src = BASE + 'shared/keep.js?v=2'; s.onload = ok; s.onerror = fail;
+      document.head.appendChild(s);
+    });
+  }
+  // a small still: of a movie, a moment after it starts
+  function posterOf(blob) {
+    return new Promise(function (done) {
+      var movie = /^video\//.test(blob.type), url = URL.createObjectURL(blob), el = document.createElement(movie ? 'video' : 'img');
+      var end = function (pic) { clearTimeout(late); el.removeAttribute('src'); URL.revokeObjectURL(url); done(pic); };
+      var late = setTimeout(function () { end(''); }, 8000);
+      var draw = function () {
+        try {
+          var w = el.videoWidth || el.naturalWidth, h = el.videoHeight || el.naturalHeight, k = Math.min(1, 640 / w), c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
+          var x = c.getContext('2d');
+          x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.imageSmoothingQuality = 'high'; x.drawImage(el, 0, 0, c.width, c.height);
+          end(c.toDataURL('image/jpeg', 0.85));
+        } catch (e) { end(''); }
+      };
+      el.onerror = function () { end(''); };
+      if (movie) {
+        el.muted = true; el.playsInline = true; el.preload = 'auto';
+        el.onseeked = draw;
+        el.onloadeddata = function () { el.currentTime = isFinite(el.duration) ? Math.min(0.5, el.duration / 2) : 0.5; };
+      } else el.onload = draw;
+      el.src = url;
+    });
+  }
+  function keep(blob, name) {
+    if (global.MickleNative) return Promise.resolve(false);
+    if (!kept.has(blob)) {
+      var type = blob.type.split(';')[0], home = (/\/games\/([^/]+)\//.exec(global.location.pathname) || [])[1] || '';
+      kept.set(blob, Promise.all([script(), posterOf(blob)]).then(function (r) {
+        return MickleKeep.open('saved.files', { picture: function (e) { return e.img; } })
+          .save({ at: Date.now(), name: name, home: home.replace(/-/g, ' ').toUpperCase(), type: type, file: blob, img: r[1] || BLANK });
+      }).then(Boolean, function () { return false; }).then(function (ok) { if (!ok) kept.delete(blob); return ok; }));
+    }
+    return kept.get(blob);
+  }
+  var BLANK = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#2a1f55"/></svg>');
 
   // ---- in the page on top: the Gallery over the game
   var frame = null, step = 0, after = null, focusBack = null, under = null, handed = '';
@@ -112,7 +161,7 @@
     return self;
   }
   var self = global.MickleGallery = {
-    open: function () { host().show(); }, isOpen: function () { return still; },
+    open: function () { host().show(); }, isOpen: function () { return still; }, keep: keep,
     show: show, paint: paint, hold: hold, release: release,
   };
 })(window);

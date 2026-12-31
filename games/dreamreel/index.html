@@ -202,7 +202,9 @@
   #time small { color: #8d86a6; font-size: 0.7em; }
   .grow { flex: 1; }
   #exportBtn { min-width: 15em !important; background: linear-gradient(#ff7ad9, #d63fb0) !important; color: #fff !important; }
-  /* upright phone: all seven buttons share one row, the time sits in a thin line under them */
+  #bar .file { color: #ffcf5a; }
+  .brk { display: none; }
+  /* upright phone: the editing buttons share one row; NEW, SAVE, LOAD and the time sit under them */
   #ui.tall #bar { flex-wrap: wrap; justify-content: center; padding: 0.4em 0 0; gap: 0.6em 0.6em; }
   #ui.tall #bar .grow { display: none; }
   #ui.tall #bar .tb { flex: 1 1 0; min-width: 0 !important; height: 8.6em; padding: 0 0.2em; border-radius: 1.2em; }
@@ -210,7 +212,11 @@
   #ui.tall #bar .tb span { font-size: 1.45em; letter-spacing: 0.04em; line-height: 1.05; text-align: center; }
   #ui.tall #playBtn { flex-grow: 1.25; }
   #ui.tall #exportBtn { flex-grow: 1.35; }
-  #ui.tall #time { order: 10; flex-basis: 100%; font-size: 2.1em; min-width: 0; padding: 0; background: none; box-shadow: none; line-height: 1.2; }
+  #ui.tall .brk { display: block; order: 9; flex-basis: 100%; height: 0; margin-top: -0.6em; }
+  #ui.tall #bar .file { order: 10; flex-direction: row; gap: 0.6em; height: 6em; }
+  #ui.tall #bar .file svg { width: 3em; height: 3em; }
+  #ui.tall #bar .file span { font-size: 1.8em; }
+  #ui.tall #time { order: 11; flex: 1.2 1 0; font-size: 2.1em; min-width: 0; padding: 0; background: none; box-shadow: none; line-height: 1.2; }
 
   /* timeline */
   #tlBox { grid-area: tl; position: relative; border-radius: 1.4em; overflow: hidden; background: #110f18; box-shadow: inset 0 0.3em 0.8em #000; }
@@ -237,6 +243,19 @@
   .bar2 b { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff7ad9, #ffcf5a); border-radius: 2em; }
   #sheetBox .btnRow { justify-content: center; }
   #sheetBox .big { font-size: 2.8em; }
+
+  /* naming a movie, and the saved ones */
+  .nameBox { width: 20em; max-width: 100%; font: bold 3.2em 'Trebuchet MS', sans-serif !important; padding: 0.4em 0.6em; border-radius: 0.5em; border: 0.1em solid #5d5672;
+    background: #0f0d15; color: #fff; text-align: center; -webkit-user-select: text; user-select: text; }
+  .nameBox:focus { outline: none; border-color: #ffcf5a; }
+  .movies { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(max(28em, 130px), 1fr)); gap: 1.6em; }
+  .movie { position: relative; border-radius: 1.4em; overflow: hidden; background: #3a3350; }
+  .movie.on { box-shadow: 0 0 0 0.5em #ffcf5a; }
+  .movie .pick { display: flex; flex-direction: column; width: 100%; height: 100%; padding: 0 0 1em; border: 0; background: none; color: inherit; font-family: inherit; cursor: pointer; }
+  .movie img { width: 100%; aspect-ratio: 16 / 9; background: #000; display: block; }
+  .movie b { font-size: 2.3em; padding: 0.4em 0.4em 0; overflow-wrap: anywhere; }
+  .movie span { font-size: 1.9em; padding-top: 0.2em; color: #c9c2de; }
+  .movie .x { position: absolute; right: 0; top: 0; width: max(2em, 44px); height: max(2em, 44px); font-size: 3em !important; padding: 0; border: 0; border-radius: 0 0 0 0.45em; background: rgba(20, 16, 30, 0.85); color: #fff; cursor: pointer; font-family: inherit; font-weight: bold; }
 
   #media { position: fixed; left: 0; top: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0; pointer-events: none; }
   #media video { width: 2px; height: 2px; }
@@ -280,6 +299,11 @@
         </div>
         <div id="insp" class="panel"></div>
         <div id="bar">
+          <button class="tb file" id="newBtn" aria-label="New movie"><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M12.5 11v6M9.5 14h6"/></svg><span>NEW</span></button>
+          <button class="tb file" id="saveBtn" aria-label="Save this movie"><svg viewBox="0 0 24 24"><path d="M4 4h13l3 3v13H4z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/></svg><span>SAVE</span></button>
+          <button class="tb file" id="loadBtn" aria-label="Load a saved movie"><svg viewBox="0 0 24 24"><path d="M3 19V5h6l2 3h10v11z"/></svg><span>LOAD</span></button>
+          <div class="grow"></div>
+          <i class="brk"></i>
           <button class="tb" id="undoBtn" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg><span>UNDO</span></button>
           <button class="tb" id="homeBtn" aria-label="Go to start"><svg viewBox="0 0 24 24"><path d="M6 5v14"/><path d="M19 5l-9 7 9 7z"/></svg><span>START</span></button>
           <button class="tb" id="playBtn" aria-label="Play"><svg viewBox="0 0 24 24" id="playIcon"><path d="M7 4l14 8-14 8z"/></svg><span id="playLbl">PLAY</span></button>
@@ -323,16 +347,18 @@
       <span>Drag a picked clip's yellow ends to make it shorter. Drag a picked clip to move it.</span>
       <span>SNIP cuts a clip in two at the line. WORDS adds a title you can drag around the picture.</span>
       <span>GREEN SCREEN: put a clip ON TOP, switch GREEN SCREEN on, then tap the green in the picture.</span>
+      <span>SAVE keeps the movie you're making so you can change it later. LOAD opens a saved one. NEW starts a fresh one.</span>
       <span>MAKE MOVIE plays it through once and saves it as a video file.</span>
       <span>Keys: Space play, S snip, T words, Delete, Ctrl+Z undo, arrows step.</span>
     </div>
   </div>
   <div id="media"></div>
   <script src="../../shared/gallery.js"></script>
+  <script src="../../shared/mp4.js"></script>
   <script src="../../shared/fullscreen.js"></script>
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/menu.js?v=2" data-at="0,0" data-portrait="fill"></script>
   <script src="backgrounds.js?v=10"></script>
-  <script src="game.js?v=13"></script>
+  <script src="game.js?v=15"></script>
 </body>
 </html>

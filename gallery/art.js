@@ -2,12 +2,14 @@
 // themselves in shared/keep.js and, in the MickleCade app, the files saved on the tablet. A website can't look
 // through those, so there only the games' own art shows. (window.MickleNative is there only in the app, which
 // also serves the files, under /_saved/.) A picture that is in both places shows once.
-//   MickleArt.list()   -> promise of items, newest first: { key, name, type, time, movie, clay, home, real, what }
+//   MickleArt.list()   -> promise of items, newest first: { key, name, type, time, movie, clay, home, real, what, called }
 //                         home: the game that keeps it, if one does. real: what it is there ('painting', 'sculpture'...),
 //                         so deleting it deletes that too. what: the word for it on the Gallery page. clay: a picture of a DreamClay sculpture
+//                         called: the name a kid gave their monster, if they did
 //   MickleArt.small(i) -> address of a small copy
 //   MickleArt.full(i)  -> promise of the address of the whole thing. DreamDraw's drawings are see-through, so
 //                         they come on paper; full(i, true) leaves the paper out, for PAINT ON IT
+//   MickleArt.file(i)  -> address of a movie's or GIF's file
 //   MickleArt.paint(address) -> opens a copy of that picture in DreamCanvas
 //   MickleArt.remove(i)-> promise: true once it's gone, from the tablet and from the game
 (function () {
@@ -21,16 +23,39 @@
       info: (e) => ({ name: e.name, moves: e.anim ? (e.anim.frames || e.anim.imgs || []).length : 0 }) },
     { home: 'DOODLEPHONE', real: 'book', key: 'doodlePhone.books', pic: firstPic,
       info: (b) => ({ title: b.pages[0] && b.pages[0].type === 'words' ? b.pages[0].text : b.starter + "'s book", starter: b.starter, n: b.pages.length }) },
-    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode }), clay: true },
+    { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode, title: e.name || '' }), clay: true },
     // photos these two take, kept only for the Gallery. The file's name has the photo's time in it
     { home: 'DREAMSCAPE', real: 'photo', only: true, key: 'dreamscape.photos', file: /^dreamscape-(\d{13})\./i, pic: (e) => e.img },
     { home: 'COZY COVE', real: 'photo', only: true, key: 'cozyCove.photos', file: /^cozy-cove-(\d{13})\./i, pic: (e) => e.img, info: (e) => ({ title: e.title }) }
   ];
   GAMES.forEach((g) => { g.shelf = MickleKeep.open(g.key, { picture: g.pic, info: g.info, paper: g.paper }); });
 
+  // Movies, GIFs and pictures the website's games gave the Gallery a copy of when they were saved to the device
+  // (MickleGallery.keep in shared/gallery.js). Each item's url is the file itself
+  const FILES = { shelf: MickleKeep.open('saved.files', { picture: (e) => e.img }) };
+  const urls = new Map();
+  async function copies() {
+    const cards = await FILES.shelf.list();
+    const l = await Promise.all(cards.map(async (c) => {
+      const e = await FILES.shelf.get(c.id);
+      if (!e || !(e.file instanceof Blob)) return null;
+      if (!urls.has(c.id)) urls.set(c.id, URL.createObjectURL(e.file));
+      return { key: 'saved.files/' + c.id, id: c.id, game: FILES, home: e.home, clay: false, name: e.name, type: e.type, time: +c.at || 0,
+        movie: /^video\//.test(e.type), thumb: c.thumb, url: urls.get(c.id) };
+    }));
+    return l.filter(Boolean);
+  }
+
+  // DreamImation's animations (anims.js), as it keeps them for itself. gif.js plays them
+  const ANIMS = { real: 'animation', shelf: { remove: (id) => MickleAnims.remove(id) } };
+  const anims = async () => (await MickleAnims.list()).map((m) => ({ key: 'dreamImation/' + m.id, id: m.id, game: ANIMS, home: 'DREAMIMATION', clay: false,
+    name: m.name || 'ANIMATION', type: '', time: +m.date || 0, movie: false, anim: true, moves: true, thumb: m.thumb, url: 'anim:' + m.id }));
+  const firstFrame = (i) => MickleAnims.open(i.id).then((a) => { a.draw(0); return a.canvas.toDataURL('image/png'); }).catch(() => i.thumb);
+
   const link = (size, i) => '/_saved/' + size + '/' + i.key + '?t=' + i.time;
   const small = (i) => i.thumb || (i.twin ? i.twin.thumb : link('small', i));
-  const whole = (i) => (i.thumb ? i.game.shelf.get(i.id).then((e) => (e && i.game.pic(e)) || i.thumb) : Promise.resolve(link('full', i)));
+  const file = (i) => i.url || link('full', i);
+  const whole = (i) => (i.anim ? firstFrame(i) : i.url ? Promise.resolve(i.url) : i.thumb ? i.game.shelf.get(i.id).then((e) => (e && i.game.pic(e)) || i.thumb) : Promise.resolve(link('full', i)));
   function full(i, bare) {
     const g = i.game || GAMES.find((g) => g.file && g.file.test(i.name || ''));
     return bare || i.movie || !g || !g.paper ? whole(i) : whole(i).then((u) => new Promise((done) => {
@@ -116,13 +141,14 @@
     const shelves = await Promise.all(GAMES.map((g) => g.shelf.list().catch(() => []).then((l) => l.filter((c) => c.thumb).map((c) => ({
       key: g.key + '/' + c.id, id: c.id, game: g, home: g.home, clay: !!g.clay, name: c.title || g.home, type: 'image/jpeg',
       time: +c.at || 0, movie: false, thumb: c.thumb })))));
-    const kept = await twins(files, [].concat(...shelves));
+    const kept = (await twins(files, [].concat(...shelves))).concat(await copies().catch(() => []), await anims().catch(() => []));
     files.forEach((f) => { if (f.twin) { f.home = f.twin.home; f.clay = f.twin.clay; } });
     files.concat(kept).forEach((i) => { 
       const g = i.game || (i.twin && i.twin.game), by = g || GAMES.find((g) => g.file && g.file.test(i.name || ''));
-      i.real = g && !g.only ? g.real : '';
-      i.what = i.real || (by && !i.movie ? (by.clay ? 'sculpture photo' : by.real) : '');       // a painting is a painting, also an earlier version that's only on the tablet
+      i.real = g && g.real && !g.only ? g.real : '';
+      i.what = i.real || (by && !i.movie ? (by.clay ? 'sculpture photo' : by.real) || '' : '');       // a painting is a painting, also an earlier version that's only on the tablet
     });
+    files.concat(kept).forEach((i) => { const k = i.twin || i; i.called = k.game && k.clay && k.name !== k.home ? k.name : ''; });
     return files.filter((f) => !f.extra).concat(kept).sort((a, b) => b.time - a.time);
   }
   async function remove(i) {
@@ -141,5 +167,5 @@
     location.replace('../games/dreamcanvas/index.html?picture=handed');
   }
 
-  window.MickleArt = { list, small, full, remove, paint };
+  window.MickleArt = { list, small, full, file, remove, paint };
 })();
