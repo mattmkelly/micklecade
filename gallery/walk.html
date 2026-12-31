@@ -71,9 +71,11 @@
   #bar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; }
   #speed, #loop, #sit, #pick { white-space: nowrap; }
   #loop[aria-pressed="true"] { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; }
-  #snacks { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; gap: 10px; }
-  #snacks[hidden] { display: none; }
-  #snacks button { white-space: nowrap; }
+  #snacks, #goods { position: fixed; left: 50%; bottom: 104px; transform: translateX(-50%); display: flex; gap: 10px; }
+  #snacks button, #goods button { white-space: nowrap; }
+  #goods b { color: #ffd23f; }
+  #work { position: fixed; left: 50%; top: 14px; transform: translateX(-50%); background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; white-space: nowrap; }
+  #bar.working .turn { display: none; }
   #bite { background: #ffd23f; color: #2a0f5a; border-color: #ffd23f; white-space: nowrap; min-width: 110px; }
   #talk { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
   #talk p { position: absolute; left: 0; top: 0; margin: 0; padding: 8px 16px; border-radius: 18px; background: #fff; color: #3b2c60; font-weight: 800; font-size: 1.1rem; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,.3); transition: opacity .2s; }
@@ -82,10 +84,10 @@
   #about { min-width: 190px; padding: 10px 18px; border-radius: 14px; background: rgba(18,11,40,.78); text-align: center; }
   #about b { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #ffd23f; }
   #sorry { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center; background: #26157a; font-size: 1.2rem; }
-  @media (max-width: 1080px) { #bar.high { bottom: 190px; } #snacks { bottom: 272px; } }
+  @media (max-width: 1080px) { #bar.high { bottom: 190px; } #snacks, #goods { bottom: 272px; } }
   @media (max-width: 1080px) { #bar.snacking .turn { display: none; } }
-  @media (min-width: 760px) { #bar.high.snacking { bottom: 22px; } #bar.snacking ~ #snacks { bottom: 104px; } }
-  @media (max-width: 700px) { #snacks { flex-wrap: wrap; justify-content: center; width: calc(100vw - 24px); } }
+  @media (min-width: 760px) { #bar.high.snacking, #bar.high.working { bottom: 22px; } #bar.snacking ~ #snacks, #bar.working ~ #goods { bottom: 104px; } }
+  @media (max-width: 700px) { #work { top: 78px; } #snacks, #goods { flex-wrap: wrap; justify-content: center; width: calc(100vw - 24px); } }
   @media (max-width: 860px) {
     .floor > p { font-size: .8rem; }
     #hint { bottom: 190px; max-width: calc(100vw - 32px); }
@@ -102,6 +104,8 @@
   <div id="hint">Yellow stick: walk. Blue stick: look around.<br>Tap any art to go and see it!</div>
   <div id="bar" class="high" hidden><button id="prev" class="turn" type="button" aria-label="Before">&#8249;</button><div id="about" role="status"><b></b><span></span></div><button id="speed" type="button" hidden></button><button id="loop" type="button" aria-pressed="false" hidden>LOOP</button><button id="sit" type="button" hidden>SIT DOWN</button><button id="bite" type="button" hidden>BITE!</button><button id="pick" type="button" hidden>MOVIES</button><button id="paint" type="button" hidden>PAINT ON IT</button><button id="next" class="turn" type="button" aria-label="Next">&#8250;</button></div>
   <div id="snacks" role="group" aria-label="Snacks" hidden></div>
+  <div id="goods" role="group" aria-label="Give the visitor" hidden></div>
+  <button id="work" type="button" hidden></button>
   <div id="fade"></div>
   <div id="map" role="dialog" aria-label="Map" hidden>
     <header><h1>MAP</h1><p>Tap a room or any art to go there</p><button id="shut" type="button">CLOSE</button></header>
@@ -352,6 +356,8 @@
     atrium: (s, z0, z1, light) => tiles(s, z0, z1, 1.5, '#f4eee2', '#dccfb9', light),
     hall: (s, z0, z1, light) => tiles(s, z0, z1, 1, '#f4eee2', '#cdd6cf', light),
     cafe: (s, z0, z1, light) => tiles(s, z0, z1, 1, '#fff6e6', '#c98f73', light),
+    shop: (s, z0, z1, light) => tiles(s, z0, z1, 1, '#f6faf5', '#b9d8cc', light),
+    entry: (s, z0, z1, light) => tiles(s, z0, z1, 1.5, '#f7f1e4', '#d9c7a6', light),
     cinema: (s, z0, z1) => s.sheet([-WIDE / 2, 0, z0], [WIDE, 0, 0], [0, 0, z1 - z0], 8, 8, (a, b) => mix(colour('#3d1422'), colour('#7c2b3d'), b * 0.7 + 0.3 * Math.sin(a * Math.PI))),
     garden: (s, z0, z1) => {
       const g0 = colour('#5f9a45'), g1 = colour('#93c768');
@@ -405,9 +411,74 @@
     sky.scale.set(48, 48, 1); sky.rotation.x = Math.PI / 2; sky.position.set(0, top + 4, -LONG / 2); g.add(sky);
   }
   const TABLES = [[-2.4, 4.55], [-2.4, 8.45], [2.2, 7.4]];          // in the café: x, and how far down the room
-  const COUNTER = [3.2, 4.2, 5.2, 6.2];                             // and the snacks on the counter
+  const COUNTER = [2.8, 3.42, 6.0, 6.62];                            // and the snacks on the counter
   const stoolAt = (i, j) => { const [x, k] = TABLES[i], a = j * 2.09 + i; return { x: x + Math.cos(a) * 0.92, k: k - Math.sin(a) * 0.92 }; };
+  const till = (s, z) => {                                          // on the counter, its back to the visitors
+    s.box(4.2, 1.08, z - 0.12, 4.52, 1.17, z + 0.12, colour('#4a7fb5')); s.box(4.2, 1.17, z - 0.12, 4.31, 1.28, z + 0.12, colour('#3a6796'));
+    s.box(4.305, 1.19, z - 0.085, 4.33, 1.26, z + 0.085, colour('#bff0c8')); s.box(4.39, 1.17, z - 0.08, 4.49, 1.19, z + 0.08, colour('#f7f3ea'));
+  };
+  // what the gift shop sells, and the tickets, each standing where it's put
+  const GIFTS = [
+    { name: 'POSTCARD', price: 1, make: (s) => {
+      s.box(-0.012, 0, -0.13, 0.012, 0.18, 0.13, colour('#ffffff'));
+      [-0.03, 0.03].forEach((x) => { s.quad([[x, 0.02, -0.11], [x, 0.02, 0.11], [x, 0.09, 0.11], [x, 0.09, -0.11]], colour('#7ecb52')); s.quad([[x, 0.09, -0.11], [x, 0.09, 0.11], [x, 0.16, 0.11], [x, 0.16, -0.11]], colour('#8fd6ee')); });
+    } },
+    { name: 'BALLOON', price: 2, make: (s) => {
+      tube(s, 0, 0, 0.05, 0.03, 0, 0.04, '#ffd23f', 10); s.box(-0.004, 0.04, -0.004, 0.004, 0.42, 0.004, colour('#8a7a6a')); ball(s, 0, 0.56, 0, 0.15, '#e63946'); tube(s, 0, 0, 0.03, 0.005, 0.395, 0.425, '#b3283f', 8);
+    } },
+    { name: 'TOY MONSTER', price: 3, make: (s) => {
+      ball(s, 0, 0.13, 0, 0.125, '#8a5bd0'); ball(s, 0, 0.27, 0, 0.085, '#a57be6');
+      [-1, 1].forEach((e) => { ball(s, -0.075, 0.29, e * 0.036, 0.03, '#ffffff'); ball(s, -0.1, 0.29, e * 0.036, 0.013, '#231a33'); tube(s, 0, e * 0.05, 0.022, 0.002, 0.34, 0.4, '#ffd23f', 7); ball(s, -0.06, 0.03, e * 0.08, 0.04, '#6b41b3'); ball(s, -0.03, 0.17, e * 0.125, 0.036, '#a57be6'); });
+    } },
+    { name: 'PAINT SET', price: 4, make: (s) => {
+      s.box(-0.1, 0, -0.17, 0.1, 0.035, 0.17, colour('#c98a4b'));
+      ['#e63946', '#ff9f1c', '#ffd23f', '#5fbf5f', '#4a90e2', '#a66bd6'].forEach((c, i) => tube(s, i % 2 ? 0.045 : -0.045, -0.11 + (i >> 1) * 0.11, 0.034, 0.034, 0.035, 0.055, c, 10));
+      s.box(-0.115, 0.035, -0.12, -0.095, 0.055, 0.14, colour('#4a3a34'));
+    } }
+  ];
+  const TICKETS = [1, 2, 3].map((n) => ({ name: n + (n > 1 ? ' TICKETS' : ' TICKET'), price: n, make: (s) => {
+    for (let k = 0; k < n; k++) {
+      const z = (k - (n - 1) / 2) * 0.21, x = k * 0.03;
+      s.box(x - 0.008, 0, z - 0.09, x + 0.008, 0.12, z + 0.09, colour('#ffd23f'));
+      [-0.025, 0.025].forEach((d) => s.quad([[x + d, 0.035, z - 0.06], [x + d, 0.035, z + 0.06], [x + d, 0.085, z + 0.06], [x + d, 0.085, z - 0.06]], colour('#c62848')));
+    }
+  } }));
   const DECOR = {
+    shop: (s, d, z, g) => {
+      const put = (item, x, k, y, size, turn = 0) => { const one = new Shape(); GIFTS[item].make(one); s.take(one, Math.cos(turn), Math.sin(turn), x, z - k, y, size); };
+      s.box(3.9, 0, z - 6.8, 4.8, 1.0, z - 2.6, colour('#2f7c86')); s.box(3.8, 1.0, z - 6.9, 4.9, 1.08, z - 2.5, colour('#fbf6ec')); blob(d, 4.3, z - 4.7, 1.2, 2.9);
+      till(s, z - 5.3); COUNTER.forEach((k, i) => put(i, 4.2, k, 1.08, 1.15));
+      [1.35, 2.05].forEach((y, j) => {                              // shelves behind the counter
+        s.box(5.95, y - 0.05, z - 6.8, WIDE / 2 - 0.02, y, z - 2.6, colour('#a9713f'));
+        for (let n = 0; n < 7; n++) put([[2, 3, 0], [0, 2, 3]][j][n % 3], 6.1, 3 + n * 0.57, y, 1);
+      });
+      board(g, 3.4, 0.62, WIDE / 2 - 0.03, 3.0, z - 4.7, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#7d4b8c'; x.fillRect(0, 0, w, h); x.fillStyle = '#ffd23f'; x.textAlign = 'center'; x.font = '800 74px ' + FONT; x.fillText('GIFT SHOP', w / 2, h / 2 + 26); });
+      [4.55, 8.45].forEach((k, j) => {                              // tables of toys, and a bunch of balloons
+        tube(s, -2.4, z - k, 0.62, 0.62, 0, 0.6, ['#f2b84b', '#e8748f'][j], 24); tube(s, -2.4, z - k, 0.7, 0.7, 0.6, 0.66, '#fbf6ec', 24); tube(s, -2.4, z - k, 0.36, 0.36, 0.66, 0.86, '#fbf6ec', 20);
+        blob(d, -2.4, z - k, 1.2, 1.2);
+        for (let n = 0; n < 7; n++) { const a = n / 7 * 2 * Math.PI; put(j ? [0, 3][n % 2] : 2, -2.4 + Math.cos(a) * 0.53, k - Math.sin(a) * 0.53, 0.66, 0.85, a + Math.PI); }
+        for (let n = 0; n < 5; n++) { const a = n * 1.26, x = -2.4 + Math.cos(a) * 0.2, u = z - k + Math.sin(a) * 0.2, y = 1.75 + (n % 2) * 0.24; s.box(x - 0.005, 0.86, u - 0.005, x + 0.005, y, u + 0.005, colour('#8a7a6a')); ball(s, x, y + 0.13, u, 0.17, ['#e63946', '#4a90e2', '#ffd23f', '#5fbf5f', '#f28aa8'][n]); }
+      });
+    },
+    entry: (s, d, z, g) => {
+      const far = z - LONG + THICK / 2, wood = colour('#8a4a2f'), gold = colour('#e3b04b');
+      s.box(3.9, 0, z - 4.6, 4.8, 1.0, z - 2, colour('#7d4b8c')); s.box(3.8, 1.0, z - 4.7, 4.9, 1.08, z - 1.9, colour('#fbf6ec')); blob(d, 4.3, z - 3.3, 1.2, 1.9);
+      till(s, z - 3.9); tube(s, 4.25, z - 2.35, 0.13, 0.13, 1.08, 1.24, '#ffd23f', 16); tube(s, 4.25, z - 2.35, 0.05, 0.05, 1.24, 1.26, '#c62848', 10);      // the roll of tickets
+      board(g, 2.4, 0.9, WIDE / 2 - 0.03, 2.75, z - 3.2, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#7d4b8c'; x.fillRect(0, 0, w, h); x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.font = '800 78px ' + FONT; x.fillText('TICKETS $1', w / 2, h / 2 + 28); });
+      board(g, 1.9, 0.5, 3.87, 0.55, z - 3.3, -Math.PI / 2, (x, w, h) => { x.fillStyle = '#ffe9b8'; x.font = '800 80px ' + FONT; x.textAlign = 'center'; x.fillText('WELCOME', w / 2, h / 2 + 28); });
+      // the front doors, with daylight in the glass
+      s.box(-1.75, 0, far, 1.75, 3.35, far + 0.08, colour('#fbf6ec'));
+      [-1, 1].forEach((e) => {
+        const a = e > 0 ? 0.03 : -1.5, b = a + 1.47;
+        s.box(a, 0.02, far + 0.08, b, 2.55, far + 0.14, wood); s.quad([[a + 0.2, 0.9, far + 0.17], [b - 0.2, 0.9, far + 0.17], [b - 0.2, 2.35, far + 0.17], [a + 0.2, 2.35, far + 0.17]], [colour('#cfe6c0'), colour('#cfe6c0'), colour('#a9dcf6'), colour('#a9dcf6')]);
+        s.box(e * 0.12 - 0.025, 1.0, far + 0.14, e * 0.12 + 0.025, 1.5, far + 0.22, gold);
+      });
+      s.quad([[-1.5, 2.65, far + 0.12], [1.5, 2.65, far + 0.12], [1.5, 3.2, far + 0.12], [-1.5, 3.2, far + 0.12]], [colour('#bfe6f8'), colour('#bfe6f8'), colour('#8fd0f5'), colour('#8fd0f5')]);
+      s.box(-0.03, 2.65, far + 0.1, 0.03, 3.2, far + 0.16, colour('#fbf6ec'));
+      s.quad([[-1.1, 0.03, z - 0.3], [1.1, 0.03, z - 0.3], [1.1, 0.03, far + 0.3], [-1.1, 0.03, far + 0.3]], colour('#b3283f'));      // a red carpet, all the way in
+      [-1.1, 1.0].forEach((x) => s.quad([[x, 0.05, z - 0.3], [x + 0.1, 0.05, z - 0.3], [x + 0.1, 0.05, far + 0.3], [x, 0.05, far + 0.3]], gold));
+      [-4.9, 4.9].forEach((x) => tree(s, d, x, z - 12.05, 2.4, true));
+    },
     atrium: (s, d, z, g) => {
       // the fountain
       const m = z - 6.5;
@@ -422,11 +493,6 @@
       }
       blob(d, 0, m, 1.9, 1.9);
       [[-4.9, 0.95], [-4.9, 12.05]].forEach(([x, k]) => tree(s, d, x, z - k, 3.2, true));
-      // the welcome desk
-      s.box(3.1, 0, z - 1.5, 5, 1.0, z - 0.8, colour('#8a5a3a')); s.box(3, 1.0, z - 1.6, 5.1, 1.08, z - 0.7, colour('#fbf6ec'));
-      blob(d, 4.05, z - 1.15, 1.7, 1);
-      board(g, 1.6, 0.4, 4.05, 0.55, z - 1.53, Math.PI, (x, w, h) => { x.fillStyle = '#ffe9b8'; x.font = '800 78px ' + FONT; x.textAlign = 'center'; x.fillText('WELCOME', w / 2, 92); });
-      ball(s, 3.45, 1.2, z - 1.15, 0.13, '#e63946'); ball(s, 3.6, 1.18, z - 1.3, 0.11, '#ffd23f'); tube(s, 3.5, z - 1.2, 0.06, 0.09, 1.08, 1.2, '#4a7fb5', 8);
       // banners
       [['#c4624f', 3.2], ['#d08f36', 9.8]].forEach(([c, k], i) => [-1, 1].forEach((e) => {
         const x = e * (WIDE / 2 - 0.1), a = colour(i ? c : e > 0 ? '#4a7fb5' : c), b = a.map((v) => v * 0.78), y = 6.7;
@@ -464,10 +530,11 @@
         blob(d, x, z - k, 1.6, 1.6);
         s.box(x - 0.01, 2.75, z - k - 0.01, x + 0.01, 4.4, z - k + 0.01, colour('#3a2a26')); tube(s, x, z - k, 0.34, 0.08, 2.5, 2.8, '#ffd23f', 16);
       });
+      till(s, z - 5.3);
       // the counter, with a stand for each snack. The food itself, here and on the tables, is laid by setTables
       s.box(3.9, 0, z - 6.8, 4.8, 1.0, z - 2.6, colour('#7a4a34')); s.box(3.8, 1.0, z - 6.9, 4.9, 1.08, z - 2.5, colour('#fbf6ec'));
       blob(d, 4.3, z - 4.7, 1.2, 2.9);
-      COUNTER.forEach((k) => { tube(s, 4.3, z - k, 0.12, 0.05, 1.08, 1.24, '#ffffff', 12); tube(s, 4.3, z - k, 0.36, 0.36, 1.24, 1.26, '#ffffff', 18); });
+      COUNTER.forEach((k) => { tube(s, 4.2, z - k, 0.12, 0.05, 1.08, 1.18, '#ffffff', 12); tube(s, 4.2, z - k, 0.29, 0.29, 1.18, 1.2, '#ffffff', 18); });
       board(g, 3.4, 1.7, WIDE / 2 - 0.03, 2.65, z - 4.7, -Math.PI / 2, (x, w, h) => {
         x.fillStyle = '#6b4530'; x.fillRect(0, 0, w, h); x.fillStyle = '#27382f'; x.fillRect(12, 12, w - 24, h - 24);
         x.textAlign = 'center'; x.fillStyle = '#ffd23f'; x.font = '800 46px ' + FONT; x.fillText('CAF\u00c9', w / 2, 66);
@@ -493,10 +560,12 @@
   };
   // what you can't walk through: round things [x, along, radius] and square ones [x0, x1, along0, along1]
   const SOLID = {
-    atrium: { round: [[0, 6.5, 1.3], [-4.9, 0.95, 0.5], [-4.9, 12.05, 0.5]], square: [[3, 5.1, 0.7, 1.6]] },
+    atrium: { round: [[0, 6.5, 1.3], [-4.9, 0.95, 0.5], [-4.9, 12.05, 0.5]], square: [] },
     hall: { round: [[0, 6.5, 1.15]], square: [] },
     garden: { round: [[-5, 1.5, 0.2], [5, 1.7, 0.2], [-5, 11.7, 0.2], [5, 11.5, 0.2]], square: [[-5.9, -5.3, 5.4, 7.6], [5.3, 5.9, 5.4, 7.6]] },
     cafe: { round: [[-2.4, 4.55, 1], [-2.4, 8.45, 1], [2.2, 7.4, 1]], square: [[3.8, 4.9, 2.5, 6.9]] },
+    shop: { round: [[-2.4, 4.55, 0.75], [-2.4, 8.45, 0.75]], square: [[3.8, 4.9, 2.5, 6.9]] },
+    entry: { round: [[-4.9, 12.05, 0.5], [4.9, 12.05, 0.5]], square: [[3.8, 4.9, 1.9, 4.7]] },
     cinema: { round: [], square: [[-4.7, -1.05, 3.8, 8.2], [1.05, 4.7, 3.8, 8.2]] }
   };
 
@@ -508,6 +577,8 @@
     hall: { high: 4.4, roof: 1.6, plan: '#e4e2d6' },
     garden: { high: 4.4, roof: 'sky', walls: '#e9dcc2', plan: GRASS, name: 'GARDEN' },
     cafe: { high: 4.4, roof: 1.2, walls: '#e6a07c', plan: '#efe3d0', name: 'CAF\u00c9' },
+    shop: { high: 4.4, roof: 1.2, walls: '#8fc4b4', plan: '#dcebe2', name: 'GIFT SHOP' },
+    entry: { high: 4.4, roof: 1.6, walls: '#e6d3b4', plan: '#e4dccb', name: 'ENTRANCE' },
     cinema: { high: 4.4, roof: 0, walls: '#3b2144', plan: '#7c2b3d', name: 'CINEMA' }
   };
   function liftDoors(s, z, g, R) {
@@ -620,9 +691,10 @@
     else if (R.kind !== 'garden') {
       const off = (side) => door(side) ? [-3.9, 3.9] : [-3.9, 0, 3.9], mid = -LONG / 2;
       off('W').forEach((k) => add(at(-X, mid - k, Math.PI / 2), k ? 3 : 1));
-      off('N').forEach((k) => add(k ? at(k, end, 0) : at(0, end, 0, 3.7, 2.3), k ? 2 : 0));
-      off('E').reverse().forEach((k) => { if (R.kind !== 'cafe' || k === 3.9) add(at(X, mid - k, -Math.PI / 2), k ? 3 : 1); });      // the café's counter is on that side
-      off('S').reverse().forEach((k) => add(at(k, near, Math.PI), 4));
+      const desk = R.kind === 'cafe' || R.kind === 'shop' || R.kind === 'entry';
+      if (R.kind !== 'entry') off('N').forEach((k) => add(k ? at(k, end, 0) : at(0, end, 0, 3.7, 2.3), k ? 2 : 0));
+      off('E').reverse().forEach((k) => { if (!desk || k === 3.9) add(at(X, mid - k, -Math.PI / 2), k ? 3 : 1); });      // the counters are on that side
+      off('S').reverse().forEach((k) => { if (R.kind !== 'entry' || k < 0) add(at(k, near, Math.PI), 4); });
     }
     return { walk, best: walk.slice().sort((a, b) => rank.get(a) - rank.get(b)) };
   }
@@ -659,6 +731,13 @@
   // The squares round the hall in the order you walk them: east, north, heading, and how far the gallery has to have
   // grown for it. First the rooms next to the hall, then the loop round the outside, a quarter at a time,
   // so that every way out leads back in again
+  const JOBS = {                                                   // k: how far down the room its counter's middle is
+    cafe: { name: 'CAF\u00c9', offer: 'WORK IN THE CAF\u00c9', k: 4.7, show: true, bye: ['YUM! THANK YOU!', 'THAT LOOKS SO GOOD!', 'THANK YOU, CHEF!'],
+      goods: () => SOLD },
+    shop: { name: 'GIFT SHOP', offer: 'WORK IN THE SHOP', k: 4.7, show: true, bye: ['THANK YOU!', 'I LOVE IT!', 'WHAT A GREAT SHOP!'], goods: () => GIFTS },
+    entry: { name: 'TICKETS', offer: 'SELL TICKETS', k: 3.3, doors: true, bye: ['THANK YOU!', 'I CAN\u2019T WAIT TO SEE THE ART!', 'HOORAY, WE ARE GOING IN!'], goods: () => TICKETS }
+  };
+  TICKETS.forEach((t, i) => { t.ask = ['One ticket', 'Two tickets', 'Three tickets'][i] + ', please!'; });
   const TOUR = [[0, 1, 'N', 0], [0, 2, 'N', 1], [1, 2, 'E', 1], [2, 2, 'E', 1], [2, 1, 'S', 1], [2, 0, 'E', 1], [1, 0, 'E', 0], [2, -1, 'S', 2], [2, -2, 'S', 2], [1, -2, 'W', 2],
     [0, -2, 'S', 2], [0, -1, 'S', 0], [-1, -2, 'W', 3], [-2, -2, 'W', 3], [-2, -1, 'N', 3], [-2, 0, 'W', 3], [-1, 0, 'W', 0], [-2, 1, 'N', 4], [-2, 2, 'N', 4], [-1, 2, 'E', 4]];
   const EACH = 8;                                                   // about how many pieces a room gets before the gallery grows
@@ -706,17 +785,17 @@
       R.stands.push(s);
     };
     const grown = (stage) => TOUR.filter((q) => q[3] <= stage).map((q) => q[0] + ',' + q[1]);
-    const stageFor = (want, spare) => { let k = 0; while (k < 4 && grown(k).length - spare < want) k++; return k; };
+    const stageFor = (want, spare) => { let k = 0; while (k < 4 && grown(k).length - spare(k) < want) k++; return k; };
 
     // the ground floor: the newest pieces, with the garden, the café and the cinema among them
     const outside = clays.splice(0, 4);
-    let want = Math.max(Math.ceil((pictures.length - 4) / EACH), clays.length ? Math.ceil(clays.length / 2) + 1 : 0);       // rooms for art, the café too
-    const stage = stageFor(want, big.length ? 2 : 1), squares = {};
+    const want = Math.max(Math.ceil((pictures.length - 4) / EACH), clays.length ? Math.ceil(clays.length / 2) + 1 : 0);       // rooms for art, the café too
+    const stage = stageFor(want, (k) => (big.length ? 2 : 1) + (k > 1 ? 1 : 0)), squares = {};      // the entrance is there from the start, and isn't counted
     grown(stage).forEach((key) => { squares[key] = 'room'; });
-    squares['-1,0'] = 'garden'; squares['1,0'] = 'cafe';
+    squares['-1,0'] = 'garden'; squares['1,0'] = 'cafe'; squares['0,-1'] = 'shop'; squares['0,-2'] = 'entry';
     if (big.length) squares[stage ? '0,2' : '0,1'] = 'cinema';
-    if (!stage) ['1,0', '0,-1', '0,1'].forEach((key) => { if (squares[key] !== 'cinema' && want-- <= 0) delete squares[key]; });
-    const ground = lay('The newest art', 'atrium', squares).rooms, atrium = ground[0], some = ground.filter((R) => R.kind === 'room' || R.kind === 'cafe');
+    if (!stage && want < 3 && squares['0,1'] === 'room') delete squares['0,1'];
+    const ground = lay('The newest art', 'atrium', squares).rooms, atrium = ground[0], some = ground.filter((R) => ['room', 'cafe', 'shop', 'entry'].includes(R.kind));
     const here1 = pictures.length > holds([atrium, ...some]) ? pictures.splice(0, 150) : pictures.splice(0);      // when it won't all go in, leave enough for upstairs
     hangOn(atrium, here1.splice(0, Math.min(atrium.places.walk.length, Math.max(Math.ceil(here1.length / 2), here1.length - holds(some)))));
     hangAll(some, here1);
@@ -726,7 +805,7 @@
 
     // the floors above, for older art
     const upstairs = (title, items, want) => {
-      const k = stageFor(want, 0), squares = {};
+      const k = stageFor(want, () => 0), squares = {};
       grown(k).slice(0, k ? 99 : Math.max(1, want)).forEach((key) => { squares[key] = 'room'; });
       const list = lay(title, 'hall', squares).rooms;
       hangOn(list[0], items.splice(0, Math.min(4, Math.ceil(items.length / 2))));
@@ -744,7 +823,7 @@
     rooms.forEach((R) => {
       R.bench = R.kind === 'room' && !R.stands.length;
       R.round = [...R.solid.round, ...(R.bench ? [[0, LONG / 2, 0.95]] : [])].map(([x, d, rad]) => Object.assign(out(R, x, d), { keep: rad + 0.5 }));
-      R.perches = perches(R);
+      R.perches = perches(R); R.job = post(R);
       R.dates = span(R.art.length ? R.art.map((q) => q.item.time) : R.stands.map((q) => q.item.at));
       R.lift = R.centre && floors.length > 1;
       stops.push(...R.stands, ...R.art);
@@ -752,6 +831,12 @@
     here = null;
   }
 
+  // Behind the counter in the café, the gift shop and the entrance: where you stand to work there
+  function post(R) {
+    const J = JOBS[R.kind]; if (!J) return null;
+    const p = out(R, 5.45, J.k), box = R.solid.square[0];
+    return { kind: 'job', job: J, R, x: p.x, z: p.z, eye: EYE, yaw: R.turn + Math.PI / 2, step: out(R, 5.45, box[3] + 0.85), box: [...box, 1.08] };
+  }
   // Everywhere in a room you can sit, but for the cinema (its seats are SEATS): where on the floor, how high your eyes
   // are, which way you look, and from where you step up to it. box: what a finger can hit, in the room's own measure
   function perches(R) {
@@ -1247,7 +1332,7 @@
       here = now;
       $('room').querySelector('span').textContent = now.name;
       $('room').hidden = false;
-      const tip = now.kind === 'cinema' ? 'Tap a seat to sit down and watch!' : now.kind === 'cafe' ? 'Tap any snack to sit down and eat it!' : now.bench && !told ? 'Tap the bench to sit down and look at the art!' : '';
+      const tip = now.kind === 'cinema' ? 'Tap a seat to sit down and watch!' : now.kind === 'cafe' ? 'Tap any snack to sit down and eat it!' : now.kind === 'shop' ? 'Tap the counter to work in the gift shop!' : now.kind === 'entry' ? 'Tap the desk to sell tickets!' : now.bench && !told ? 'Tap the bench to sit down and look at the art!' : '';
       if (tip && !focus && !perch) {
         if (now.bench) told = true;
         $('hint').textContent = tip; $('hint').classList.add('stay');
@@ -1409,7 +1494,7 @@
     if (was === s && !route) { if (s.kind !== 'clay') playOn(s, true); return; }
     if (tooFar(s.room)) { hop(s.room, () => visit(s)); return; }
     if (s !== was) mySeat = chair || null;
-    if (perch && s.room !== perch.R) { perch = null; clearDish(); near = 1; }      // up and off to another room
+    if (perch && (s.room !== perch.R || perch.job)) { perch = null; clearDish(); near = 1; }      // up and off to another room
     focus = s; orbit = null;
     hold();
     say(s);
@@ -1454,8 +1539,8 @@
     hold(); sayPerch();
     $('hint').classList.add('gone'); $('hint').classList.remove('stay');
     const step = keepOut({ x: p.step.x, z: p.step.z });
-    route = { pts: [...way(step), { x: p.x, z: p.z }], yaw: p.yaw, pitch: p.dish ? -0.3 : -0.02, speed: 0, y: p.eye, low: true,
-      done: () => { p.down = true; me.vx = me.vz = 0; if (p.dish) serve(p.food, true); if (focus) lookFrom(focus); else sayPerch(); } };
+    route = { pts: [...way(step), { x: p.x, z: p.z }], yaw: p.yaw, pitch: p.job ? -0.16 : p.dish ? -0.3 : -0.02, speed: 0, y: p.eye, low: true,
+      done: () => { p.down = true; me.vx = me.vz = 0; if (p.job) startWork(p); if (p.dish) serve(p.food, true); if (focus) lookFrom(focus); else sayPerch(); } };
   }
   function lookFrom(s) {                                            // turn to it, and lean in till it's a good size
     const dx = s.x - perch.x, dz = s.z - perch.z, far = Math.hypot(dx, dz), clay = s.kind === 'clay';
@@ -1466,6 +1551,7 @@
   }
   function lookUp() { focus = null; route = null; near = 1; sayPerch(); }        // done with that piece, but staying put
   function sayPerch() {
+    if (perch.job) { sayWork(); return; }
     const cafe = !!perch.dish;
     ['paint', 'loop', 'speed', 'pick'].forEach((id) => { $(id).hidden = true; });
     $('sit').hidden = false; $('sit').textContent = 'STAND UP';
@@ -1527,6 +1613,7 @@
       });
     } }
   ];
+  const SOLD = FOODS.map((food, i) => ({ name: food.name, food, price: [2, 3, 1, 2][i], make: (s) => { const one = new Shape(); plate(one); food.make(one, 4, 0); const a = turnOf(food, -Math.PI / 2); s.take(one, Math.cos(a), Math.sin(a), 0, 0); } }));      // for whoever works here
   const turnOf = (food, yaw) => yaw - Math.PI / 4 - (food.sip ? 0.5 : 0);        // quarter 0, the last to go, on your side
   // a snack at every stool and four on the counter, all in one. Yours is left out: that one is in pieces
   function setTables(R) {
@@ -1536,7 +1623,7 @@
       const s = new Shape(), a = turnOf(food, yaw); plate(s); food.make(s, 4, 0); all.take(s, Math.cos(a), Math.sin(a), x, z, y, k);
     };
     R.perches.forEach((p) => { if (dish && dish.at === p) return; const l = into(R, p.dish); one(p.food, l.x, -l.d, 0.785, p.yaw - R.turn, 1); });
-    COUNTER.forEach((k, i) => one(FOODS[i], 4.3, -k, 1.265, -Math.PI / 2, 1.7));
+    COUNTER.forEach((k, i) => one(FOODS[i], 4.2, -k, 1.205, -Math.PI / 2, 1.3));
     R.spread = new THREE.Group(); R.spread.add(new THREE.Mesh(all.done(), painted)); R.group.add(R.spread); dirty = true;
   }
   // the snack before you: { food, at, left, group, hand, up }. group stays on the table; hand is what goes to your mouth:
@@ -1544,6 +1631,7 @@
   let dish = null;
   const EAT = 1.5, GULP = 0.6;                                      // how long a go takes, and how far into it it's gone
   function clearDish() {
+    stopWork();
     if (dish) { const R = dish.at.R; wipe(dish.group); wipe(dish.hand); dish = null; setTables(R); dirty = true; }
     $('snacks').hidden = $('bite').hidden = true; $('bar').classList.remove('snacking');
   }
@@ -1594,7 +1682,7 @@
     setDish();
   }
   FOODS.forEach((food) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = food.name; b.addEventListener('click', () => serve(food)); $('snacks').append(b); });
-  $('bite').addEventListener('click', bite);
+  $('bite').addEventListener('click', () => { if (work) takeMoney(); else bite(); });
   let audio = null;
   function noise(bits) {                                            // munching and sipping: [when, how long, pitch, how loud]
     try {
@@ -1690,8 +1778,8 @@
     return w;
   }
   const HAIR = ['#5a3420', '#231a1c', '#d9a441', '#a8482a', '#3a2a20', '#8a5a34'];
-  function newGuest(n) {
-    const s = new Shape(), d = new Shape(), k = GROW, skin = SKINS[n % SKINS.length], hair = HAIR[n % HAIR.length], up = 0.43 * k;
+  function figure(n) {
+    const s = new Shape(), k = GROW, skin = SKINS[n % SKINS.length], hair = HAIR[n % HAIR.length], up = 0.43 * k;
     // a smooth round thing, or with where, only the parts of it that pass
     const globe = (x, y, z, rad, c, where) => {
       const A = 18, B = 12, rgb = colour(c), dir = (a, b) => { const t = b / B * Math.PI, u = a / A * 2 * Math.PI; return [Math.sin(t) * Math.cos(u), Math.cos(t), Math.sin(t) * Math.sin(u)]; };
@@ -1707,10 +1795,14 @@
     [-1, 1].forEach((e) => globe(e * 0.036 * k, 0.446 * k, 0.088 * k, 0.0115 * k, '#2b2030'));
     const lip = colour('#7a3038'), curve = (j) => { const x = (j / 3 - 1) * 0.034, y = -0.03 - 0.014 * (1 - (j / 3 - 1) ** 2); return [x * k, (0.43 + y) * k, (Math.sqrt(0.01 - x * x - y * y) + 0.004) * k]; };
     for (let j = 0; j < 6; j++) { const a = curve(j), b = curve(j + 1); s.quad([a, b, [b[0], b[1] + 0.008 * k, b[2]], [a[0], a[1] + 0.008 * k, a[2]]], lip); }
+    return s.done();
+  }
+  function newGuest(n) {
+    const d = new Shape();
     blob(d, 0, 0, 0.55, 0.55);
-    const group = new THREE.Group(), body = new THREE.Mesh(s.done(), painted), shade = new THREE.Mesh(d.done(), softMat);
+    const group = new THREE.Group(), body = new THREE.Mesh(figure(n), painted), shade = new THREE.Mesh(d.done(), softMat);
     group.add(body, shade); scene.add(group);
-    return { n, level: -1, x: 0, z: 0, px: 0, pz: 0, y: 0, yaw: 0, want: 0, state: 'look', t: 0, pts: [], piece: null, side: 1, perch: null, phase: n, hop: 0, meet: 0, tell: 0, fast: false, group, body, shade };
+    return { n, level: -1, x: 0, z: 0, px: 0, pz: 0, y: 0, yaw: 0, want: 0, state: 'look', t: 0, pts: [], piece: null, side: 1, perch: null, phase: n, hop: 0, meet: 0, tell: 0, fast: false, queue: false, holds: null, group, body, shade };
   }
   // beside a picture, never in front of it, so nobody blocks your view. Round a sculpture, anywhere but where you are
   const farSide = (s) => [1, -1].reduce((a, b) => { const p = spot(s, a), q = spot(s, b); return awayFrom(q) > awayFrom(p) ? b : a; });      // seen from a seat to one side of it, out of the way
@@ -1722,6 +1814,7 @@
   const freeSide = (g, s) => [1, -1].sort(() => Math.random() - 0.5).find((e) => !guests.some((q) => q !== g && q.piece === s && !q.perch && q.side === e));
   const open = (R) => R.level === me.level && R.kind !== 'cinema' && doorsTo(R) <= NEAR;
   function wander(g) {                                              // on to something else, here or next door
+    g.queue = false;
     const R = roomAt(g), next = [R, R, ...Object.values(R.doors)].filter(open), Q = any(next.length ? next : [R]);
     g.fast = false; g.tell = 0;
     const seats = Q.perches.filter((p) => p !== perch && !p.round && !guests.some((q) => q.perch === p));
@@ -1752,7 +1845,7 @@
   }
   function comeAndSee(s) {                                          // you're looking at this one: someone comes to look at it with you
     if (s.room.kind === 'cinema') return;
-    const near1 = guests.filter((g) => g.level === me.level && s.room.steps.get(roomAt(g)) <= 1 && !g.perch), at = near1.find((g) => g.piece === s);
+    const near1 = guests.filter((g) => !g.queue && g.level === me.level && s.room.steps.get(roomAt(g)) <= 1 && !g.perch), at = near1.find((g) => g.piece === s);
     const g = at || near1.sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z))[0];
     if (!g || (!at && (!freeSide(g, s) || Math.random() < 0.2))) return;
     const aslant = perch && s.kind !== 'clay' && farSide(s);
@@ -1766,7 +1859,7 @@
     if (window.MickleVoice && MickleVoice.can) MickleVoice.speak(w.replace(/\u2665/g, '').trim() ? w.toLowerCase() : 'I love it!', { pitch: 1.1 + (g.n % 4) * 0.12 });
   }
   function mingle(dt) {
-    const F = floors[me.level], count = F.rooms.reduce((a, R) => a + (R.kind === 'cinema' ? 0 : R.art.length + R.stands.length), 0), many = count ? Math.min(6, 1 + Math.ceil(count / 8)) : 0;
+    const F = floors[me.level], count = F.rooms.reduce((a, R) => a + (R.kind === 'cinema' ? 0 : R.art.length + R.stands.length), 0), many = Math.max(work ? 7 : 0, count ? Math.min(6, 1 + Math.ceil(count / 8)) : 0);
     while (guests.length < many) guests.push(newGuest(guests.length));
     guests.forEach((g) => {
       const old = g.level !== me.level;
@@ -1779,7 +1872,8 @@
         if (far - go1 < (g.pts.length > 1 ? 0.2 : 0.01)) g.pts.shift();
         g.phase += dt * (g.fast ? 13 : 9); g.y += (0 - g.y) * ease(8, dt); moved = true;
         if (!g.pts.length) {
-          if (g.perch) { g.state = 'sit'; g.off = { x: g.x, z: g.z }; g.t = 14 + Math.random() * 12; }
+          if (g.queue) g.state = 'queue';
+          else if (g.perch) { g.state = 'sit'; g.off = { x: g.x, z: g.z }; g.t = 14 + Math.random() * 12; }
           else { g.state = 'look'; if (!g.tell) { g.t = 6 + Math.random() * 8; if (Math.random() < 0.6) g.tell = 1; } }
         }
       } else if (g.state === 'sit') {
@@ -1787,12 +1881,13 @@
         if (Math.hypot(p.x - g.x, p.z - g.z) + Math.abs(h - g.y) > 0.02) { g.x += (p.x - g.x) * k; g.z += (p.z - g.z) * k; g.y += (h - g.y) * k; moved = true; }
         g.want = p.yaw + Math.PI;
         if (g.t < 11 && !g.said) { g.said = true; g.tell = 1; }
-      } else if (g.piece) g.want = Math.atan2(g.piece.x - g.x, g.piece.z - g.z);
-      if (g.state !== 'walk' && g.meet <= 0) {
+      } else if (g.queue) g.want = perch ? perch.yaw : g.want;
+      else if (g.piece) g.want = Math.atan2(g.piece.x - g.x, g.piece.z - g.z);
+      if (g.state !== 'walk' && g.meet <= 0 && !g.queue) {
         if ((g.t -= dt) < 0) { g.said = false; wander(g); }
         if (g.tell && !(focus === g.piece && route)) {              // not before you've got there yourself
           g.tell += dt;
-          if (g.tell > 1.7) { g.tell = 0; if (awayFrom(g) < 10 && inSight.has(roomAt(g)) && !bubbles.some((b) => b.g !== g && b.t > 1)) { speech(g, nice(g)); g.hop = 0.4; } }
+          if (g.tell > 1.7) { g.tell = 0; if (!work && awayFrom(g) < 10 && inSight.has(roomAt(g)) && !bubbles.some((b) => b.g !== g && b.t > 1)) { speech(g, nice(g)); g.hop = 0.4; } }
         }
       }
       if (g.meet > 0) { g.meet -= dt; g.want = Math.atan2(me.x - g.px, me.z - g.pz); }
@@ -1810,12 +1905,123 @@
       if (inSight.has(roomAt(g)) && (awayFrom(g) < 2 || aside(g) < halfH() + 0.35)) stir = true;
     });
   }
+  // ---------------------------------------------------------------- working here
+  // Behind a counter, visitors come up one by one and ask for something. Hand it over, take their (pretend) money, and
+  // off they go with it. At the entrance a ticket is $1, and every one of them comes in through the front doors.
+  let work = null;                                                  // { at: the counter, line, stage: 'come' | 'ask' | 'pay' | 'bye', want, t, things }
+  let earned = 0;
+  try { earned = Math.max(0, Math.floor(+localStorage.getItem('myArt.till')) || 0); } catch (e) { /* no storage */ }
+  const outLoud = (g, w) => { if (window.MickleVoice && MickleVoice.can) MickleVoice.speak(w, { pitch: 1.1 + (g.n % 4) * 0.12 }); };
+  const asks = (it) => it.ask || it.name.charAt(0) + it.name.slice(1).toLowerCase() + ', please!';
+  const COUNT = ['No', 'One', 'Two', 'Three', 'Four'];
+  function chime(notes) {                                           // [pitch, when]
+    noise([]);
+    if (audio) try {
+      notes.forEach(([f, when]) => { const o = audio.createOscillator(), v = audio.createGain(), t = audio.currentTime + when; o.type = 'triangle'; o.frequency.value = f; v.gain.setValueAtTime(0.18, t); v.gain.exponentialRampToValueAtTime(0.001, t + 0.35); o.connect(v).connect(audio.destination); o.start(t); o.stop(t + 0.4); });
+    } catch (e) { /* no sound */ }
+  }
+  const lineSpot = (at, k) => keepOut(out(at.R, 3.05 - k * 0.95, at.job.k + k * 0.6));
+  function startWork(at) { work = { at, line: [], stage: 'come', want: null, t: 0.6, things: null }; $('hint').classList.remove('stay'); sayWork(); }
+  function stopWork() {
+    $('goods').hidden = true; $('bar').classList.remove('working');
+    if (!work) return;
+    const { line, things } = work; work = null; $('bite').hidden = true;
+    if (things) { wipe(things); dirty = true; }
+    line.forEach((g) => { bubbles.filter((b) => b.g === g).forEach((b) => { b.t = Math.min(b.t, 0.3); }); wander(g); });
+  }
+  function sayWork() {
+    ['paint', 'loop', 'speed', 'pick', 'snacks'].forEach((id) => { $(id).hidden = true; });
+    const J = perch.job, ask = work && work.stage === 'ask', pay = work && work.stage === 'pay';
+    $('sit').hidden = false; $('sit').textContent = 'STOP WORK';
+    $('about').querySelector('b').textContent = J.name + ' \u00b7 $' + earned;
+    $('about').querySelector('span').textContent = ask ? asks(work.want) : pay ? 'That is $' + work.want.price + '!' : work && work.stage === 'bye' ? 'Good job!' : 'Here comes a visitor!';
+    $('bar').hidden = false; $('bar').classList.add('working');
+    $('bite').hidden = !pay; if (pay) $('bite').textContent = 'TAKE $' + work.want.price;
+    if (ask && $('goods').hidden) {
+      $('goods').textContent = '';
+      J.goods().forEach((it) => { const b = document.createElement('button'), m = document.createElement('b'); b.type = 'button'; m.textContent = '$' + it.price; b.append(it.name + ' ', m); b.addEventListener('click', () => give(it)); $('goods').append(b); });
+    }
+    $('goods').hidden = !ask;
+  }
+  function join() {                                                 // one more for the line
+    const { at, line } = work, R = at.R, free = guests.filter((g) => !g.queue && g.meet <= 0 && !g.holds), unseen = (g) => g.level !== me.level || !inSight.has(roomAt(g)) || aside(g) > halfH() + 0.25;
+    let g;
+    if (at.job.doors) {                                             // somebody new, in from the street
+      g = free.find(unseen) || guests.find((q) => !q.queue && unseen(q)); if (!g) return;
+      g.body.geometry.dispose(); g.body.geometry = figure(work.faces = (work.faces || Math.floor(Math.random() * 84)) + 5); drop(g);
+      Object.assign(g, out(R, 0, 13.3), { level: me.level, y: 0, state: 'look', hop: 0, meet: 0 }); g.px = g.x; g.pz = g.z; g.yaw = g.want = R.turn;
+    } else {
+      const all = free.length ? free : guests.filter((q) => !q.queue);
+      g = all.filter((q) => q.level === me.level).sort((a, b) => Math.hypot(a.x - at.x, a.z - at.z) - Math.hypot(b.x - at.x, b.z - at.z))[0];
+      if (!g) { g = all[0]; if (!g) return; Object.assign(g, out(R, 0, 0.4), { level: me.level, y: 0, state: 'look' }); g.px = g.x; g.pz = g.z; }
+      drop(g);
+    }
+    send(g, lineSpot(at, line.length)); g.queue = true; g.perch = null; g.piece = null; g.tell = 0; g.fast = true; line.push(g);
+  }
+  const drop = (g) => { if (g.holds) { g.group.remove(g.holds); wipe(g.holds); g.holds = null; } };
+  function counterTop() {                                           // what's between you: the thing they asked for, and their coins
+    if (work.things) wipe(work.things);
+    const { at, want } = work, s = new Shape(), one = new Shape(), o = new THREE.Group(), p = out(at.R, 4.18, at.job.k);
+    want.make(one); const e = at.job.doors || at.R.kind === 'cafe' ? 1 : -1; s.take(one, e * Math.cos(at.R.turn), e * Math.sin(at.R.turn), p.x, p.z, 1.085, 1.25);
+    for (let k = 0; k < want.price; k++) { const c = out(at.R, 4.5, at.job.k - 0.2 - k * 0.16); tube(s, c.x, c.z, 0.075, 0.075, 1.085, 1.11, '#e0a92e', 16); tube(s, c.x, c.z, 0.05, 0.05, 1.11, 1.131, '#ffd95e', 12); }
+    o.add(new THREE.Mesh(s.done(), painted)); scene.add(o); work.things = o; dirty = true;
+  }
+  function give(it) {
+    if (!work || work.stage !== 'ask') return;
+    const g = work.line[0], w = work.want;
+    if (it !== w) { speech(g, asks(w).toUpperCase(), 60); outLoud(g, 'Oops! ' + asks(w)); g.hop = 0.3; noise([[0, 0.12, 300, 0.25]]); return; }
+    work.stage = 'pay'; counterTop(); noise([[0, 0.05, 2600, 0.12]]);
+    speech(g, 'HERE IS $' + w.price + '!', 60); outLoud(g, 'Here ' + (w.price > 1 ? 'are ' : 'is ') + COUNT[w.price].toLowerCase() + (w.price > 1 ? ' dollars!' : ' dollar!'));
+    sayWork();
+  }
+  function takeMoney() {
+    if (!work || work.stage !== 'pay') return;
+    const g = work.line[0], w = work.want, s = new Shape();
+    earned += w.price; try { localStorage.setItem('myArt.till', earned); } catch (e) { /* no storage */ }
+    chime([[988, 0], [1319, 0.09]]);
+    wipe(work.things); work.things = null; dirty = true;
+    w.make(s); g.holds = new THREE.Group(); g.holds.add(new THREE.Mesh(s.done(), painted));      // they carry it off
+    g.holds.position.set(0, w.name === 'BALLOON' ? 0.75 : 0.55, 0.36); g.holds.rotation.y = Math.PI / 2; g.group.add(g.holds); g.left = 40;
+    const bye = any(work.at.job.bye); speech(g, bye, 2.4); outLoud(g, bye.toLowerCase()); g.hop = 0.5;
+    work.stage = 'bye'; work.t = 1.5; sayWork();
+  }
+  function workOn() { if (work.stage === 'pay') takeMoney(); else if (work.stage === 'ask') { const at = under(innerWidth / 2, innerHeight / 2); if (at.food) give(at.food); } }
+  function depart(g) {
+    const { at } = work, R = at.R, seats = at.R.kind === 'cafe' ? R.perches.filter((p) => !guests.some((q) => q.perch === p)) : [];
+    g.queue = false; g.fast = false;
+    if (seats.length) { const p = any(seats); send(g, keepOut({ x: p.step.x, z: p.step.z })); g.perch = p; g.piece = null; return; }
+    const Q = at.job.doors ? any([R.doors.N, R.doors.N.doors.N]) : any(Object.values(R.doors).filter(open)), all = Q ? Q.art.concat(Q.stands).filter((s) => freeSide(g, s)) : [];
+    g.fast = !!at.job.doors;
+    if (all.length) admire(g, any(all)); else { send(g, keepOut(out(Q || R, -1.2, 9.6))); g.piece = null; }
+  }
+  function working(dt) {
+    guests.forEach((g) => { if (g.holds && (g.left -= dt) < 0 && !(inSight.has(roomAt(g)))) drop(g); });
+    const label = here && here.job && !perch && !focus && !mySeat && !hopping ? here.job.job.offer : '';
+    if ($('work').textContent !== label) { $('work').textContent = label; $('work').hidden = !label; }
+    if (!work) return;
+    const { line } = work;
+    work.t -= dt;
+    if (work.stage === 'bye') {
+      if (work.t > 0) return;
+      depart(line.shift()); line.forEach((g, k) => { send(g, lineSpot(work.at, k)); }); work.stage = 'come'; work.t = 0.3; sayWork();
+    }
+    if (line.length < 3 && !((work.gap = (work.gap || 0) - dt) > 0)) { join(); work.gap = 1.6; }
+    if (work.stage === 'come' && work.t <= 0 && line[0] && line[0].state === 'queue') {
+      const goods = work.at.job.goods(), u = Math.random();
+      do work.want = work.at.job.doors ? goods[u < 0.5 ? 0 : u < 0.8 ? 1 : 2] : any(goods); while (!work.at.job.doors && work.want === work.last);
+      work.last = work.want; work.stage = 'ask';
+      const w = asks(work.want);
+      speech(line[0], w.toUpperCase(), 60); outLoud(line[0], w); line[0].hop = 0.4; sayWork();
+    }
+  }
+  $('work').addEventListener('click', () => { if (here && here.job && !perch) sitOn(here.job); });
+
   // ---- what they say, in Cozy Cove's bubbles, over their heads or at the edge of the screen beside them
   let bubbles = [];
-  function speech(g, text) {
+  function speech(g, text, t = 3.6) {
     bubbles.filter((b) => b.g === g).forEach((b) => { b.t = 0; });
     const el = document.createElement('p'); el.textContent = text; el.style.opacity = 0; $('talk').append(el);
-    bubbles.push({ g, el, t: 3.6, w: el.offsetWidth, h: el.offsetHeight });
+    bubbles.push({ g, el, t, w: el.offsetWidth, h: el.offsetHeight });
   }
   function chatter(dt) {
     bubbles = bubbles.filter((b) => {
@@ -1906,7 +2112,7 @@
       box.className = 'level'; f.className = 'floor'; f.style.width = (right - left) * u + 'px'; f.style.height = (foot - top) * u + 'px'; f.style.setProperty('--p', Math.max(26, u * 2.5) + 'px');
       title.textContent = n ? F.title : '';
       h.append(n ? 'FLOOR ' + n : 'GROUND FLOOR', title);
-      const paint = (el, R) => { el.style.setProperty('--wall', R.paint || { atrium: '#fbf6ec', garden: '#3f7f42', cafe: '#e08a63', cinema: '#54305f' }[R.kind]); el.style.setProperty('--floor', KINDS[R.kind].plan); return el; };
+      const paint = (el, R) => { el.style.setProperty('--wall', R.paint || { atrium: '#fbf6ec', garden: '#3f7f42', cafe: '#e08a63', shop: '#4f9c8a', entry: '#b98d4f', cinema: '#54305f' }[R.kind]); el.style.setProperty('--floor', KINDS[R.kind].plan); return el; };
       F.rooms.forEach((R) => {
         const go = paint(make('button', 'go'), R);
         go.type = 'button'; go.setAttribute('aria-label', 'Go to ' + R.name + (n ? ', floor ' + n : ''));
@@ -2103,14 +2309,16 @@
       return t < Math.min(...span.map((q) => q[1])) && t > 0 ? t : 1e9;
     };
     floors[me.level].rooms.forEach((Q) => {
-      if (!Q.group || !Q.perches.length) return;
+      if (!Q.group || !(Q.perches.length || Q.job)) return;
       const a = into(Q, o), dx = d.x * Q.cos - d.z * Q.sin, dd = -(d.x * Q.sin + d.z * Q.cos);
       Q.perches.forEach((p) => { if (p === perch) return; const t = boxed(a, dx, dd, p.box); if (t < at && through(o, d, t)) { at = t; best = null; seat = p; food = null; } });
-      if (Q.kind !== 'cafe') return;
+      if (Q.job && Q.job !== perch) { const t = boxed(a, dx, dd, Q.job.box); if (t < at && through(o, d, t)) { at = t; best = null; seat = Q.job; food = null; } }
+      if (Q.kind !== 'cafe' && !(Q.job && Q.job === perch && Q.job.job.show)) return;
       const plateAt = (x, y, z, r, p, f) => { const w = new THREE.Vector3(x - o.x, y - o.y, z - o.z), t = w.dot(d); if (t > 0 && t < at + 0.4 && w.addScaledVector(d, -t).length() < r && through(o, d, t)) { at = Math.min(at, t); best = null; seat = p; food = f; } };
       Q.perches.forEach((p) => { if (p !== perch) plateAt(p.dish.x, 0.86, p.dish.z, 0.2, p, null); });
       const free = Q.perches.filter((p) => p !== perch && !guests.some((g) => g.perch === p)).sort((a, b) => awayFrom(a) - awayFrom(b))[0];
-      if (free) COUNTER.forEach((k, i) => { const c = out(Q, 4.3, k); plateAt(c.x, 1.4, c.z, 0.36, free, FOODS[i]); });
+      const by = perch && Q.job === perch ? perch : free;
+      if (by) COUNTER.forEach((k, i) => { const c = out(Q, 4.3, k); plateAt(c.x, 1.35, c.z, 0.36, by, by.job ? by.job.goods()[i] : FOODS[i]); });
     });
     guests.forEach((g) => {
       const flatLen = d.x * d.x + d.z * d.z, t = ((g.px - o.x) * d.x + (g.pz - o.z) * d.z) / flatLen, y = o.y + d.y * t - g.y;
@@ -2138,6 +2346,7 @@
     if (hopping) return;
     $('hint').classList.add('gone');
     const { art, chair, lift, guest, seat, food, snack, o, d } = under(cx, cy);
+    if (work) { if (food) give(food); else if (guest && guest !== work.line[0]) greet(guest); else if (work.stage === 'pay') takeMoney(); return; }
     if (snack) { bite(); return; }
     if (guest) { greet(guest); return; }
     if (seat) { sitOn(seat, null, food); return; }
@@ -2176,7 +2385,7 @@
   });
   document.addEventListener('keyup', (e) => keys.delete(MOVE[e.key.length === 1 ? e.key.toLowerCase() : e.key]));
   window.addEventListener('blur', () => keys.clear());
-  function lookAt() { if (dish && dish.left && !focus) { bite(); return; } const at = focus ? { art: focus } : under(innerWidth / 2, innerHeight / 2); if (at.guest) greet(at.guest); else if (at.seat) sitOn(at.seat, null, at.food); else if (at.art) visit(at.art); else if (at.chair) sit(at.chair); else if (at.lift) toLift(); }
+  function lookAt() { if (work) { workOn(); return; } if (dish && dish.left && !focus) { bite(); return; } const at = focus ? { art: focus } : under(innerWidth / 2, innerHeight / 2); if (at.guest) greet(at.guest); else if (at.seat) sitOn(at.seat, null, at.food); else if (at.art) visit(at.art); else if (at.chair) sit(at.chair); else if (at.lift) toLift(); }
 
   // ---------------------------------------------------------------- every frame
   const held = (k) => keys.has(k) ? 1 : 0;
@@ -2259,7 +2468,7 @@
     fill();
     if (Math.abs(near - zoom) > 0.002) { zoom += (near - zoom) * ease(4, dt); if (Math.abs(near - zoom) <= 0.002) zoom = near; camera.fov = lens / zoom; camera.updateProjectionMatrix(); dirty = true; }
     eating(dt);
-    mingle(dt);
+    mingle(dt); working(dt);
     if (stir && (tick & 1)) { stir = false; dirty = true; }
     if (++tick % 15 === 0) tune();
     if (live.length && tick % 8 === 0) tend();
