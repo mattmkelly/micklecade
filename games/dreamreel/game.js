@@ -10,7 +10,8 @@
 // a MediaRecorder (canvas stream + the clips' sound through WebAudio).
 //
 // Media files and the project are kept in IndexedDB so a closed game comes back where it was
-// (the Fire tablets' Kids browser wipes this when it closes; desktop keeps it).
+// (the Fire tablets' Kids browser wipes this when it closes; desktop keeps it). SAVE keeps a movie
+// by name beside it, for LOAD to open again; saved movies share the stored media files.
 (function () {
   'use strict';
 
@@ -117,6 +118,8 @@
   }
 
   // ---------------------------------------------------------------- IndexedDB
+  // a saved movie sits in 'kv' under 'movie:<id>': { id, name, at, dur, thumb, json }
+  var MOVIE_KEYS = window.IDBKeyRange && IDBKeyRange.bound('movie:', 'movie;', false, true);
   var DB = (function () {
     var dbp = null;
     function open() {
@@ -143,7 +146,28 @@
       get: function (st, k) { return tx(st, 'readonly', function (s) { return s.get(k); }); },
       put: function (st, k, v) { return tx(st, 'readwrite', function (s) { return s.put(v, k); }); },
       del: function (st, k) { return tx(st, 'readwrite', function (s) { return s.delete(k); }); },
-      clear: function (st) { return tx(st, 'readwrite', function (s) { return s.clear(); }); }
+      keys: function (st) { return tx(st, 'readonly', function (s) { return s.getAllKeys(); }); },
+      movies: function () { return tx('kv', 'readonly', function (s) { return s.getAll(MOVIE_KEYS); }); },
+      // Delete the media files that neither a saved movie nor the open one uses. All one
+      // transaction, so a movie being saved right now can't lose its files in between.
+      tidyMedia: function () {
+        return open().then(function (d) {
+          return new Promise(function (res, rej) {
+            var t = d.transaction(['kv', 'media'], 'readwrite'), files = t.objectStore('media');
+            t.oncomplete = function () { res(); };
+            t.onerror = t.onabort = function () { rej(t.error); };
+            t.objectStore('kv').getAll(MOVIE_KEYS).onsuccess = function (e) {
+              var used = {};
+              function use(p) { p.media.forEach(function (m) { used[m.id] = 1; }); }
+              e.target.result.forEach(function (mv) { use(JSON.parse(mv.json)); });
+              files.getAllKeys().onsuccess = function (e2) {
+                use(project);
+                e2.target.result.forEach(function (k) { if (!used[k]) files.delete(k); });
+              };
+            };
+          });
+        });
+      }
     };
   })();
 
@@ -151,7 +175,7 @@
   function scheduleSave() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
-      DB.put('kv', 'project', JSON.stringify(project)).catch(function () {});
+      DB.put('kv', 'project', JSON.stringify(Object.assign({}, project, { savedAs: savedAs }))).catch(function () {});
     }, 600);
   }
 
@@ -306,7 +330,7 @@
     return p.then(function (info) {
       rec.w = info.w; rec.h = info.h;
       if (rec.kind === 'video') rec.dur = info.dur;
-      rt[rec.id] = { url: url, img: info.img || null, ready: false };
+      rt[rec.id] = { url: url, blob: blob, img: info.img || null, ready: false };
       makeStrip(rec);
       return rec;
     }, function () { URL.revokeObjectURL(url); return null; });
@@ -1540,7 +1564,7 @@
   }
 
   function inspectMovie(box) {
-    box.appendChild(el('div', 'head', 'MY MOVIE'));
+    box.appendChild(el('div', 'head', savedAs ? savedAs.name : 'MY MOVIE'));
     var T = total();
     box.appendChild(el('div', 'note', T > 0 ? 'Your movie is ' + fmt(T) + ' long. Tap a clip on the timeline to change it.' : 'Tap + ADD to bring in videos and photos from this device.'));
     var r = row('SHAPE');
@@ -1551,7 +1575,7 @@
     var b = el('div', 'btnRow');
     b.appendChild(button('SAVE A PICTURE', 'gold', savePicture));
     b.appendChild(button('GALLERY', '', function () { MickleGallery.open(); }));
-    b.appendChild(button('START OVER', 'red', confirmStartOver));
+    b.appendChild(button('NEW MOVIE', '', newMovie));
     box.appendChild(b);
   }
 
@@ -1764,16 +1788,6 @@
     changed();
   }
 
-  function confirmStartOver() {
-    showSheet([
-      el('h2', null, 'START OVER?'),
-      el('p', null, 'This clears your whole movie and everything in MY STUFF. The videos and photos stay safe on your device.'),
-      btnRow([
-        button('YES, START OVER', 'red', function () { hideSheet(); startOver(); }),
-        button('NO, KEEP IT', 'gold', hideSheet)
-      ])
-    ]);
-  }
   // How far along the cut-out buffering is for the clips that need it (0..1), or null if done.
   function cutPending() {
     var sum = 0, n = 0;
@@ -1794,21 +1808,215 @@
       return !!s && s.state === 'failed';
     });
   }
-  function startOver() {
+  // ---------------------------------------------------------------- NEW, SAVE and LOAD
+  var savedAs = null;     // { id, name } of the saved movie that's open, null if it was never saved
+  var savedJson = null;   // what that one looked like when it was saved
+  var busy = true;        // opening or saving a movie (starts true: last time's movie is coming back)
+
+  function isEmpty() { return !project.media.length && !project.main.length && !project.top.length && !project.text.length; }
+  function isUnsaved() { return !isEmpty() && JSON.stringify(project) !== savedJson; }
+  function canSwitch() {
+    if (exporting || camOpen()) return false;
+    if (busy || importing) { toast('ONE MOMENT...', 1500); return false; }
+    if (playing || cutWait || priming) stopPlay();
+    return true;
+  }
+  function clearProject() {
     stopPlay();
     maskStore = {};
-    Object.keys(rt).forEach(function (id) { URL.revokeObjectURL(rt[id].url); });
+    Object.keys(rt).forEach(function (id) { if (rt[id].url) URL.revokeObjectURL(rt[id].url); });
     rt = {};
     if (gl) Object.keys(imgTex).forEach(function (id) { gl.deleteTexture(imgTex[id]); });
     imgTex = {};
     project = newProject();
+    savedAs = null; savedJson = null;
     undoStack = [];
     sel = null; playT = 0;
     gcEls();
-    DB.clear('media').catch(function () {});
     setOutSize(false);
     changed();
   }
+  // Load a stored project's files and make it the open one. Resolves to how many files were missing.
+  function useProject(p) {
+    var keep = [];
+    return p.media.reduce(function (chain, rec) {
+      return chain.then(function () {
+        // fun backgrounds have no file -- they're drawn in code
+        if (rec.kind === 'bg') { bgRuntime(rec); keep.push(rec); return; }
+        return DB.get('media', rec.id).then(function (blob) {
+          if (!blob) return;
+          return loadMedia(blob, rec).then(function (m) { if (m) keep.push(m); });
+        }).catch(function () {});
+      });
+    }, Promise.resolve()).then(function () {
+      var lost = p.media.length - keep.length;
+      p.media = keep;
+      project = Object.assign(newProject(), p);
+      dropBrokenClips();
+      setOutSize(false);
+      changed();
+      return lost;
+    });
+  }
+
+  // Before the open movie goes away: offer to save it, then carry on with next().
+  function saveFirst(title, next) {
+    if (!isUnsaved()) { hideSheet(); next(); return; }
+    showSheet([
+      el('h2', null, title),
+      el('p', null, savedAs ? 'You changed "' + savedAs.name + '". Save it first?' : "The movie you're making isn't saved yet. Save it first?"),
+      btnRow([
+        button('SAVE IT FIRST', 'green', function () { saveMovie(next); }),
+        button("DON'T SAVE", 'red', function () { hideSheet(); next(); }),
+        button('GO BACK', 'gold', hideSheet)
+      ])
+    ]);
+  }
+  function newMovie() {
+    if (!canSwitch()) return;
+    if (isEmpty()) { toast('THIS IS A NEW MOVIE! TAP + ADD', 2500); return; }
+    saveFirst('START A NEW MOVIE?', function () {
+      clearProject();
+      DB.tidyMedia().catch(function () {});
+      toast('A NEW MOVIE!');
+    });
+  }
+
+  // SAVE: the first time it asks for a name, after that it updates the same saved movie.
+  function saveMovie(then) {
+    if (savedAs) { hideSheet(); storeMovie(savedAs, then); return; }
+    DB.movies().catch(function () { return []; }).then(function (list) {
+      var n = 1;
+      while (list.some(function (mv) { return mv.name === 'MOVIE ' + n; })) n++;
+      var name = el('input', 'nameBox');
+      name.type = 'text'; name.maxLength = 24; name.value = 'MOVIE ' + n;
+      name.setAttribute('aria-label', 'Movie name'); name.autocomplete = 'off';
+      function go() {
+        hideSheet();
+        storeMovie({ id: uid(), name: name.value.trim() || 'MOVIE ' + n }, then);
+      }
+      name.addEventListener('focus', function () { name.select(); });
+      name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+      showSheet([
+        el('h2', null, 'SAVE YOUR MOVIE'),
+        el('p', null, 'Give it a name. Tap LOAD to open it again another day.'),
+        name,
+        btnRow([button('SAVE', 'green', go), button('GO BACK', 'gold', hideSheet)])
+      ]);
+    });
+  }
+  function storeMovie(as, then) {
+    if (busy) return;
+    busy = true;
+    toast('SAVING...', 60000);
+    // ask the browser not to clear this when the device runs low; a no is fine
+    try { if (navigator.storage && navigator.storage.persist && !/Firefox/.test(navigator.userAgent)) navigator.storage.persist().catch(function () {}); } catch (e) {}
+    var json = JSON.stringify(project), files = project.media.filter(function (m) { return m.kind !== 'bg'; });
+    var mv = { id: as.id, name: as.name, at: Date.now(), dur: total(), thumb: movieThumb(), json: json };
+    DB.keys('media').then(function (have) {
+      // a file that was too big to keep when it came in gets another try: a saved movie needs them all
+      return files.reduce(function (chain, m) {
+        return have.indexOf(m.id) >= 0 ? chain : chain.then(function () { return DB.put('media', m.id, rt[m.id].blob); });
+      }, Promise.resolve());
+    }).then(function () { return DB.put('kv', 'movie:' + mv.id, mv); }).then(function () {
+      busy = false;
+      savedAs = { id: mv.id, name: mv.name }; savedJson = json;
+      scheduleSave();
+      if (!sel) renderInspector();
+      toast('SAVED!');
+      if (then) then();
+    }, function () {
+      busy = false;
+      toast('NOT SAVED', 1500);
+      showSheet([
+        el('h2', null, "COULDN'T SAVE IT"),
+        el('p', null, 'There may be no room left on this device. Your movie is still open. Tap LOAD to delete an old one, then try again.'),
+        btnRow([button('OK', 'gold', hideSheet)])
+      ]);
+    });
+  }
+  function movieThumb() {
+    try {
+      renderFrame(playT, true);
+      dirty = true;
+      var c = document.createElement('canvas');
+      c.width = 320; c.height = 180;
+      var x = c.getContext('2d'), k = Math.min(c.width / view.width, c.height / view.height);
+      x.fillStyle = '#000'; x.fillRect(0, 0, c.width, c.height);
+      x.drawImage(view, (c.width - view.width * k) / 2, (c.height - view.height * k) / 2, view.width * k, view.height * k);
+      return c.toDataURL('image/jpeg', 0.8);
+    } catch (e) { return ''; }
+  }
+
+  function showMovies() {
+    DB.movies().then(function (list) {
+      list.sort(function (a, b) { return b.at - a.at; });
+      var grid = el('div', 'movies');
+      list.forEach(function (mv) {
+        var open = !!savedAs && savedAs.id === mv.id;
+        var card = el('div', 'movie' + (open ? ' on' : ''));
+        var b = el('button', 'pick'), im = el('img');
+        im.alt = ''; if (mv.thumb) im.src = mv.thumb;
+        b.appendChild(im);
+        b.appendChild(el('b', null, mv.name));
+        b.appendChild(el('span', null, open ? 'OPEN NOW' : fmt(mv.dur) + ' · ' + new Date(mv.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })));
+        b.addEventListener('click', function () {
+          if (open && !isUnsaved()) { hideSheet(); return; }
+          saveFirst('OPEN "' + mv.name + '"?', function () { openMovie(mv.id); });
+        });
+        var x = el('button', 'x', '✕');
+        x.setAttribute('aria-label', 'Delete ' + mv.name);
+        x.addEventListener('click', function () { confirmDelete(mv); });
+        card.appendChild(b); card.appendChild(x);
+        grid.appendChild(card);
+      });
+      showSheet([
+        el('h2', null, 'MY SAVED MOVIES'),
+        list.length ? grid : el('p', null, 'Nothing saved yet. Tap SAVE to keep the movie you are making here.'),
+        btnRow([button('GO BACK', 'gold', hideSheet)])
+      ]);
+    }, function () { toast("THIS BROWSER CAN'T KEEP MOVIES", 3000); });
+  }
+  function openMovie(id) {
+    busy = true;
+    // read it now, not from the list: it may just have been saved again
+    DB.get('kv', 'movie:' + id).then(function (mv) {
+      var p = JSON.parse(mv.json);
+      showSheet([el('h2', null, 'OPENING "' + mv.name + '"...')]);
+      clearProject();
+      return useProject(p).then(function (lost) {
+        // with a file missing it opens as an unsaved copy, so SAVE can't write over the whole one
+        if (!lost) { savedAs = { id: mv.id, name: mv.name }; savedJson = JSON.stringify(project); }
+        renderInspector();
+        scheduleSave();
+        toast(lost ? "SOME VIDEOS OR PHOTOS WOULDN'T OPEN" : 'HERE IT IS!', lost ? 4000 : 2200);
+        DB.tidyMedia().catch(function () {});
+      });
+    }).catch(function () { toast("COULDN'T OPEN IT", 3000); }).then(function () { busy = false; hideSheet(); });
+  }
+  function confirmDelete(mv) {
+    showSheet([
+      el('h2', null, 'DELETE "' + mv.name + '"?'),
+      el('p', null, "You can't get it back. Movies you made with MAKE MOVIE are not deleted."),
+      btnRow([
+        button('DELETE IT', 'red', function () {
+          DB.del('kv', 'movie:' + mv.id).then(function () {
+            if (savedAs && savedAs.id === mv.id) { savedAs = null; savedJson = null; scheduleSave(); if (!sel) renderInspector(); }
+            return DB.tidyMedia();
+          }).catch(function () { toast("COULDN'T DELETE IT", 3000); }).then(showMovies);
+        }),
+        button('KEEP IT', 'gold', showMovies)
+      ])
+    ]);
+  }
+  $('#newBtn').addEventListener('click', newMovie);
+  $('#saveBtn').addEventListener('click', function () {
+    if (!canSwitch()) return;
+    if (isEmpty()) { toast('NOTHING TO SAVE YET'); return; }
+    if (savedAs && !isUnsaved()) { toast('ALREADY SAVED!'); return; }
+    saveMovie();
+  });
+  $('#loadBtn').addEventListener('click', function () { if (canSwitch()) showMovies(); });
 
   function savePicture() {
     renderFrame(playT, true);
@@ -2840,23 +3048,17 @@
       try { p = JSON.parse(json); } catch (e) { return; }
       if (!p || !p.media) return;
       toast('OPENING YOUR MOVIE...', 30000);
-      var keep = [];
-      return p.media.reduce(function (chain, rec) {
-        return chain.then(function () {
-          // fun backgrounds have no file -- they're drawn in code
-          if (rec.kind === 'bg') { bgRuntime(rec); keep.push(rec); return; }
-          return DB.get('media', rec.id).then(function (blob) {
-            if (!blob) return;
-            return loadMedia(blob, rec).then(function (m) { if (m) keep.push(m); });
-          }).catch(function () {});
+      var as = p.savedAs;
+      delete p.savedAs;
+      return useProject(p).then(function (lost) {
+        toast(project.media.length ? 'WELCOME BACK!' : 'READY!');
+        if (!as || lost) return;
+        return DB.get('kv', 'movie:' + as.id).then(function (mv) {
+          if (!mv) return;
+          savedAs = as; savedJson = mv.json;
+          scheduleSave();
+          if (!sel) renderInspector();
         });
-      }, Promise.resolve()).then(function () {
-        p.media = keep;
-        project = Object.assign(newProject(), p);
-        dropBrokenClips();
-        setOutSize(false);
-        changed();
-        toast(keep.length ? 'WELCOME BACK!' : 'READY!');
       });
     }).catch(function () {});
   }
@@ -2865,7 +3067,7 @@
   renderBin();
   updateButtons();
   requestAnimationFrame(loop);
-  restore();
+  restore().then(function () { busy = false; });
 
   // for testing
   window.DreamReelDebug = {
