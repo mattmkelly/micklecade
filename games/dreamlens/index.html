@@ -50,6 +50,10 @@
   #foot > * { pointer-events: auto; max-width: 100%; }
   .strip { display: flex; overflow-x: auto; scrollbar-width: none; touch-action: pan-x; }
   .strip::-webkit-scrollbar { display: none; }
+  .row { position: relative; max-width: 100%; min-width: 0; }
+  .more { position: absolute; top: 50%; width: 46px; height: 46px; margin-top: -23px; border-radius: 50%; background: #ffd23f; color: #2a0f5a; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0, 0, 0, .55); z-index: 1; }
+  .more.l { left: -6px; } .more.r { right: -6px; }
+  .more svg { width: 60%; height: 60%; stroke-width: 3; }
   #modes { background: var(--glass); border-radius: 99px; padding: 4px; gap: 2px; }
   #modes button { display: flex; align-items: center; gap: .3em; padding: 0 .56em; min-height: max(44px, calc(var(--u) * 7)); border-radius: 99px; white-space: nowrap; font-size: max(12px, calc(var(--u) * 2)); letter-spacing: .02em; flex: none; }
   #modes svg { width: 1.5em; height: 1.5em; }
@@ -166,6 +170,6 @@
   <script src="effects.js?v=1"></script>
   <script src="props.js?v=1"></script>
   <script src="movie.js?v=1"></script>
-  <script src="game.js?v=1"></script>
+  <script src="game.js?v=2"></script>
 </body>
 </html>
