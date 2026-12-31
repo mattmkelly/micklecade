@@ -1,4 +1,4 @@
-// DreamCam: a camera with silly mirrors, looks, stickers and time tricks. effects.js draws the picture,
+// DreamLens: a camera with silly mirrors, looks, stickers and time tricks. effects.js draws the picture,
 // props.js the frames and stickers, movie.js makes the films. What you see is what gets saved.
 // Photos are kept the moment they're taken and films when you say KEEP IT, both in the Gallery's storage on this
 // device (shared/keep.js); nothing is sent anywhere. DREAMREEL hands them over through shared/handoff.js.
@@ -51,8 +51,8 @@
   var S = { look: 'none', mirror: 'none', frame: 'none', stickers: [], spot: [0.5, 0.5], pick: [0.85, 0.25, 0.2], tone: [0, 0, 0], zoom: 1,
     facing: 'user', timer: 0, unflip: false, mode: 'photo', rate: 10 };
   var ks = {};                                  // each effect remembers its own HOW MUCH
-  try { var o = JSON.parse(localStorage.getItem('dreamCam.set')) || {}; ['facing', 'timer', 'unflip', 'rate'].forEach(function (k) { if (k in o) S[k] = o[k]; }); } catch (e) { /* first time */ }
-  function remember() { try { localStorage.setItem('dreamCam.set', JSON.stringify({ facing: S.facing, timer: S.timer, unflip: S.unflip, rate: S.rate })); } catch (e) { /* */ } }
+  try { var o = JSON.parse(localStorage.getItem('dreamLens.set')) || {}; ['facing', 'timer', 'unflip', 'rate'].forEach(function (k) { if (k in o) S[k] = o[k]; }); } catch (e) { /* first time */ }
+  function remember() { try { localStorage.setItem('dreamLens.set', JSON.stringify({ facing: S.facing, timer: S.timer, unflip: S.unflip, rate: S.rate })); } catch (e) { /* */ } }
   function amount(e, v) { var k = e.id + (MIRRORS.indexOf(e) >= 0 ? '/m' : '/l'); if (v != null) ks[k] = v; return k in ks ? ks[k] : e.amount || 0; }
   function mode() { return byId(MODES, S.mode); }
 
@@ -346,15 +346,15 @@
 
   // ---------------------------------------------------------------- what you made: kept in the Gallery's storage
   var roll_ = [], at = -1, made = 0;
-  var photos = MickleKeep.open('dreamCam.photos', { picture: function (e) { return e.img; } });
+  var photos = MickleKeep.open('dreamLens.photos', { picture: function (e) { return e.img; } });
   var films = MickleKeep.open('saved.files', { picture: function (e) { return e.img; } });
-  function nameOf(it) { return 'dreamcam-' + it.at + '.' + (it.kind === 'photo' ? 'jpg' : /mp4/.test(it.blob.type) ? 'mp4' : 'webm'); }
+  function nameOf(it) { return 'dreamlens-' + it.at + '.' + (it.kind === 'photo' ? 'jpg' : /mp4/.test(it.blob.type) ? 'mp4' : 'webm'); }
   function dataUrl(b) { return new Promise(function (ok, fail) { var r = new FileReader(); r.onload = function () { ok(r.result); }; r.onerror = fail; r.readAsDataURL(b); }); }
   // -> promise: true once it's stored
   function keep(it) {
     if (it.keeping) return it.keeping;
     var blob = it.blob, entry = function (img) {
-      var e = it.kind === 'photo' ? { at: it.at, img: img } : { at: it.at, name: nameOf(it), home: 'DREAMCAM', type: blob.type, file: blob, img: it.poster };
+      var e = it.kind === 'photo' ? { at: it.at, img: img } : { at: it.at, name: nameOf(it), home: 'DREAMLENS', type: blob.type, file: blob, img: it.poster };
       if (it.id) e.id = it.id;
       return (it.kind === 'photo' ? photos : films).save(e);
     };
@@ -506,7 +506,7 @@
     // kept here first, so nothing is lost whatever happens over there
     Promise.all(list.map(keep)).then(function (ok) { if (ok.indexOf(false) >= 0) throw new Error('not kept'); return MickleHandoff.give(list.map(function (o) { return { blob: o.blob, name: nameOf(o) }; })); }).then(function () {
       stop(); wanted = false;
-      location.replace('../dreamreel/index.html?from=dreamcam');
+      location.replace('../dreamreel/index.html?from=dreamlens');
     }, function () { busy = false; toast("NO ROOM TO SEND IT OVER", 3500); });
   }
 
@@ -753,5 +753,5 @@
   requestAnimationFrame(loop);
 
   // for testing
-  window.DreamCamDebug = { S: S, get state() { return state; }, get roll() { return roll_; }, get best() { return best; }, get fx() { return fx; }, choose: choose, amount: amount, byId: byId, openTray: openTray, set dirty(v) { overDirty = true; }, get Q() { return Q; }, paint: paint, params: params };
+  window.DreamLensDebug = { S: S, get state() { return state; }, get roll() { return roll_; }, get best() { return best; }, get fx() { return fx; }, choose: choose, amount: amount, byId: byId, openTray: openTray, set dirty(v) { overDirty = true; }, get Q() { return Q; }, paint: paint, params: params };
 })();

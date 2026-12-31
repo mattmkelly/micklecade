@@ -1,5 +1,5 @@
 // Hands pictures and movies from one game to the next, through the browser's big storage (IndexedDB):
-// DreamCam -> DreamReel. Nothing leaves the device.
+// DreamLens -> DreamReel. Nothing leaves the device.
 //   MickleHandoff.give([{ blob, name }]) -> promise, once they're stored. Then go to the other game's page
 //   MickleHandoff.take()                 -> promise of File objects, oldest first. They're gone from the storage after it
 (function (global) {

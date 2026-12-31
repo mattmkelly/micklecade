@@ -1,4 +1,4 @@
-// DreamCam's effects, all drawn by the graphics chip (WebGL), so they stay live on a tablet.
+// DreamLens's effects, all drawn by the graphics chip (WebGL), so they stay live on a tablet.
 //
 // One draw per camera frame: a LOOK (colours and textures) reads the camera through a MIRROR (which bends where
 // each dot comes from), then the frame and stickers are laid on top. Any look works with any mirror.
@@ -131,7 +131,7 @@
     function shader(type, src) {
       var s = gl.createShader(type);
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error('DreamCam shader', gl.getShaderInfoLog(s), src);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) console.error('DreamLens shader', gl.getShaderInfoLog(s), src);
       return s;
     }
     function program(key, frag) {
@@ -140,7 +140,7 @@
       gl.attachShader(p, vs); gl.attachShader(p, fs);
       gl.bindAttribLocation(p, 0, 'a');
       gl.linkProgram(p);
-      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) console.error('DreamCam program', key, gl.getProgramInfoLog(p));
+      if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) console.error('DreamLens program', key, gl.getProgramInfoLog(p));
       gl.deleteShader(fs);
       var u = {};
       ['T', 'PREV', 'OVER', 'HIST', 'CROP', 'C', 'PICK', 'TONE', 't', 'K', 'KW', 'A', 'HEADAT', 'LAID'].forEach(function (n) { u[n] = gl.getUniformLocation(p, n); });

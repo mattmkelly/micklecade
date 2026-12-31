@@ -1,4 +1,4 @@
-// DreamCam's films. While filming, every picture is squeezed on its own (a "key frame", the way a flipbook has
+// DreamLens's films. While filming, every picture is squeezed on its own (a "key frame", the way a flipbook has
 // whole pages), so afterwards the film can be put together again in any order and at any speed without squeezing
 // anything twice: slow motion, fast, backwards and ping pong are ready in a moment, with nothing lost.
 //

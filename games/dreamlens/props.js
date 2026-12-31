@@ -1,4 +1,4 @@
-// DreamCam's frames and stickers, drawn in code (no image files).
+// DreamLens's frames and stickers, drawn in code (no image files).
 //   DreamProps.FRAMES    [{ id, name, draw(x, w, h) }]
 //   DreamProps.STICKERS  [{ id, name, draw(x) or char }]   draw() fills a box 100 wide, centred on 0,0
 //   DreamProps.sticker(x, id, cx, cy, size, turn)
