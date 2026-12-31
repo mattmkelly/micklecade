@@ -3067,7 +3067,13 @@
   renderBin();
   updateButtons();
   requestAnimationFrame(loop);
-  restore().then(function () { busy = false; });
+  restore().then(function () {
+    busy = false;
+    // DreamLens sent something over: onto the end of the movie, like + ADD
+    if (!/[?&]from=dreamlens/.test(location.search)) return;
+    history.replaceState(history.state, '', location.pathname);
+    MickleHandoff.take().then(importFiles).catch(function () { toast("COULDN'T GET IT FROM DREAMLENS", 3000); });
+  });
 
   // for testing
   window.DreamReelDebug = {
