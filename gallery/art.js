@@ -26,7 +26,8 @@
     { home: 'DREAMCLAY', real: 'sculpture', key: 'dreamClay.gallery', file: /^dreamclay-/i, pic: (e) => e.img, info: (e) => ({ mode: e.mode, title: e.name || '' }), clay: true },
     // photos these two take, kept only for the Gallery. The file's name has the photo's time in it
     { home: 'DREAMSCAPE', real: 'photo', only: true, key: 'dreamscape.photos', file: /^dreamscape-(\d{13})\./i, pic: (e) => e.img },
-    { home: 'COZY COVE', real: 'photo', only: true, key: 'cozyCove.photos', file: /^cozy-cove-(\d{13})\./i, pic: (e) => e.img, info: (e) => ({ title: e.title }) }
+    { home: 'COZY COVE', real: 'photo', only: true, key: 'cozyCove.photos', file: /^cozy-cove-(\d{13})\./i, pic: (e) => e.img, info: (e) => ({ title: e.title }) },
+    { home: 'DREAMLENS', real: 'photo', only: true, key: 'dreamLens.photos', file: /^dreamlens-(\d{13})\.jpg/i, pic: (e) => e.img }
   ];
   GAMES.forEach((g) => { g.shelf = MickleKeep.open(g.key, { picture: g.pic, info: g.info, paper: g.paper }); });
 
@@ -141,7 +142,10 @@
     const shelves = await Promise.all(GAMES.map((g) => g.shelf.list().catch(() => []).then((l) => l.filter((c) => c.thumb).map((c) => ({
       key: g.key + '/' + c.id, id: c.id, game: g, home: g.home, clay: !!g.clay, name: c.title || g.home, type: 'image/jpeg',
       time: +c.at || 0, movie: false, thumb: c.thumb })))));
-    const kept = (await twins(files, [].concat(...shelves))).concat(await copies().catch(() => []), await anims().catch(() => []));
+    // DreamLens keeps its films here in the app too. One that was also saved to the tablet shows once
+    const films = await copies().catch(() => []);
+    films.forEach((k) => { const f = files.find((f) => f.name === k.name); if (f) { f.twin = k; k.first = f; f.also = []; } });
+    const kept = (await twins(files, [].concat(...shelves))).concat(films.filter((k) => !k.first), await anims().catch(() => []));
     files.forEach((f) => { if (f.twin) { f.home = f.twin.home; f.clay = f.twin.clay; } });
     files.concat(kept).forEach((i) => { 
       const g = i.game || (i.twin && i.twin.game), by = g || GAMES.find((g) => g.file && g.file.test(i.name || ''));

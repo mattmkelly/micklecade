@@ -489,7 +489,7 @@
   }
   // the tiles move gently while nothing heavy is going on
   setInterval(function () {
-    if (exporting || playing || document.hidden || !bgTiles.length) return;
+    if (exporting || playing || document.hidden || !bgTiles.length || MickleGallery.isOpen()) return;
     drawBgTiles(performance.now() / 1000);
   }, 120);
   // A fun background goes into the movie at the line. Into an empty movie with clips on top,
@@ -3067,7 +3067,13 @@
   renderBin();
   updateButtons();
   requestAnimationFrame(loop);
-  restore().then(function () { busy = false; });
+  restore().then(function () {
+    busy = false;
+    // DreamLens sent something over: onto the end of the movie, like + ADD
+    if (!/[?&]from=dreamlens/.test(location.search)) return;
+    history.replaceState(history.state, '', location.pathname);
+    MickleHandoff.take().then(importFiles).catch(function () { toast("COULDN'T GET IT FROM DREAMLENS", 3000); });
+  });
 
   // for testing
   window.DreamReelDebug = {
