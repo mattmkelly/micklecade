@@ -25,6 +25,14 @@
   for (const k in window.SecretWordLists) {
     LISTS[k] = window.SecretWordLists[k].split(/\s+/).filter(Boolean).map((w) => w.toUpperCase());
   }
+  // Words a player may type: the dictionary plus every secret word. Anything else (made-up words,
+  // and words that aren't for kids) gets a friendly "not a word I know" and costs nothing.
+  const WORDS = new Set(Object.values(LISTS).flat());
+  const DICT = window.SecretWordDictionary;
+  for (const n in DICT) for (const w of DICT[n].split(/\s+/)) if (w) WORDS.add(w.toUpperCase());
+  function isWord(w) { return !DICT || WORDS.has(w); }
+  const NOT_A_WORD = ["That's not a word I know. Try another!", "Hmm, that's not in my word book. Try again!"];
+
   // len = letters in the word, rows = guesses. Younger levels get an extra guess.
   const LEVELS = [
     { id: 'k', name: 'ABC', title: 'STARTER', sub: 'TINY WORDS', grades: 'KINDER', len: 3, rows: 7, hints: 2, color: '#f472b6' },
@@ -294,7 +302,8 @@
   let state = 'title'; // title | play | reveal | result | over
   let levelIdx = clamp(save.lastLevel | 0, 0, LEVELS.length - 1);
   let lv = LEVELS[levelIdx];
-  let answer = '', rows = [], cur = '', keyState = {}, hints = [];
+  let answer = '', rows = [], cur = '', notWord = false, // notWord: cur was just turned away
+    keyState = {}, hints = [];
   let score = 0, shownScore = 0, scorePulse = 0;
   let streak = 0, bestStreak = 0, solved = 0, hearts = START_HEARTS, round = 0;
   let heartAnim = []; // per heart slot: { t, kind: 'gain'|'lose' }
@@ -336,7 +345,7 @@
   function startRound() {
     round++;
     answer = pickWord(lv);
-    rows = []; cur = ''; keyState = {}; hints = []; popT = [];
+    rows = []; cur = ''; notWord = false; keyState = {}; hints = []; popT = [];
     result = null; winT = -1;
     state = 'play';
     if (round === 1) owlSay("I'm thinking of a " + lv.len + '-letter word. Can you guess it?', 'happy');
@@ -345,7 +354,10 @@
 
   // ---------- Playing ----------
   function typeLetter(ch) {
-    if (state !== 'play' || cur.length >= lv.len) return;
+    if (state !== 'play') return;
+    if (notWord && cur.length >= lv.len) cur = ''; // turned away: typing starts a new word
+    notWord = false;
+    if (cur.length >= lv.len) return;
     cur += ch;
     popT[cur.length - 1] = 0;
     sfxType(cur.length);
@@ -353,6 +365,7 @@
   function backspace() {
     if (state !== 'play' || !cur.length) return;
     cur = cur.slice(0, -1);
+    notWord = false;
     sfxDel();
   }
   function submit() {
@@ -361,6 +374,13 @@
       shakeT = 0.45;
       sfxNope();
       owlSay(cur.length ? 'It needs ' + lv.len + ' letters!' : 'Type a ' + lv.len + '-letter word first!', 'think');
+      return;
+    }
+    if (!isWord(cur)) {
+      notWord = true;
+      shakeT = 0.45;
+      sfxNope();
+      owlSay(pick(NOT_A_WORD), 'think');
       return;
     }
     rows.push({ letters: cur, res: evaluate(cur, answer) });
@@ -520,11 +540,11 @@
   }
 
   // ---------- CHALLENGE: two players make secret words for each other ----------
-  // Each player types a secret word (3-5 letters) for the other, passing the game between
+  // Each player types a secret word (3-6 letters) for the other, passing the game between
   // them. Then both boards sit side by side and the players take turns, one guess each, on
   // their own board. Fewest guesses wins. duel.b[p] is the board player p guesses on, so its
   // answer is the word the OTHER player made.
-  const DUEL_ROWS = 6, DUEL_MIN = 3, DUEL_MAX = 5;
+  const DUEL_ROWS = 6, DUEL_MIN = 3, DUEL_MAX = 6;
   const PLAYERS = [{ name: 'PLAYER 1', color: '#f472b6' }, { name: 'PLAYER 2', color: '#38bdf8' }];
   let duel = null;
 
@@ -532,7 +552,7 @@
     if (state === 'duel' && duel) return PLAYERS[duel.step === 'make' ? duel.maker : duel.turn].color;
     return lv.color;
   }
-  function newBoard() { return { answer: '', rows: [], cur: '', keyState: {}, done: false, solved: false, shakeT: 0, popT: [], winT: -1 }; }
+  function newBoard() { return { answer: '', rows: [], cur: '', notWord: false, keyState: {}, done: false, solved: false, shakeT: 0, popT: [], winT: -1 }; }
 
   function startDuel(rematch) {
     const old = duel;
@@ -540,7 +560,7 @@
       wins: rematch && old ? old.wins : [0, 0],
       ties: rematch && old ? old.ties : 0,
       first: rematch && old ? 1 - old.first : 0, // take turns going first
-      step: 'make', maker: 0, typed: '', passTo: 0, passSub: '',
+      step: 'make', maker: 0, typed: '', notWord: false, passTo: 0, passSub: '',
       b: [newBoard(), newBoard()], turn: 0, revealClock: 0, revealPlayed: 0,
       doneT: 0, outcome: null, t: 0, shakeT: 0, popT: [],
     };
@@ -567,6 +587,11 @@
           owlSay('Secret words need ' + DUEL_MIN + ' to ' + DUEL_MAX + ' letters!', 'think');
           return;
         }
+        if (!isWord(d.typed)) {
+          d.notWord = true; d.shakeT = 0.45; sfxNope();
+          owlSay(pick(NOT_A_WORD), 'think');
+          return;
+        }
         d.b[other(d.maker)].answer = d.typed;
         d.typed = '';
         sfxHint();
@@ -579,7 +604,11 @@
         }
         d.step = 'pass'; d.t = 0;
         owlSay('Shh! Pass it over.', 'happy');
-      } else if (ch === 'DEL') { if (d.typed.length) { d.typed = d.typed.slice(0, -1); sfxDel(); } }
+        return;
+      }
+      if (ch !== 'DEL' && d.notWord && d.typed.length >= DUEL_MAX) d.typed = '';
+      d.notWord = false;
+      if (ch === 'DEL') { if (d.typed.length) { d.typed = d.typed.slice(0, -1); sfxDel(); } }
       else if (d.typed.length < DUEL_MAX) { d.typed += ch; d.popT = d.popT || []; d.popT[d.typed.length - 1] = 0; sfxType(d.typed.length); }
       return;
     }
@@ -591,10 +620,19 @@
         owlSay(PLAYERS[d.turn].name + ', your word needs ' + n + ' letters!', 'think');
         return;
       }
+      if (!isWord(bd.cur)) {
+        bd.notWord = true; bd.shakeT = 0.45; sfxNope();
+        owlSay(pick(NOT_A_WORD), 'think');
+        return;
+      }
       bd.rows.push({ letters: bd.cur, res: evaluate(bd.cur, bd.answer) });
       bd.cur = '';
       d.step = 'reveal'; d.revealClock = 0; d.revealPlayed = 0;
-    } else if (ch === 'DEL') { if (bd.cur.length) { bd.cur = bd.cur.slice(0, -1); sfxDel(); } }
+      return;
+    }
+    if (ch !== 'DEL' && bd.notWord && bd.cur.length >= n) bd.cur = '';
+    bd.notWord = false;
+    if (ch === 'DEL') { if (bd.cur.length) { bd.cur = bd.cur.slice(0, -1); sfxDel(); } }
     else if (bd.cur.length < n) { bd.cur += ch; bd.popT[bd.cur.length - 1] = 0; sfxType(bd.cur.length); }
   }
 
@@ -1929,6 +1967,8 @@
     get answer() { return answer; },
     start: (i) => startRun(i == null ? titleSel : i),
     type: (word) => { for (const ch of word.toUpperCase()) typeLetter(ch); },
+    isWord: (w) => isWord(w.toUpperCase()),
+    get cur() { return cur; }, get rows() { return rows.length; }, get hearts() { return hearts; },
     submit, useHint, next: () => { resultT = 1; nextFromResult(); },
     tick: (dt) => { update(dt); render(); },
     setStreak: (s) => { streak = s; },
