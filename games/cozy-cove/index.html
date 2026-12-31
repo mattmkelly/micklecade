@@ -336,6 +336,37 @@
   #ui #wExit { z-index: 1; }
   #ui #wJump .lbl { font-size: 0.75em; }
 
+  /* ---- SAIL: the map of all the islands, the trip on the boat, and GET ON BOAT while walking ---- */
+  #ui.atsea #tools, #ui.atsea .corner, #ui.atsea #stat { display: none; }
+  #chartUI, #sailUI { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  #chartUI[hidden], #sailUI[hidden], #ui #wBoard[hidden], #ui #chartGo[hidden] { display: none; }
+  #ui .seaName { transform: translate(-50%, -50%); transition: none; min-height: 3em; justify-content: center; }
+  #ui .seaName:active { transform: translate(-50%, -50%) scale(0.96); }
+  #ui .seaName.here { border-color: #ff9d3c; }
+  #ui .seaName.on { background: #ffe27a; border-color: #ff9d3c; z-index: 1; }
+  .seabar {
+    position: absolute; left: 50%; bottom: 0.7em; transform: translateX(-50%); pointer-events: auto; max-width: 96%;
+    display: flex; align-items: center; justify-content: center; gap: 0.7em; padding: 0.45em 0.6em 0.45em 1.1em; border-radius: 1.6em;
+    background: rgba(255, 248, 232, 0.95); border: 0.14em solid #6fb8e8; box-shadow: 0 0.2em 0 rgba(60, 40, 20, 0.25);
+    font-size: 0.9em; letter-spacing: 0.06em; z-index: 2;
+  }
+  #ui .seabar button { flex: none; flex-direction: row; padding: 0 1em; min-height: 3em; font-size: 0.85em; border-radius: 1.4em; }
+  #ui #chartGo { background: #ffe27a; border-color: #ff9d3c; }
+  #sailText {
+    position: absolute; left: 50%; top: 0.8em; transform: translateX(-50%); padding: 0.3em 1em; border-radius: 999px;
+    background: rgba(255, 248, 232, 0.85); font-size: 0.8em; letter-spacing: 0.08em; white-space: nowrap;
+  }
+  #ui #sailUI button { position: absolute; width: 4em; height: 4em; }
+  #ui #sailBack { right: 0.6em; top: 0.6em; }
+  #ui #sailView { left: 0.8em; bottom: 0.8em; }
+  #ui #sailFast { right: 0.8em; bottom: 0.8em; }
+  #ui #sailFast.on { background: #ffe27a; border-color: #ff9d3c; }
+  #ui #sailUI button .big { font-size: 1.5em; line-height: 1; }
+  #ui #wBoard { position: absolute; left: 50%; bottom: 1em; transform: translateX(-50%); flex-direction: row; gap: 0.5em; padding: 0.3em 1em; z-index: 1; background: #ffe27a; border-color: #ff9d3c; }
+  #ui #wBoard .lbl { font-size: 0.8em; }
+  #curtain { position: absolute; inset: 0; z-index: 4; background: #eef8fb; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
+  #curtain.on { opacity: 1; pointer-events: auto; }
+
   /* ---- MY ISLANDS screen and the photo popup ---- */
   #islands, #photoView, #ask {
     position: absolute; inset: 0; z-index: 5; pointer-events: auto;
@@ -440,6 +471,10 @@
           </button>
         </div>
         <div id="cornerR" class="corner">
+          <button id="sailBtn" type="button" aria-label="Sail to another island">
+            <svg viewBox="0 0 24 24"><path d="M1 19q3-3 6 0t6 0 6 0 4 0v4H1z" fill="#39bfd6"/><path d="M3 13h18l-3 6H6z" fill="#c0563c"/><path d="M11.500 2v11" stroke="#8a5a36" stroke-width="1.400"/><path d="M12.500 3v8.500H20z" fill="#ffb52e"/><path d="M10.500 5v6.500H5z" fill="#fff" stroke="#b9a27a" stroke-width=".6"/></svg>
+            <span class="lbl">SAIL</span>
+          </button>
           <button id="walkBtn" type="button" aria-label="Walk around">
             <svg viewBox="0 0 24 24"><path d="M8 3c1.700 0 2.500 2 2.200 4.500-.2 1.800-1.300 2.700-2.400 2.500S6 8.700 6 7c0-2.300.6-4 2-4zM7 12.200l3 .5-.3 2.300c-.2 1.300-1.300 1.800-2.100 1.500S6.400 15.500 6.600 14z" fill="#8a5a36"/><path d="M16 7c1.700 0 2.500 2 2.200 4.500-.2 1.800-1.300 2.700-2.400 2.500S14 12.700 14 11c0-2.300.6-4 2-4zM15 16.200l3 .5-.3 2.300c-.2 1.300-1.300 1.800-2.100 1.500s-1.200-1-1-2.500z" fill="#b98652"/></svg>
             <span class="lbl">WALK</span>
@@ -523,8 +558,29 @@
             <div id="wMove" class="wstick"><div class="wknob"></div><span class="wtag">MOVE</span></div>
             <div id="wLook" class="wstick"><div class="wknob"></div><span class="wtag">LOOK</span></div>
           </div>
+          <button id="wBoard" type="button" hidden><svg viewBox="0 0 24 24"><path d="M1 19q3-3 6 0t6 0 6 0 4 0v4H1z" fill="#39bfd6"/><path d="M3 13h18l-3 6H6z" fill="#c0563c"/><path d="M11.500 2v11" stroke="#8a5a36" stroke-width="1.400"/><path d="M12.500 3v8.500H20z" fill="#ffb52e"/><path d="M10.500 5v6.500H5z" fill="#fff" stroke="#b9a27a" stroke-width=".6"/></svg><span class="lbl">GET ON BOAT</span></button>
           <button id="wJump" type="button" aria-label="Jump"><span class="lbl">JUMP</span></button>
         </div>
+
+        <div id="chartUI" hidden>
+          <div id="chartNames"></div>
+          <div class="seabar">
+            <span id="chartText"></span>
+            <button id="chartGo" type="button">SET SAIL</button>
+            <button id="chartClose" type="button">BACK</button>
+          </div>
+        </div>
+
+        <div id="sailUI" hidden>
+          <div id="sailText"></div>
+          <button id="sailBack" type="button" aria-label="Turn back"><span class="big">&#8617;</span><span class="lbl">GO BACK</span></button>
+          <button id="sailView" type="button" aria-label="Change the view">
+            <svg viewBox="0 0 24 24"><path d="M1.500 12Q12 1 22.500 12 12 23 1.500 12z" fill="#fff" stroke="#5a6fd0" stroke-width="1.800"/><circle cx="12" cy="12" r="4" fill="#5a6fd0"/></svg>
+            <span class="lbl" id="sailViewLbl"></span>
+          </button>
+          <button id="sailFast" type="button" aria-label="Go faster"><span class="big">&#187;</span><span class="lbl">FASTER</span></button>
+        </div>
+        <div id="curtain"></div>
 
         <div id="movieUI" hidden>
           <span class="bars"></span><span class="bars low"></span>
@@ -592,10 +648,11 @@
       <span>PHOTO TAKES A PICTURE YOU CAN SAVE TO THE DEVICE. STYLE IS UP HERE IN THE MENU.</span>
       <span>EVERY GROUP OF 3 OR MORE HOMES IS A TOWN. TAP A TOWN'S NAME TO RENAME IT.</span>
       <span>WALK (TOP RIGHT), THEN TAP A SPOT, PUTS YOU THERE ON YOUR ISLAND, SEEING THROUGH A VILLAGER'S EYES: LEFT THUMB MOVES, RIGHT THUMB LOOKS ROUND (OR ARROWS TO WALK AND TURN, A / D TO STEP SIDEWAYS), JUMP OR SPACE, BUILD TO GO BACK.</span>
+      <span>SAIL (TOP RIGHT) SHOWS ALL YOUR ISLANDS ON ONE BIG SEA. PICK ONE AND THE BOAT TAKES YOU THERE. DRAG TO LOOK ROUND, AND SWITCH BETWEEN ON BOARD AND SEE BOAT.</span>
       <span>HOLIDAYS COME BY THEMSELVES -- OR PICK ONE WITH HOLIDAY IN THE MENU. KEEP AN EYE ON THE SEA, DAY AND NIGHT...</span>
       <span>TWO FINGERS: PINCH, TWIST AND SLIDE THE VIEW.</span>
       <span>NAMES (TOP LEFT) HIDES OR SHOWS THE TOWN NAMES. MOVIE FLIES A CAMERA ROUND YOUR ISLAND -- TAP TO STOP.</span>
-      <span>KEYS: ARROWS + SPACE, 1-9 AND 0 TOOLS, Q/E TURN, C COLOR, N NIGHT, M MUSIC, I ISLANDS, G WALK, T NAMES, V MOVIE, Z UNDO.</span>
+      <span>KEYS: ARROWS + SPACE, 1-9 AND 0 TOOLS, Q/E TURN, C COLOR, N NIGHT, M MUSIC, I ISLANDS, G WALK, B BOAT, T NAMES, V MOVIE, Z UNDO.</span>
       <span>CONTROLLER: A BUILD, B DIG, LB/RB TOOL, X COLOR, Y NIGHT.</span>
     </div>
   </div>
@@ -606,6 +663,6 @@
   <script src="../../shared/gamepad.js"></script>
   <script src="../../shared/scores.js"></script>
   <script src="../../shared/menu.js?v=2" data-at="0,0" data-portrait="fill"></script>
-  <script src="game.js?v=8"></script>
+  <script src="game.js?v=9"></script>
 </body>
 </html>

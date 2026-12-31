@@ -82,7 +82,7 @@
   const objs = new Array(N * N).fill(null);
   const anim = new Array(N * N).fill(null);
   const landAnim = new Array(N * N).fill(null);
-  const chimneys = new Map();
+  let chimneys = new Map();              // (these two are swapped while a far island is drawn, see SAIL)
 
   let clock = 0;
   const cx = (i) => i % N, cz = (i) => (i / N) | 0;
@@ -290,7 +290,7 @@
     const mesh = new THREE.Mesh(geo, terrMat);
     mesh.receiveShadow = true; mesh.castShadow = true;
     scene.add(mesh);
-    chunks.push({ geo: geo, dirty: true });
+    chunks.push({ geo: geo, mesh: mesh, dirty: true });
   }
   const seabed = new THREE.Mesh(new THREE.PlaneGeometry(WSIZE, WSIZE), new THREE.MeshLambertMaterial({ color: 0x2f9fbe }));
   seabed.rotation.x = -Math.PI / 2; seabed.position.y = SEABED - 0.02;
@@ -332,44 +332,54 @@
   const groundAtT = (x, z) => groundWith(cellT, x, z);    // where the ground will settle (rivers' falls use this)
   const TC = { deep: C(0x2f9fbe), sand: C(0xf5e3aa), grass: C(0x86cc62), grass2: C(0xb2dc74), high: C(0xcfe08a), cliff: C(0xc2a273),
     rock: C(0x9a948c), snow: C(0xf6f9fc) };
-  shoreU.uDeep.value = TC.deep;          // the shore shader follows the style's sea colour
   const terrNoise = makeNoise(31);
   const tc = new THREE.Color();
   const ROCK0 = levelY(6), ROCK1 = levelY(9), SNOW0 = levelY(11), SNOW1 = levelY(13);
+  // the ground's colour at a point (into tc); il: how level it is, 1 is flat
+  function tintGround(x, y, z, il) {
+    const blot = terrNoise((x + 200) * 0.28, (z + 200) * 0.28, 64);
+    tc.copy(TC.grass).lerp(TC.grass2, blot).lerp(TC.high, mix01(y, LANDH + 0.2, LANDH + STEP * 3) * 0.8);
+    if (y > LANDH - 0.1) tc.lerp(TC.cliff, mix01(0.93 - il, 0, 0.3) * 0.75);              // steep sides turn earthy
+    if (y > ROCK0) tc.lerp(TC.rock, mix01(y, ROCK0, ROCK1) * (0.6 + blot * 0.35));          // bare rock up high
+    if (y > SNOW0) tc.lerp(TC.snow, mix01(y + (blot - 0.5) * 1.2, SNOW0, SNOW1));             // snowy peaks
+    if (y < 0.44) tc.lerp(TC.sand, 1 - mix01(y, 0.2, 0.44));                                // the beach
+    if (y < -0.3) tc.lerp(TC.deep, 1 - mix01(y, SEABED + 0.02, -0.3));                       // ...which fades into the sea floor
+  }
+  // near the sea: any of the 2 x 2 cells round this point is water
+  // (but not round a river cell: its bed is cut down near sea level and would foam too)
+  function bySea(x, z) {
+    const gx = Math.floor(x / T + N / 2 - 0.5), gz = Math.floor(z / T + N / 2 - 0.5);
+    let wet = 0;
+    for (let k = 0; k < 4; k++) {
+      const a = gx + (k & 1), c = gz + (k >> 1);
+      if (!inb(a, c) || !land[c * N + a]) wet = 1;
+      else if (kind[c * N + a] === RIVER) return 0;
+    }
+    return wet;
+  }
   function rebuildChunk(ch) {
     const geo = ch.geo, pos = geo.attributes.position.array, nor = geo.attributes.normal.array, colr = geo.attributes.color.array, sea = geo.attributes.aSea.array;
     const count = pos.length / 3, e = 0.12;
+    let top = SEABED;
     for (let n = 0; n < count; n++) {
       const x = pos[n * 3], z = pos[n * 3 + 2];
       const y = groundAt(x, z);
       pos[n * 3 + 1] = y;
+      if (y > top) top = y;
       // normals from the slope itself, so neighbouring chunks light up the same at their seam
       const hx = (groundAt(x + e, z) - groundAt(x - e, z)) / (2 * e), hz = (groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e);
       const il = 1 / Math.sqrt(hx * hx + 1 + hz * hz);
       nor[n * 3] = -hx * il; nor[n * 3 + 1] = il; nor[n * 3 + 2] = -hz * il;
-      const blot = terrNoise((x + 200) * 0.28, (z + 200) * 0.28, 64);
-      tc.copy(TC.grass).lerp(TC.grass2, blot).lerp(TC.high, mix01(y, LANDH + 0.2, LANDH + STEP * 3) * 0.8);
-      if (y > LANDH - 0.1) tc.lerp(TC.cliff, mix01(0.93 - il, 0, 0.3) * 0.75);              // steep sides turn earthy
-      if (y > ROCK0) tc.lerp(TC.rock, mix01(y, ROCK0, ROCK1) * (0.6 + blot * 0.35));          // bare rock up high
-      if (y > SNOW0) tc.lerp(TC.snow, mix01(y + (blot - 0.5) * 1.2, SNOW0, SNOW1));             // snowy peaks
-      if (y < 0.44) tc.lerp(TC.sand, 1 - mix01(y, 0.2, 0.44));                                // the beach
+      tintGround(x, y, z, il);
       colr[n * 3] = tc.r; colr[n * 3 + 1] = tc.g; colr[n * 3 + 2] = tc.b;
-      // near the sea: any of the 2 x 2 cells round this point is water
-      const gx = Math.floor(x / T + N / 2 - 0.5), gz = Math.floor(z / T + N / 2 - 0.5);
-      // (but not round a river cell: its bed is cut down near sea level and would foam too)
-      let wet = 0, riv = 0;
-      for (let k = 0; k < 4; k++) {
-        const a = gx + (k & 1), c = gz + (k >> 1);
-        if (!inb(a, c) || !land[c * N + a]) wet = 1;
-        else if (kind[c * N + a] === RIVER) riv = 1;
-      }
-      sea[n] = wet && !riv ? 1 : 0;
+      sea[n] = bySea(x, z);
     }
     geo.attributes.position.needsUpdate = true;
     geo.attributes.normal.needsUpdate = true;
     geo.attributes.color.needsUpdate = true;
     geo.attributes.aSea.needsUpdate = true;
     geo.computeBoundingSphere();
+    ch.mesh.visible = top > SEABED + 0.001;          // nothing but sea floor: the big seabed sheet is there already
     ch.dirty = false;
   }
   // cell i's height reaches one cell out, so the chunks round it redraw
@@ -450,6 +460,8 @@
       const b = Math.min(255, Math.round(v * px / SH_MAX * 255));
       shoreData[n * 4] = shoreData[n * 4 + 1] = shoreData[n * 4 + 2] = shoreData[n * 4 + 3] = b;
     }
+    // the map's own edge is stretched out over the rest of the sea: that is all deep water
+    for (let k = 0; k < SH_S; k++) for (const n of [k, (SH_S - 1) * SH_S + k, k * SH_S, k * SH_S + SH_S - 1]) shoreData.fill(255, n * 4, n * 4 + 4);
     shoreTex.needsUpdate = true;
   }
   // (at most four times a second while the land is moving)
@@ -579,6 +591,7 @@
   const CONE = new THREE.ConeGeometry(1, 1, 7);
 
   // ---------- Houses ----------
+  let plain = false;       // far away islands with very many floors leave out the trimmings
   function buildHouse(i, b, g, l) {
     const x = cx(i), z = cz(i), h = hgt[i], lv = land[i];
     const wc = wallC[col[i] % 6], rc = roofC[col[i] % 6];
@@ -595,7 +608,7 @@
     // deep thatch. NORTHEAST: shingles, white corner boards, dormers and a big brick chimney.
     const sty = styleN % STYLES.length;
     const lift = sty === 2 ? 0.38 : 0;
-    const shutter = sty === 1 ? K.white : sty === 3 ? K.dark : null;
+    const shutter = plain ? null : sty === 1 ? K.white : sty === 3 ? K.dark : null;
     const shingle = wc.clone().multiplyScalar(0.86);
     const P = (d, a, q, y) => { const e = (d + 1) % 4; return [a * DX[d] + q * DX[e], y, a * DZ[d] + q * DZ[e]]; };
     if (lift) {                         // a deck on posts, shared with any houses next door
@@ -620,7 +633,7 @@
         const e = (d + 1) % 4, p = (d + 3) % 4;
         if (!c[d]) {
           b.wall(d, B, -B, B, y0, y1, kc);
-          if (sty === 3) {             // shingle lines and white corner boards
+          if (sty === 3 && !plain) {   // shingle lines and white corner boards
             for (let q = 1; q < 4; q++) b.wall(d, B + 0.006, -B, B, yf + q * 0.27, yf + q * 0.27 + 0.025, shingle);
             b.wall(d, B + 0.012, -B, -B + 0.09, y0, y1, K.white);
             b.wall(d, B + 0.012, B - 0.09, B, y0, y1, K.white);
@@ -705,7 +718,7 @@
       }
     }
     const hol = holiday();
-    if (hol === 'halloween' && doorDir >= 0) {     // a jack-o'-lantern by the door
+    if (hol === 'halloween' && doorDir >= 0 && !plain) {     // a jack-o'-lantern by the door
       const pp = P(doorDir, B + 0.32, 0.45, lift);
       b.add(ICO1, M(pp[0], pp[1] + 0.14, pp[2], 0.17, 0.14, 0.17), K.orange);
       b.box(pp[0] - 0.02, pp[1] + 0.26, pp[2] - 0.02, pp[0] + 0.02, pp[1] + 0.34, pp[2] + 0.02, K.pine);
@@ -996,7 +1009,7 @@
   const lavaMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: lavaTex, emissive: 0xff5a14, emissiveIntensity: 0.55, emissiveMap: lavaTex, side: THREE.DoubleSide });
   const lavaFallMat = new THREE.MeshLambertMaterial({ color: 0xffffff, map: lavaFallTex, emissive: 0xff6a1a, emissiveIntensity: 0.7, emissiveMap: lavaFallTex, side: THREE.DoubleSide });
   const isLava = (i) => kind[i] === RIVER && vr[i] === 1;
-  const fallSpots = new Map();        // cell -> where its falls land (spray comes up from there)
+  let fallSpots = new Map();          // cell -> where its falls land (spray comes up from there)
   // a strip of falling water: along d from a0 to a1, at heights y0 -> y1, halfw either side
   function FallBuilder() { this.p = []; this.uv = []; }
   FallBuilder.prototype.strip = function (d, a0, y0, a1, y1, hw, v0, v1) {
@@ -1097,7 +1110,7 @@
     return Math.hypot(riverField(px + e, pz) - riverField(px - e, pz), riverField(px, pz + e) - riverField(px, pz - e)) / (2 * e);
   }
   // sample points across a cell, packed round the edges where hill steps bend
-  const RSAMP = [-1, -0.9, -0.8, -0.7, -0.35, 0, 0.35, 0.7, 0.8, 0.9, 1];
+  let RSAMP = [-1, -0.9, -0.8, -0.7, -0.35, 0, 0.35, 0.7, 0.8, 0.9, 1];
   function riverSamples(lo, hi) {
     const a = [lo];
     RSAMP.forEach((s) => { if (s > lo + 0.02 && s < hi - 0.02) a.push(s); });
@@ -1408,7 +1421,7 @@
     return b.build();
   }
   const boatGeo = (sty) => boatGeos[sty] || (boatGeos[sty] = makeBoat(sty));
-  [[80, 0.03, 0], [92, -0.022, 2.4], [104, 0.018, 4.4]].forEach(function (q) {
+  [[0.48, 0.03, 0], [0.52, -0.022, 2.4], [0.5, 0.018, 4.4]].forEach(function (q) {
     const m = new THREE.Mesh(boatGeo(0), townMat);
     m.castShadow = true;
     m.scale.setScalar(1.6);
@@ -1870,7 +1883,7 @@
     tone(300, 0.6, 'sine', 0.03, 0, 900);
   }
   function updateFireworks(dt) {
-    if (holiday() === 'newyear' && nightK > 0.6 && started) {
+    if (holiday() === 'newyear' && nightK > 0.6 && started && !chart) {
       fwT -= dt;
       if (fwT <= 0) { fwT = 0.5 + Math.random() * 1.1; launchFirework(); }
     }
@@ -2002,7 +2015,7 @@
       const a = gx + dx, b = gz + dz;
       if (inb(a, b) && (land[b * N + a] || kind[b * N + a])) return false;
     }
-    return true;
+    return !farSolid(x, z);
   };
   function updateMonster(dt) {
     if (!sea.on) {
@@ -2073,7 +2086,7 @@
       if (!g.live()) continue;
       _v.set(g.who.x, g.who.y + 1.2, g.who.z).project(camera);
       const d = Math.hypot(r.left + (_v.x + 1) / 2 * r.width - px, r.top + (1 - _v.y) / 2 * r.height - py);
-      if (d < 70 && _v.z < 1) { g.tap(); return true; }
+      if (d < (g.r || 70) && _v.z < 1) { g.tap(); return true; }
     }
     if (!best) return false;
     const again = best.tapAt !== undefined && clock - best.tapAt < 10;
@@ -2118,14 +2131,18 @@
     src.connect(flt); flt.connect(rainGain); rainGain.connect(sfxBus);
     src.start();
   }
-  function setWeatherFx() {
+  let wxNow = 0;                     // the weather to show: the island's, or the next one's when sailing there
+  function setWeatherFx(w) {
+    const weather = wxNow = w === undefined ? styleWeather() : w;
     wPts.visible = weather > 0;
     wMat.size = [0.16, 0.13, 0.26, 0.24][weather];
     wMat.color.set([0xffffff, 0xd6ecff, 0xf2a03c, 0xffffff][weather]);
     wGeo.setDrawRange(0, [0, WN, 110, 380][weather]);
     if (rainGain) rainGain.gain.setTargetAtTime(weather === 1 ? 0.045 : 0, ac.currentTime, 0.6);
   }
+  const styleWeather = () => weather;
   function updateWeather(dt) {
+    const weather = wxNow;
     if (!weather) return;
     const fall = [0, 24, 1.5, 2.2][weather], drift = [0, 0.4, 1.6, 1.0][weather];
     for (let n = 0; n < WN; n++) {
@@ -2140,7 +2157,7 @@
   }
 
   // ---------- The island's look: style + weather set every colour, then everything is redrawn ----------
-  function applyLook() {
+  function paint() {                 // every colour things are built with, for this style and weather
     const st = STYLES[styleN % STYLES.length], w = weather;
     RH = st.rh;
     for (let k = 0; k < 6; k++) {
@@ -2163,11 +2180,21 @@
       K.leaf.set(0xdfe9ec); K.leaf2.set(0xffffff); K.pink.set(0xe3eaee); K.pink2.set(0xffffff);
       K.pine.set(0x5f9a84); K.pine2.set(0xeaf2f2); K.palm.set(0x9fc8b0);
     }
-    WATER_DAY.set(st.water);
-    if (w === 1) WATER_DAY.lerp(C(0x7f9aa8), 0.35); else if (w === 3) WATER_DAY.lerp(C(0x9fc0cc), 0.4);
-    SKY_DAY.set([0xa6e3ff, 0x9fb4c2, 0xc4e0ea, 0xd6e4ec][w]);
-    seabed.material.color.copy(TC.deep);
-    riverMat.color.copy(WATER_DAY).lerp(K.white, 0.12);
+  }
+  // the colours of the sea and sky
+  function airOf(sty, w) {
+    const st = STYLES[sty % STYLES.length], sea = C(st.water);
+    if (w === 1) sea.lerp(C(0x7f9aa8), 0.35); else if (w === 3) sea.lerp(C(0x9fc0cc), 0.4);
+    return { water: sea, sky: C([0xa6e3ff, 0x9fb4c2, 0xc4e0ea, 0xd6e4ec][w]), deep: C(st.deep) };
+  }
+  function setAir(a, b, k) {         // a, or on the way from a to b while sailing
+    WATER_DAY.copy(a.water).lerp(b.water, k); SKY_DAY.copy(a.sky).lerp(b.sky, k);
+    seabed.material.color.copy(a.deep).lerp(b.deep, k); shoreU.uDeep.value.copy(seabed.material.color);
+    applyNight();
+  }
+  function applyLook() {
+    paint();
+    const air = airOf(styleN, weather);
     for (let v = 0; v < NATURE_N; v++) { natureGeo[v].dispose(); natureGeo[v] = makeNature(v); }
     boats.forEach(function (bt) { bt.m.geometry = boatGeo(styleN % STYLES.length); });
     const hol = holiday();
@@ -2178,7 +2205,7 @@
     showColour();
     showLook();
     redrawAll();
-    applyNight();
+    setAir(air, air, 0);
   }
   const styleBtn = document.getElementById('styleBtn');
   const weatherLbl = document.getElementById('weatherLbl'), weatherIco = document.getElementById('weatherIco');
@@ -2201,7 +2228,7 @@
     const order = ['auto', 'halloween', 'christmas', 'newyear', 'off'];
     holidayPick = order[(order.indexOf(holidayPick) + 1) % order.length];
     try { localStorage.setItem('cozyCove.holiday', holidayPick); } catch (e) { /* storage can be off */ }
-    applyLook();
+    applyLook(); syncFar();
     blipSfx();
     const h = holiday();
     toast(h ? 'HAPPY ' + HOLINAME[h] + '!' : 'NO HOLIDAY');
@@ -2609,7 +2636,7 @@
     for (let n = 0; n < towns.length; n++) {
       const t = towns[n];
       _v.set(t.x, t.y, t.z).project(camera);
-      const off = _v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || walking || movie || !namesOn;
+      const off = _v.z > 1 || Math.abs(_v.x) > 1.1 || Math.abs(_v.y) > 1.1 || walking || movie || chart || sail || !namesOn;
       t.el.style.display = off ? 'none' : '';
       if (off) continue;
       t.el.style.left = ((_v.x + 1) / 2 * r.width) + 'px';
@@ -2662,7 +2689,13 @@
       localStorage.setItem(islandKey(curId), islandText());
     } catch (e) { storageFull(); return false; }
     const e = entry(curId);
-    if (e) { e.homes = homes; e.people = people; e.updated = Date.now(); writeIndex(); }
+    if (e) {
+      const was = e.reach;
+      e.homes = homes; e.people = people; e.updated = Date.now(); e.reach = reachOf(land, kind);
+      writeIndex();
+      if (e.reach !== was && !sail) syncFar();     // it grew: the hexes may have to as well
+    }
+    moorBoat();
     return true;
   }
   function clearAll() {
@@ -2693,25 +2726,33 @@
     land[at(1, -2)] = land[at(0, -2)] = land[at(1, -1)] = 2;     // a little hill to start with
     mile = 1;
   }
-  function load() {
+  // an island as it is stored -> its cells and settings (null if there is nothing there)
+  function unpack(text) {
     try {
-      const s = JSON.parse(localStorage.getItem(islandKey(curId)));
-      if (!s || !s.cells || !s.cells.length) return false;
-      clearAll();
+      const s = JSON.parse(text);
+      if (!s || !s.cells || !s.cells.length) return null;
+      const u = { style: (s.style | 0) % STYLES.length, weather: (s.weather | 0) % WEATHERS.length, night: s.night ? 1 : 0, mile: s.mile || 0,
+        towns: s.towns && typeof s.towns === 'object' ? s.towns : {} };
+      ['land', 'kind', 'hgt', 'col', 'vr', 'twn'].forEach(function (k) { u[k] = new Uint8Array(N * N); });
       // islands saved before the map grew were 20 x 20: they move into the middle
       const n = s.n || 20, off = Math.floor((N - n) / 2);
       s.cells.forEach(function (c) {
         const x = c[0] % n + off, z = Math.floor(c[0] / n) + off;
         if (!inb(x, z)) return;
         const i = z * N + x;
-        land[i] = Math.min(MAXLV, c[1]); kind[i] = c[2]; hgt[i] = Math.min(MAXH, c[3]); col[i] = c[4]; vr[i] = c[5]; twn[i] = c[6] || 0;
+        u.land[i] = Math.min(MAXLV, c[1]); u.kind[i] = c[2]; u.hgt[i] = Math.min(MAXH, c[3]); u.col[i] = c[4]; u.vr[i] = c[5]; u.twn[i] = c[6] || 0;
       });
-      night = s.night ? 1 : 0; nightK = night;
-      styleN = (s.style | 0) % STYLES.length; weather = (s.weather | 0) % WEATHERS.length;
-      mile = s.mile || 0;
-      townNames = s.towns && typeof s.towns === 'object' ? s.towns : {};
-      return true;
-    } catch (e) { return false; }
+      return u;
+    } catch (e) { return null; }
+  }
+  function load() {
+    let u = null;
+    try { u = unpack(localStorage.getItem(islandKey(curId))); } catch (e) { /* storage can be off */ }
+    if (!u) return false;
+    clearAll();
+    land.set(u.land); kind.set(u.kind); hgt.set(u.hgt); col.set(u.col); vr.set(u.vr); twn.set(u.twn);
+    night = nightK = u.night; styleN = u.style; weather = u.weather; mile = u.mile; townNames = u.towns;
+    return true;
   }
 
   // ---------- Tools ----------
@@ -3000,7 +3041,7 @@
     try { islands = JSON.parse(localStorage.getItem(INDEX_KEY)) || []; } catch (e) { islands = []; }
     if (!Array.isArray(islands)) islands = [];
   }
-  function writeIndex() { try { localStorage.setItem(INDEX_KEY, JSON.stringify(islands)); } catch (e) { storageFull(); } }
+  function writeIndex() { placeHexes(); try { localStorage.setItem(INDEX_KEY, JSON.stringify(islands)); } catch (e) { storageFull(); } }
   let fullWarned = 0;
   function storageFull() {
     if (performance.now() - fullWarned < 20000) return;
@@ -3027,7 +3068,7 @@
   let thumbT = 0;
   function captureThumb(fromPhoto) {
     const e = entry(curId);
-    if (!e) return;
+    if (!e || chart || sail) return;           // (the view isn't of this island just now)
     try {
       if (!fromPhoto) cleanFrame();
       const c = document.createElement('canvas');
@@ -3045,6 +3086,7 @@
     towns = [];
     for (let n = 0; n < bubbles.length; n++) bubbles[n].el.remove();
     bubbles.length = 0;
+    ghost.on = sea.on = ghostShip.visible = monster.visible = false;
   }
   function openIsland(id) {
     curId = id;
@@ -3053,6 +3095,7 @@
     resetWorld();
     applyLook(); showNight(); recount(true); focusIsland();
     showIslandName();
+    moorBoat(); syncFar();
   }
   function createIsland() {
     const id = makeId();
@@ -3065,6 +3108,7 @@
     applyLook(); showNight(); recount(true); focusIsland();
     save();
     showIslandName();
+    syncFar();
   }
   function leaveIsland() { if (curId) { captureThumb(); save(); } }
 
@@ -3278,8 +3322,8 @@
         const id = makeId();
         try { localStorage.setItem(islandKey(id), raw); } catch (err) { noRoom(); return; }
         const i = islands.indexOf(e);
-        islands.splice(i + 1, 0, { id: id, name: (e.name.slice(0, NAME_MAX - 2) + ' 2'), homes: e.homes, people: e.people, updated: Date.now(), thumb: e.thumb });
-        writeIndex(); renderIslands(); blipSfx();
+        islands.splice(i + 1, 0, { id: id, name: (e.name.slice(0, NAME_MAX - 2) + ' 2'), homes: e.homes, people: e.people, updated: Date.now(), thumb: e.thumb, reach: here ? undefined : e.reach });
+        writeIndex(); syncFar(); renderIslands(); blipSfx();
       });
       const old = oldBtns[e.id] = mk('OLD SAVES', function () { savesOf(e.id).then(function (list) { if (mine === drawn && list.length) { renderSaves(e, list); blipSfx(); } }); });
       old.disabled = true;         // until we know there are some
@@ -3289,7 +3333,7 @@
           islands.splice(islands.indexOf(e), 1);
           writeIndex();
           savesOf(e.id).then(function (list) { if (list.length) saveShelf.remove(list.map((c) => c.id)); });
-          if (e.id === curId) { if (islands.length) openIsland(islands[0].id); else createIsland(); }
+          if (e.id === curId) { if (islands.length) openIsland(islands[0].id); else createIsland(); } else syncFar();
           renderIslands(); digSfx();
         });
       });
@@ -3371,10 +3415,11 @@
     const s = Math.sin(cam.yaw), c = Math.cos(cam.yaw);
     cam.tx += (-c * dx - s * dy / Math.sin(cam.el)) * wpp;
     cam.tz += (s * dx - c * dy / Math.sin(cam.el)) * wpp;
-    cam.tx = Math.max(-lim, Math.min(lim, cam.tx));
-    cam.tz = Math.max(-lim, Math.min(lim, cam.tz));
+    const l = chart ? chart.lim : lim;
+    cam.tx = Math.max(-l, Math.min(l, cam.tx));
+    cam.tz = Math.max(-l, Math.min(l, cam.tz));
   }
-  function zoomBy(f) { cam.distT = Math.max(ZMIN, Math.min(ZMAX, cam.distT * f)); }
+  function zoomBy(f) { cam.distT = Math.max(chart ? 160 : ZMIN, Math.min(chart ? chart.zmax : ZMAX, cam.distT * f)); }
   // point the camera at the middle of the land, far enough back to see all of it
   function focusIsland() {
     let sx = 0, sz = 0, n = 0, x0 = N, x1 = 0, z0 = N, z1 = 0;
@@ -3394,6 +3439,10 @@
     const d = cam.dist * fitK;
     scene.fog.near = d * 1.2 + 30;
     scene.fog.far = Math.min(WSIZE / 2 - 20, d * 3 + 120);
+    if (chart) { scene.fog.near = d * 2; scene.fog.far = d * 5; }
+    if (sail) { scene.fog.near = 90; scene.fog.far = 330; }
+    const wide = chart ? Math.max(1, d / 700) : 1;          // the map can look further than the sea sheet reaches
+    water.scale.set(wide, 1, wide); seabed.scale.set(wide, wide, 1);
     water.position.x = seabed.position.x = Math.round(cam.tx / WSEG) * WSEG;
     water.position.z = seabed.position.z = Math.round(cam.tz / WSEG) * WSEG;
     sun.target.position.set(cam.tx, 0, cam.tz);
@@ -3410,8 +3459,9 @@
   document.getElementById('rotR').addEventListener('click', function () { unlockAudio(); turn(1); });
   function placeCamera() {
     const ce = Math.cos(cam.el), d = cam.dist * fitK;
+    if (sail) { placeSailCamera(); return; }
     if (movie) { camera.position.copy(movie.pos); camera.lookAt(movie.look); return; }
-    if (walking) {                     // first person: you see what the villager sees
+    if (walking && !chart) {           // first person: you see what the villager sees
       const eye = walker.y + (walker.swim ? 0.34 : EYE) + walker.bob, cp = Math.cos(walker.pitch);
       camera.position.set(walker.x, eye, walker.z);
       camera.lookAt(walker.x - Math.sin(cam.yaw) * cp, eye + Math.sin(walker.pitch), walker.z - Math.cos(cam.yaw) * cp);
@@ -3533,6 +3583,7 @@
   }
   function stopWalk() {
     if (!walking) return;
+    boardBtn.hidden = true;
     walking = false;
     camera.near = 1; camera.updateProjectionMatrix();
     Object.assign(cam, saved);
@@ -3641,6 +3692,7 @@
       const nx = walker.x + vx * speed * dt, nz = walker.z + vz * speed * dt;
       const can = (x, z) => {
         if (Math.abs(x) > N + 1 || Math.abs(z) > N + 1 || solidAt(x, z)) return false;
+        if (hexOut(x, z) > HEX / 2 - 2 && hexOut(x, z) > hexOut(walker.x, walker.z)) return false;     // that's the next island's sea: take the boat
         return standAt(x, z).y - walker.y < 0.55 || walker.vy > 0.5;     // too steep to step up: jump it
       };
       if (can(nx, nz)) { walker.x = nx; walker.z = nz; }
@@ -3667,6 +3719,7 @@
     // the sea, shadows and fog follow you
     cam.tx = walker.x; cam.tz = walker.z;
     cam.yawT = cam.yaw;
+    boardBtn.hidden = !nearBoat();
     // say hello to whoever you pass
     walker.hiT -= dt;
     if (walker.hiT <= 0) {
@@ -3703,6 +3756,7 @@
     unlockAudio();
     if (movie) { stopMovie(); return; }
     try { view.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
+    if (chart || sail) { seaDown(e); return; }
     if (walking) {
       if (greet(e.clientX, e.clientY)) return;
       lookDrag = { id: e.pointerId, x: e.clientX, y: e.clientY };
@@ -3737,6 +3791,7 @@
     }
   });
   view.addEventListener('pointermove', function (e) {
+    if (chart || sail) { seaMove(e); return; }
     if (walking) {
       if (lookDrag && lookDrag.id === e.pointerId) {
         cam.yaw += (e.clientX - lookDrag.x) * 0.006;
@@ -3776,6 +3831,7 @@
     }
   });
   function pointerEnd(e) {
+    if (seaPtrs.size) { seaUp(e); return; }
     if (lookDrag && lookDrag.id === e.pointerId) lookDrag = null;
     if (walking) { pointers.delete(e.pointerId); return; }
     if (pending && pending.id === e.pointerId) firePending();
@@ -3790,7 +3846,8 @@
   view.addEventListener('contextmenu', function (e) { e.preventDefault(); });
   view.addEventListener('wheel', function (e) {
     e.preventDefault();
-    if (!walking) zoomBy(Math.exp(e.deltaY * 0.0012));
+    if (sail) return;
+    if (chart || !walking) zoomBy(Math.exp(e.deltaY * 0.0012));
   }, { passive: false });
 
 
@@ -3842,7 +3899,7 @@
     return hs[k] + (hs[(k + 1) % S] - hs[k]) * t;
   }
   function startMovie() {
-    if (!started || walking || movie) return;
+    if (!started || walking || movie || chart || sail) return;
     if (walkPick) cancelWalkPick();
     endStroke();
     const path = moviePath();
@@ -3887,6 +3944,824 @@
   });
   document.addEventListener('contextmenu', function (e) { if (!(e.target.closest && e.target.closest('input'))) e.preventDefault(); });
 
+  // ---------- SAIL: every island has its own hex on one big sea, and a boat goes between them ----------
+  // The open island is always in the middle of the world (0, 0), so building, walking and the rest
+  // work just as before. The others stand round it as light copies: one mesh for the ground and one
+  // for everything built on it, drawn from their saves a few cells per frame and only once something
+  // can see them. When the boat ties up, the island it reached becomes the open one.
+  // The hexes are all one size, just big enough for the biggest island (at 180 the whole 64 x 64 map fits).
+  let HEX = 180, HEXR = HEX / Math.sqrt(3);       // from one island's middle to the next; from a middle to a corner
+  // how far (x, z) is from the middle, measured out toward the nearest side of the hex
+  const hexOut = (x, z) => Math.max(Math.abs(x), Math.abs(x) / 2 + Math.abs(z) * Math.sqrt(3) / 2);
+  function reachOf(ld, kd) {
+    let far = 0;
+    for (let i = 0; i < N * N; i++) if (ld[i] || kd[i]) far = Math.max(far, hexOut(wx(cx(i)), wx(cz(i))));
+    return Math.ceil(far);
+  }
+  function sizeHexes() {
+    let most = 0;
+    islands.forEach(function (e) {
+      if (!(e.reach >= 0)) {         // (saved before there were hexes)
+        let u = null;
+        try { u = unpack(localStorage.getItem(islandKey(e.id))); } catch (err) { /* storage can be off */ }
+        e.reach = u ? reachOf(u.land, u.kind) : 0;
+      }
+      most = Math.max(most, e.reach);
+    });
+    HEX = Math.max(96, Math.min(180, Math.ceil(most / 5) * 10 + 28)); HEXR = HEX / Math.sqrt(3);
+  }
+  const hexX = (h) => HEX * (h[0] + h[1] / 2), hexZ = (h) => HEX * Math.sqrt(3) / 2 * h[1];
+  const HDIR = [[1, 0], [0, 1], [-1, 1], [-1, 0], [0, -1], [1, -1]];
+  const isHex = (h) => Array.isArray(h) && Number.isInteger(h[0]) && Number.isInteger(h[1]);
+  // an island without a hex gets the free one nearest the middle (oldest island first), and keeps it
+  function placeHexes() {
+    const taken = {};
+    islands.forEach(function (e) { if (isHex(e.hex) && !taken[e.hex]) taken[e.hex] = 1; else delete e.hex; });
+    let q = 0, r = 0, ring = 0, side = 0, step = 0;
+    const next = function () {
+      if (ring && ++step < ring) { q += HDIR[side][0]; r += HDIR[side][1]; return; }
+      if (ring && side < 5) { q += HDIR[side][0]; r += HDIR[side][1]; side++; step = 0; return; }
+      ring++; side = 0; step = 0; q = 0; r = -ring;       // on to the next ring out
+    };
+    for (let n = islands.length - 1; n >= 0; n--) {
+      if (islands[n].hex) continue;
+      while (taken[[q, r]]) next();
+      islands[n].hex = [q, r]; taken[[q, r]] = 1;
+    }
+  }
+  // where another island is, seen from the open one
+  function offsetOf(e) {
+    const o = (entry(curId) || {}).hex || [0, 0], h = e.hex || o;
+    return { x: hexX(h) - hexX(o), z: hexZ(h) - hexZ(o) };
+  }
+
+  // ---- drawing a far island ----
+  // The builders above all read the open island's cells and colours, so for a moment the far
+  // island's are put in their place.
+  const swapB = new Uint8Array(N * N), swapF = new Float32Array(N * N);
+  function swapCells(u) {
+    [[land, u.land], [kind, u.kind], [hgt, u.hgt], [col, u.col], [vr, u.vr], [visH, u.visH]].forEach(function (p) {
+      const t = p[0] === visH ? swapF : swapB;
+      t.set(p[0]); p[0].set(p[1]); p[1].set(t);
+    });
+  }
+  function inside(u, fn) {
+    const was = [styleN, weather, chimneys, fallSpots, RSAMP];
+    swapCells(u);
+    styleN = u.style; weather = u.weather; chimneys = new Map(); fallSpots = new Map(); RSAMP = [-1, -0.7, 0, 0.7, 1]; plain = u.plain;
+    paint();
+    try { fn(); } finally {
+      swapCells(u);
+      styleN = was[0]; weather = was[1]; chimneys = was[2]; fallSpots = was[3]; RSAMP = was[4]; plain = false;
+      paint();
+    }
+  }
+  // Triangles packed small (24 bytes a corner instead of 44): a big town is a lot of them.
+  function Pack() { this.n = 0; this.room(3000); }
+  Pack.prototype.room = function (cap) {
+    const old = this;
+    [['p', Float32Array, 3], ['m', Int8Array, 4], ['c', Uint8Array, 4], ['u', Int16Array, 2]].forEach(function (q) {
+      const a = new q[1](cap * q[2]);
+      if (old[q[0]]) a.set(old[q[0]]);
+      old[q[0]] = a;
+    });
+    this.cap = cap;
+  };
+  const PUV = 8;                     // the wash repeats, so each triangle's place on it is kept within 0..8
+  // p, c: corners and colours, three numbers each; put down at x, y, z, turned by a and s times the size
+  Pack.prototype.add = function (p, c, x, y, z, a, s) {
+    const cnt = p.length / 3, co = Math.cos(a || 0) * (s || 1), si = Math.sin(a || 0) * (s || 1);
+    if (this.n + cnt > this.cap) this.room(Math.max(this.cap * 2, this.n + cnt));
+    const P = this.p;
+    for (let k = 0; k < cnt; k += 3) {
+      const o = this.n * 3;
+      for (let j = 0; j < 3; j++) {
+        const q = (k + j) * 3;
+        P[o + j * 3] = x + p[q] * co + p[q + 2] * si;
+        P[o + j * 3 + 1] = y + p[q + 1] * (s || 1);
+        P[o + j * 3 + 2] = z - p[q] * si + p[q + 2] * co;
+      }
+      const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+      const l = 127 / (Math.sqrt(nx * nx + ny * ny + nz * nz) || 1);
+      nx *= l; ny *= l; nz *= l;
+      const flat = Math.abs(ny) >= Math.abs(nx) && Math.abs(ny) >= Math.abs(nz), side = Math.abs(nx) >= Math.abs(nz);
+      let bu = 0, bv = 0;
+      for (let j = 0; j < 3; j++) {
+        const t = this.n + j, g = o + j * 3, q = (k + j) * 3;
+        this.m[t * 4] = nx; this.m[t * 4 + 1] = ny; this.m[t * 4 + 2] = nz;
+        for (let b = 0; b < 3; b++) this.c[t * 4 + b] = Math.max(0, Math.min(255, (c ? c[q + b] : 1) * 255 + 0.5));
+        this.c[t * 4 + 3] = 255;
+        const u = (flat ? P[g] : side ? P[g + 2] : P[g]) * 0.3, v = (flat ? P[g + 2] : P[g + 1]) * 0.3;
+        if (!j) { bu = Math.floor(u) - 3; bv = Math.floor(v) - 3; }
+        this.u[t * 2] = Math.max(0, Math.min(1, (u - bu) / PUV)) * 32767; this.u[t * 2 + 1] = Math.max(0, Math.min(1, (v - bv) / PUV)) * 32767;
+      }
+      this.n += 3;
+    }
+  };
+  Pack.prototype.geo = function () {
+    const g = new THREE.BufferGeometry(), n = this.n;
+    g.setAttribute('position', new THREE.BufferAttribute(this.p.slice(0, n * 3), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(this.m.slice(0, n * 4), 4, true));
+    g.setAttribute('color', new THREE.BufferAttribute(this.c.slice(0, n * 4), 4, true));
+    g.setAttribute('uv', new THREE.BufferAttribute(this.u.slice(0, n * 2), 2, true));
+    return g;
+  };
+  const farTex = washTex.clone(); farTex.repeat.set(PUV, PUV); farTex.needsUpdate = true;
+  const farMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, map: farTex });
+  // a tree in a big forest far away: a trunk and one lump
+  function simpleTree(v) {
+    const b = new Builder();
+    b.box(-0.1, 0, -0.1, 0.1, 0.7, 0.1, K.trunk);
+    if (v === 1) { b.add(CONE, M(0, 1.1, 0, 0.6, 1.5, 0.6), K.pine); b.add(CONE, M(0, 1.75, 0, 0.34, 0.9, 0.34), K.pine2); }
+    else b.add(ICO, M(0, 1.15, 0, 0.68, 0.68, 0.68), v === 0 ? K.leaf : K.pink);
+    return b;
+  }
+  // The whole job, stopping after every row or cell so it can be spread over many frames.
+  function* drawIsland(f) {
+    const u = f.u, grp = new THREE.Group();
+    let peak = 0, floors = 0, trees = 0;
+    for (let i = 0; i < N * N; i++) {
+      visH[i] = groundY(i);
+      peak = Math.max(peak, land[i]);
+      if (kind[i] === HOUSE) floors += hgt[i]; else if (kind[i] === NATURE) trees++;
+    }
+    plain = u.plain = floors > 900;
+    // the ground: a line down each side of every cell's flat middle (and one down the middle where there are peaks)
+    const per = peak > HILLLV ? [-0.7, 0, 0.7] : [-0.7, 0.7], P0 = -3, G = (N + 6) * per.length;
+    const at = (n) => wx(P0 + Math.floor(n / per.length)) + per[n % per.length];
+    const H = new Float32Array(G * G).fill(SEABED), ids = new Int32Array(G * G).fill(-1), near = new Uint8Array((N + 6) * (N + 6));
+    for (let i = 0; i < N * N; i++) if (land[i]) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) near[(cz(i) + 3 + dz) * (N + 6) + cx(i) + 3 + dx] = 1;
+    for (let r = 0; r < G; r++) {
+      const row = Math.floor(r / per.length) * (N + 6);
+      for (let c = 0; c < G; c++) if (near[row + Math.floor(c / per.length)]) H[r * G + c] = groundAt(at(c), at(r));
+      yield;
+    }
+    const pos = [], nor = [], colr = [], uv = [], sea = [], idx = [], e = 0.12;
+    const vert = function (r, c) {
+      const k = r * G + c;
+      if (ids[k] >= 0) return ids[k];
+      const x = at(c), z = at(r), y = H[k];
+      const hx = (groundAt(x + e, z) - groundAt(x - e, z)) / (2 * e), hz = (groundAt(x, z + e) - groundAt(x, z - e)) / (2 * e);
+      const il = 1 / Math.sqrt(hx * hx + 1 + hz * hz);
+      tintGround(x, y, z, il);
+      pos.push(x, y, z); nor.push(-hx * il, il, -hz * il); colr.push(tc.r, tc.g, tc.b); uv.push(x * 0.085, z * 0.085); sea.push(bySea(x, z));
+      return (ids[k] = pos.length / 3 - 1);
+    };
+    for (let r = 0; r < G - 1; r++) {
+      for (let c = 0; c < G - 1; c++) {
+        const k = r * G + c;
+        if (Math.max(H[k], H[k + 1], H[k + G], H[k + G + 1]) < SEABED + 0.002) continue;
+        const a = vert(r, c), b = vert(r + 1, c), d = vert(r, c + 1), g = vert(r + 1, c + 1);
+        idx.push(a, b, d, d, b, g);
+      }
+      yield;
+    }
+    if (idx.length) {
+      const g = new THREE.BufferGeometry();
+      [['position', pos, 3], ['normal', nor, 3], ['color', colr, 3], ['uv', uv, 2], ['aSea', sea, 1]].forEach(function (q) { g.setAttribute(q[0], new THREE.Float32BufferAttribute(q[1], q[2])); });
+      g.setIndex(idx);
+      grp.add(new THREE.Mesh(g, terrMat));
+    }
+    yield;
+    // everything on it
+    const town = new Pack(), glow = new Pack(), nat = [], wat = [new Builder(), new Builder()], fall = [new FallBuilder(), new FallBuilder()];
+    const blades = [bladeGeo.attributes.position.array, bladeGeo.attributes.color.array];
+    for (let i = 0; i < N * N; i++) {
+      const k = kind[i];
+      if (k === NONE) continue;
+      const x = wx(cx(i)), y = cellBaseY(i), z = wx(cz(i));
+      if (k === NATURE) {
+        const v = vr[i] % NATURE_N;
+        if (!nat[v]) {
+          if (trees > 250 && (v === 0 || v === 1 || v === 3)) { const t = simpleTree(v); nat[v] = [t.p, t.c]; }
+          else { const g = makeNature(v); nat[v] = [g.attributes.position.array, g.attributes.color.array]; g.dispose(); }
+        }
+        town.add(nat[v][0], nat[v][1], x, y, z, rnd(i + 5) * 6.28, 0.85 + rnd(i + 9) * 0.3);
+      } else {
+        const b = new Builder(), g = new Builder(), w = new Builder(), fl = new FallBuilder(), lava = isLava(i) ? 1 : 0;
+        if (k === HOUSE) buildHouse(i, b, g, null);
+        else if (k === PATH) buildPath(i, b, g);
+        else if (k === SPECIAL) { buildSpecial(i, b, g); if (vr[i] % SPECIAL_N === 2) town.add(blades[0], blades[1], x, y + 2, z + 0.72); }
+        else if (k === RIVER) buildRiver(i, b, w, fl);
+        else if (k === BEACH) buildBeach(i, b);
+        else buildDock(i, b, g);
+        town.add(b.p, b.c, x, y, z);
+        glow.add(g.p, null, x, y, z);
+        for (let n = 0; n < w.p.length; n += 3) wat[lava].p.push(w.p[n] + x, w.p[n + 1] + y, w.p[n + 2] + z);
+        for (let n = 0; n < w.c.length; n++) wat[lava].c.push(w.c[n]);
+        for (let n = 0; n < fl.p.length; n += 3) fall[lava].p.push(fl.p[n] + x, fl.p[n + 1] + y, fl.p[n + 2] + z);
+        for (let n = 0; n < fl.uv.length; n++) fall[lava].uv.push(fl.uv[n]);
+      }
+      yield;
+    }
+    if (town.n) grp.add(new THREE.Mesh(town.geo(), farMat));
+    if (glow.n) grp.add(new THREE.Mesh(glow.geo(), glowMat));
+    [riverMat, lavaMat].forEach(function (m, n) { if (!wat[n].empty()) grp.add(new THREE.Mesh(wat[n].build(), m)); });
+    [fallMat, lavaFallMat].forEach(function (m, n) { if (fall[n].p.length) grp.add(new THREE.Mesh(fall[n].build(), m)); });
+    grp.position.copy(f.at);
+    if (f.grp) dropGroup(f.grp);
+    f.grp = grp; f.done = true;
+    scene.add(grp);
+  }
+  function dropGroup(g) { scene.remove(g); g.children.forEach(function (m) { m.geometry.dispose(); }); }
+
+  const far = new Map();             // island id -> its far-away copy
+  // match the copies up with the saved islands: called whenever an island is opened, made or deleted
+  function syncFar() {
+    sizeHexes();
+    far.forEach(function (f, id) { if (!entry(id)) { if (f.grp) dropGroup(f.grp); far.delete(id); } });
+    islands.forEach(function (e) {
+      let f = far.get(e.id);
+      if (e.id === curId) { if (f) { f.here = true; if (f.grp) f.grp.visible = false; } return; }
+      let raw = '';
+      try { raw = localStorage.getItem(islandKey(e.id)) || ''; } catch (err) { /* storage can be off */ }
+      const hol = holiday();
+      if (!f) far.set(e.id, f = { id: e.id, at: new THREE.Vector3() });
+      if (f.raw !== raw || f.hol !== hol) Object.assign(f, { raw: raw, hol: hol, u: undefined, job: null, done: false });
+      const o = offsetOf(e);
+      f.here = false; f.at.set(o.x, 0, o.z);
+      if (f.grp) f.grp.position.copy(f.at);
+    });
+    drawLanes();
+  }
+  function farCells(f) {             // its cells, read from the save the first time they're wanted
+    if (f.u === undefined) {
+      f.u = unpack(f.raw);
+      if (f.u) f.u.visH = new Float32Array(N * N);
+      f.berth = berthOf(f.u);
+    }
+    return f.u;
+  }
+  function farSolid(x, z) {          // is some other island in the way here?
+    let hit = false;
+    far.forEach(function (f) {
+      if (hit || f.here || !f.u) return;
+      const a = Math.floor((x - f.at.x) / T + N / 2), c = Math.floor((z - f.at.z) / T + N / 2);
+      for (let k = 0; k < 9 && !hit; k++) { const p = a + k % 3 - 1, q = c + (k / 3 | 0) - 1; hit = inb(p, q) && !!(f.u.land[q * N + p] || f.u.kind[q * N + p]); }
+    });
+    return hit;
+  }
+  // a few milliseconds of drawing each frame, nearest first, and only when they could be in view
+  function updateFar(dt) {
+    const looking = chart || sail || walking || cam.dist * fitK > 75;
+    lanes.visible = !!looking && !walking || !!chart;
+    let best = null, bd = 1e9;
+    far.forEach(function (f) {
+      if (f.here) return;
+      const d = Math.hypot(f.at.x - cam.tx, f.at.z - cam.tz);
+      if (f.grp) f.grp.visible = !!looking && (!!chart || d < scene.fog.far + 100);
+      if (f.done) return;
+      const want = sail && f.id === sail.to ? -1 : d;
+      if (want < bd) { bd = want; best = f; }
+    });
+    if (looking && best && !stroke) {
+      const f = best, t1 = performance.now() + (chart ? 10 : 4);
+      if (!farCells(f)) { f.done = true; return; }
+      inside(f.u, function () {
+        if (!f.job) f.job = drawIsland(f);
+        while (performance.now() < t1) if (f.job.next().done) { f.job = null; break; }
+      });
+    }
+    ferry.position.y = -0.04 + Math.sin(clock * 1.2) * 0.05;
+    if (!sail) ferry.rotation.x = Math.sin(clock * 0.9) * 0.03;
+    void dt;
+  }
+
+  // ---- the lanes between the hexes ----
+  const laneMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide });
+  const lanes = new THREE.Mesh(new THREE.BufferGeometry(), laneMat);
+  lanes.renderOrder = 2; lanes.frustumCulled = false; lanes.visible = false;
+  scene.add(lanes);
+  function drawLanes() {
+    const p = [], seen = {}, w = chart ? Math.max(0.6, chart.zmax * fitK / 480) : 0.4;
+    islands.forEach(function (e) {
+      const o = offsetOf(e);
+      for (let k = 0; k < 6; k++) {
+        const a0 = Math.PI / 6 + k * Math.PI / 3, a1 = a0 + Math.PI / 3;
+        const x0 = o.x + Math.cos(a0) * HEXR, z0 = o.z + Math.sin(a0) * HEXR, x1 = o.x + Math.cos(a1) * HEXR, z1 = o.z + Math.sin(a1) * HEXR;
+        const id = Math.round(x0 + x1) + ',' + Math.round(z0 + z1);
+        if (seen[id]) continue;                          // two islands side by side share this edge
+        seen[id] = 1;
+        const dx = (x1 - x0) / HEXR, dz = (z1 - z0) / HEXR, parts = chart ? 1 : 26;       // dashes, except on the map
+        for (let n = 0; n < parts; n++) {
+          const s0 = n / parts * HEXR, s1 = s0 + HEXR / parts * (chart ? 1 : 0.55);
+          const Q = (s, q) => [x0 + dx * s - dz * q, 0.16, z0 + dz * s + dx * q];
+          p.push(...Q(s0, -w), ...Q(s0, w), ...Q(s1, w), ...Q(s0, -w), ...Q(s1, w), ...Q(s1, -w));
+        }
+      }
+    });
+    lanes.geometry.dispose();
+    lanes.geometry = new THREE.BufferGeometry();
+    lanes.geometry.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    laneMat.opacity = chart ? 0.75 : 0.3;
+  }
+
+  // ---- the boat, and where it ties up ----
+  const ferry = new THREE.Mesh((function () {
+    const b = new Builder(), hull = C(0x2f7fb8), deck = C(0xd9b07a);
+    b.quad([-1.25, 0.3, -0.5], [-1.25, 0.3, 0.5], [0.8, 0.3, 0.5], [0.8, 0.3, -0.5], deck);
+    b.tri([0.8, 0.3, -0.5], [0.8, 0.3, 0.5], [1.5, 0.3, 0], deck);
+    [-1, 1].forEach(function (s) {
+      b.quad([-1.25, -0.2, 0.42 * s], [0.8, -0.2, 0.42 * s], [0.8, 0.4, 0.56 * s], [-1.25, 0.4, 0.56 * s], hull);
+      b.quad([0.8, -0.2, 0.42 * s], [1.4, -0.2, 0], [1.65, 0.52, 0], [0.8, 0.4, 0.56 * s], hull);
+      b.quad([-1.25, 0.4, 0.58 * s], [0.8, 0.4, 0.58 * s], [0.8, 0.5, 0.58 * s], [-1.25, 0.5, 0.58 * s], K.white);
+      b.quad([0.8, 0.4, 0.58 * s], [1.68, 0.52, 0], [1.68, 0.62, 0], [0.8, 0.5, 0.58 * s], K.white);
+      b.box(-1.25, 0.5, 0.52 * s - 0.05, 0.8, 0.54, 0.52 * s + 0.05, K.wood);
+    });
+    b.box(-1.3, -0.2, -0.54, -1.22, 0.54, 0.54, hull);
+    b.box(-0.72, 0.3, -0.5, -0.46, 0.48, 0.5, K.wood);                          // a bench
+    b.box(0.72, 0.3, -0.05, 0.8, 0.58, 0.05, K.woodDark);                        // the steering wheel
+    b.add(new THREE.TorusGeometry(0.13, 0.025, 5, 12), M(0.7, 0.62, 0, 0.8, 0.8, 0.8, 0, Math.PI / 2), K.woodDark);
+    b.box(0.69, 0.61, -0.1, 0.71, 0.63, 0.1, K.woodDark); b.box(0.69, 0.52, -0.01, 0.71, 0.72, 0.01, K.woodDark);
+    b.box(-1.14, 0.3, -0.16, -0.84, 0.56, 0.16, K.dark);                        // the engine, with a little funnel
+    b.add(CYL, M(-0.99, 0.72, 0, 0.09, 0.36, 0.09), K.cream); b.add(CYL, M(-0.99, 0.86, 0, 0.1, 0.09, 0.1), K.red);
+    b.box(-1.21, 0.5, 0.36, -1.17, 1.35, 0.4, K.woodDark);                      // a flag at the back
+    b.quad([-1.21, 1.32, 0.38], [-1.21, 1.04, 0.38], [-1.62, 1.08, 0.38], [-1.62, 1.28, 0.38], K.yellow);
+    b.add(new THREE.TorusGeometry(0.15, 0.05, 6, 12), M(-0.15, 0.36, 0.62, 1, 1, 1), K.red);      // a life ring
+    return b.build();
+  })(), townMat);
+  ferry.scale.setScalar(1.5); ferry.castShadow = true; ferry.visible = false;
+  const rider = new THREE.Mesh(walkMesh.geometry, townMat);
+  rider.position.set(0.3, 0.3, 0); rider.visible = false; rider.castShadow = true;
+  const wake = new THREE.Mesh((function () {
+    const g = new THREE.BufferGeometry(), p = [];
+    [-1, 1].forEach(function (s) { p.push(0.6, 0.12, 0.5 * s, -5.5, 0.12, 2.1 * s, -4.6, 0.12, 1.2 * s); });
+    p.push(-1.2, 0.12, -0.4, -1.2, 0.12, 0.4, -4.2, 0.12, 0);
+    g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+    return g;
+  })(), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }));
+  wake.renderOrder = 3; wake.visible = false;
+  ferry.add(rider, wake);
+  scene.add(ferry);
+  // The best place to tie up: water the open sea reaches, beside a dock if there is one, else a
+  // low shore, with room for the boat -- and on the near side, where it's easy to see.
+  function berthOf(u) {
+    const W = N + 6, sea = new Uint8Array(W * W), ld = u && u.land, kd = u && u.kind;
+    const full = (x, z) => !!u && inb(x, z) && !!(ld[z * N + x] || kd[z * N + x]);
+    const todo = [0];
+    sea[0] = 1;
+    while (todo.length) {
+      const i = todo.pop(), x = i % W, z = (i / W) | 0;
+      for (let d = 0; d < 4; d++) {
+        const a = x + DX[d], b = z + DZ[d];
+        if (a < 0 || b < 0 || a >= W || b >= W || sea[b * W + a] || full(a - 3, b - 3)) continue;
+        sea[b * W + a] = 1; todo.push(b * W + a);
+      }
+    }
+    const wet = (x, z) => x < -3 || z < -3 || x >= N + 3 || z >= N + 3 || !!sea[(z + 3) * W + x + 3];
+    let best = { x: 0, z: 0, yaw: 0, cell: -1 }, top = -1e9;
+    for (let i = 0; u && i < N * N; i++) {
+      if (!ld[i] && !kd[i]) continue;
+      const x = cx(i), z = cz(i);
+      let worth = 0;
+      if (kd[i] === DOCK) worth = u.vr[i] % DOCK_N === 2 ? 60 : 100;
+      else if (ld[i] === 1) worth = kd[i] === PATH ? 40 : kd[i] === NONE || kd[i] === BEACH ? 30 : 5;
+      else worth = -20;
+      for (let d = 0; d < 4; d++) {
+        const a = x + DX[d], b = z + DZ[d], e = (d + 1) % 4;
+        if (!wet(a, b)) continue;
+        let room = 0;
+        for (let k = -1; k <= 1; k++) for (let j = 0; j <= 2; j++) if (wet(a + DX[d] * j + DX[e] * k, b + DZ[d] * j + DZ[e] * k)) room++;
+        const score = worth + room * 4 + (x + z) * 0.2;
+        if (score > top) { top = score; best = { x: wx(a) - DX[d] * 0.12, z: wx(b) - DZ[d] * 0.12, yaw: Math.atan2(-DZ[e], DX[e]), cell: i }; }
+      }
+    }
+    return best;
+  }
+  let berth = { x: 0, z: 0, yaw: 0, cell: -1 };
+  function moorBoat() {
+    if (sail) return;
+    berth = berthOf({ land: land, kind: kind, vr: vr });
+    ferry.position.set(berth.x, 0, berth.z);
+    ferry.rotation.set(0, berth.yaw, 0);
+    ferry.visible = berth.cell >= 0;
+  }
+  const nearBoat = () => walking && ferry.visible && Math.hypot(walker.x - ferry.position.x, walker.z - ferry.position.z) < 5;
+  eggs.push({ who: ferry.position, r: 24, live: () => ferry.visible && !sail && !chart && !movie && started, tap: function () { openChart(); } });
+
+  // ---- the map: every island from above, tap one to go there ----
+  let chart = null, sail = null, crossing = false;
+  const chartUI = document.getElementById('chartUI'), chartNames = document.getElementById('chartNames'), chartText = document.getElementById('chartText');
+  const goBtn = document.getElementById('chartGo'), boardBtn = document.getElementById('wBoard');
+  const hexSpot = new THREE.Mesh(new THREE.CircleGeometry(0.97, 6, Math.PI / 6), new THREE.MeshBasicMaterial({ color: 0xffd84f, transparent: true, opacity: 0.4, depthWrite: false }));
+  hexSpot.rotation.x = -Math.PI / 2; hexSpot.position.y = 0.14; hexSpot.renderOrder = 1; hexSpot.visible = false;
+  scene.add(hexSpot);
+  const _s = new THREE.Vector3();
+  const camNow = () => ({ tx: cam.tx, tz: cam.tz, ty: cam.ty, yaw: cam.yaw, yawT: cam.yawT, el: cam.el, dist: cam.dist, distT: cam.distT });
+  function setLens(near, end) { camera.near = near; camera.far = end || 1500; resize(); }
+  function openChart() {
+    if (!started || chart || sail || movie || crossing) return;
+    endStroke();
+    if (walkPick) cancelWalkPick();
+    if (!walking) captureThumb();
+    save();
+    if (islands.length < 2) {
+      ask({ title: 'WHERE TO?', text: 'THE BOAT NEEDS ANOTHER ISLAND TO SAIL TO. MAKE A NEW ONE?', yes: 'NEW ISLAND' }, function () { if (walking) stopWalk(); newIsland(); });
+      return;
+    }
+    syncFar();
+    const ends = [];                 // the corners that have to be in the picture
+    let lim = 0;
+    islands.forEach(function (e) {
+      const o = offsetOf(e);
+      lim = Math.max(lim, Math.abs(o.x) + 60, Math.abs(o.z) + 60);
+      ends.push([o.x - HEX / 2, o.z - HEXR / 2], [o.x + HEX / 2, o.z - HEXR / 2], [o.x, o.z - HEXR], [o.x - HEX / 2, o.z + HEXR * 0.95], [o.x + HEX / 2, o.z + HEXR * 0.95]);
+    });
+    chart = { cam: camNow(), sel: null, tags: [], lim: lim, zmax: 0 };
+    Object.assign(cam, { tx: 0, tz: 0, ty: 0, yaw: 0, yawT: 0, el: 1.0, dist: 600, distT: 600 });
+    setLens(4, 9000);
+    // step back and slide over until every hex just fits above the bar at the bottom
+    for (let n = 0; n < 14; n++) {
+      let l = 9, r = -9, t = -9, b = 9;
+      placeCamera(); camera.updateMatrixWorld();
+      ends.forEach(function (q) { _s.set(q[0], 0, q[1]).project(camera); l = Math.min(l, _s.x); r = Math.max(r, _s.x); t = Math.max(t, _s.y); b = Math.min(b, _s.y); });
+      const half = Math.tan(camera.fov / 2 * Math.PI / 180) * cam.dist * fitK;
+      cam.tx += (l + r) / 2 * half * camera.aspect; cam.tz -= ((t + b) / 2 - 0.13) * half / Math.sin(cam.el);
+      cam.dist *= Math.max(0.3, Math.min(3, Math.max((r - l) / 1.86, (t - b) / 1.6)));
+    }
+    cam.dist = Math.max(200, cam.dist); cam.distT = cam.dist; cam.dist *= 0.85;
+    chart.zmax = cam.distT * 1.25;
+    setLens(4, cam.distT * fitK * 6);
+    ui.classList.add('atsea');
+    if (walking) walkUI.hidden = true;
+    chartUI.hidden = false;
+    chartNames.innerHTML = '';
+    islands.forEach(function (e) {
+      const t = document.createElement('button'), here = e.id === curId, o = offsetOf(e);
+      t.type = 'button'; t.className = 'townLabel seaName' + (here ? ' here' : '');
+      [['tn', e.name], ['th', here ? 'YOU ARE HERE' : homesText(e.homes)]].forEach(function (q) { const s = document.createElement('span'); s.className = q[0]; s.textContent = q[1]; t.appendChild(s); });
+      t.addEventListener('pointerdown', function (ev) { ev.stopPropagation(); });
+      t.addEventListener('click', function () { tapIsland(e); });
+      chartNames.appendChild(t);
+      chart.tags.push({ e: e, el: t, x: o.x, z: o.z });
+    });
+    drawLanes();
+    chooseIsland(null);
+    blipSfx();
+  }
+  function chooseIsland(e) {
+    chart.sel = e;
+    chart.tags.forEach(function (t) { t.el.classList.toggle('on', t.e === e); });
+    hexSpot.visible = !!e;
+    if (e) { const o = offsetOf(e); hexSpot.position.x = o.x; hexSpot.position.z = o.z; hexSpot.scale.setScalar(HEXR); }
+    chartText.textContent = e ? 'SAIL TO ' + e.name + '?' : 'TAP AN ISLAND TO SAIL THERE';
+    goBtn.hidden = !e;
+  }
+  function tapIsland(e) {
+    if (e.id === curId) { chooseIsland(null); toast('YOU ARE HERE'); softSfx(); return; }
+    if (chart.sel === e) { setSail(); return; }
+    chooseIsland(e); pluck(5);
+  }
+  function closeChart() {
+    if (!chart) return;
+    Object.assign(cam, chart.cam);
+    chart = null;
+    hexSpot.visible = false; chartUI.hidden = true;
+    setLens(walking ? 0.06 : 1);
+    ui.classList.remove('atsea');
+    walkUI.hidden = !walking;
+    drawLanes();
+  }
+  function updateChart() {
+    const r = view.getBoundingClientRect();
+    camera.updateMatrixWorld();
+    chart.tags.forEach(function (t) {
+      _s.set(t.x, 0, t.z + HEXR * 0.72).project(camera);
+      t.el.style.left = ((_s.x + 1) / 2 * r.width) + 'px'; t.el.style.top = ((1 - _s.y) / 2 * r.height) + 'px';
+    });
+    hexSpot.material.opacity = 0.35 + Math.sin(clock * 4) * 0.12;
+  }
+  function stepChart(dx, dy) {       // arrows and the controller: on to the next island that way
+    const from = offsetOf(chart.sel || entry(curId));
+    let best = null, bd = 1e9;
+    islands.forEach(function (e) {
+      if (e.id === curId || e === chart.sel) return;
+      const o = offsetOf(e), x = o.x - from.x, z = o.z - from.z, on = x * dx + z * dy;
+      if (on <= 1) return;
+      const d = Math.hypot(x, z) * (2 - on / Math.hypot(x, z));
+      if (d < bd) { bd = d; best = e; }
+    });
+    if (best) { chooseIsland(best); pluck(5); }
+  }
+
+  // ---- finding the way: round the islands, in open water ----
+  const seaCost = [0, 1, 1, 2, 4];
+  function findWay(from, to) {
+    const x0 = Math.floor((Math.min(from.x, to.x) - 130) / T) * T, z0 = Math.floor((Math.min(from.z, to.z) - 130) / T) * T;
+    const W = Math.ceil((Math.max(from.x, to.x) + 130 - x0) / T), Hh = Math.ceil((Math.max(from.z, to.z) + 130 - z0) / T);
+    const g = new Uint8Array(W * Hh);          // 0 open sea ... 4 right by the shore, 9 land
+    const mark = function (ld, kd, ox, oz) {
+      for (let i = 0; i < N * N; i++) {
+        if (!ld[i] && !kd[i]) continue;
+        const px = (wx(cx(i)) + ox - x0) / T, pz = (wx(cz(i)) + oz - z0) / T, gx = Math.floor(px), gz = Math.floor(pz);
+        for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+          const a = gx + dx, b = gz + dz;
+          if (a < 0 || b < 0 || a >= W || b >= Hh) continue;
+          const d = Math.max(Math.abs(a + 0.5 - px), Math.abs(b + 0.5 - pz)), v = d < 0.6 ? 9 : d < 1.6 ? 4 : d < 2.6 ? 3 : d < 3.6 ? 2 : 1;
+          if (g[b * W + a] < v) g[b * W + a] = v;
+        }
+      }
+    };
+    mark(land, kind, 0, 0);
+    far.forEach(function (f) {
+      if (f.here || f.at.x < x0 - 70 || f.at.z < z0 - 70 || f.at.x > x0 + W * T + 70 || f.at.z > z0 + Hh * T + 70) return;
+      const u = farCells(f);
+      if (u) mark(u.land, u.kind, f.at.x, f.at.z);
+    });
+    const cell = (p) => Math.floor((p.z - z0) / T) * W + Math.floor((p.x - x0) / T);
+    const level = (x, z) => g[Math.floor((z - z0) / T) * W + Math.floor((x - x0) / T)];
+    // shortest way (Dijkstra, with a ring of buckets because every step costs under 64)
+    const A = cell(from), Z = cell(to), cost = new Int32Array(W * Hh).fill(1e9), prev = new Int32Array(W * Hh).fill(-1);
+    const ring = Array.from({ length: 64 }, () => []);
+    g[A] = g[Z] = 4;
+    cost[A] = 0; ring[0].push(A);
+    for (let c = 0, idle = 0; idle < 64 && prev[Z] < 0; c++) {
+      const b = ring[c % 64];
+      if (!b.length) { idle++; continue; }
+      idle = 0;
+      while (b.length) {
+        const i = b.pop();
+        if (cost[i] !== c) continue;
+        const x = i % W, z = (i / W) | 0;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const a = x + dx, q = z + dz, n = q * W + a;
+          if ((!dx && !dz) || a < 0 || q < 0 || a >= W || q >= Hh || g[n] === 9) continue;
+          if (dx && dz && (g[z * W + a] === 9 || g[q * W + x] === 9)) continue;
+          const nc = c + (dx && dz ? 14 : 10) * Math.max(1, seaCost[g[n]]);
+          if (nc < cost[n]) { cost[n] = nc; prev[n] = i; ring[nc % 64].push(n); }
+        }
+      }
+    }
+    let pts = [];
+    for (let i = Z; i >= 0; i = prev[i]) pts.push({ x: x0 + (i % W + 0.5) * T, z: z0 + (((i / W) | 0) + 0.5) * T });
+    pts.reverse();
+    if (pts.length < 2 || prev[Z] < 0) pts = [{ x: from.x, z: from.z }, { x: to.x, z: to.z }];      // (can't happen: both ends touch the open sea)
+    pts[0] = { x: from.x, z: from.z }; pts[pts.length - 1] = { x: to.x, z: to.z };
+    // pull it straight where the straight line keeps as far from the shore, then round off the corners
+    const clear = function (a, b, most) {
+      const n = Math.ceil(Math.hypot(b.x - a.x, b.z - a.z));
+      for (let k = 0; k <= n; k++) if (level(a.x + (b.x - a.x) * k / n, a.z + (b.z - a.z) * k / n) > most) return false;
+      return true;
+    };
+    const line = [pts[0]];
+    for (let i = 0; i < pts.length - 1;) {
+      let j = i + 1, most = Math.max(level(pts[i].x, pts[i].z), level(pts[j].x, pts[j].z));
+      for (let k = i + 2; k < pts.length; k++) {
+        most = Math.max(most, level(pts[k].x, pts[k].z));
+        if (clear(pts[i], pts[k], Math.min(most, level(pts[k].x, pts[k].z) > 2 || level(pts[i].x, pts[i].z) > 2 ? 4 : 2))) j = k; else if (k > j + 30) break;
+      }
+      const a = pts[i], b = pts[j], n = Math.max(1, Math.round(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+      for (let k = 1; k <= n; k++) line.push({ x: a.x + (b.x - a.x) * k / n, z: a.z + (b.z - a.z) * k / n });
+      i = j;
+    }
+    for (let pass = 0; pass < 120; pass++) for (let k = 1; k < line.length - 1; k++) {
+      const p = line[k], x = (line[k - 1].x + line[k + 1].x) / 2, z = (line[k - 1].z + line[k + 1].z) / 2;
+      if (level(x, z) <= Math.max(2, level(p.x, p.z))) { p.x = x; p.z = z; }
+    }
+    line[0].s = 0;
+    for (let k = 1; k < line.length; k++) line[k].s = line[k - 1].s + Math.hypot(line[k].x - line[k - 1].x, line[k].z - line[k - 1].z);
+    return line;
+  }
+  function along(line, s, out) {
+    let a = 0, b = line.length - 1;
+    while (b - a > 1) { const m = (a + b) >> 1; if (line[m].s <= s) a = m; else b = m; }
+    const p = line[a], q = line[b], t = Math.max(0, Math.min(1, (s - p.s) / Math.max(1e-6, q.s - p.s)));
+    out.x = p.x + (q.x - p.x) * t; out.z = p.z + (q.z - p.z) * t;
+    return out;
+  }
+
+  // ---- the trip ----
+  const sailUI = document.getElementById('sailUI'), sailText = document.getElementById('sailText'), curtain = document.getElementById('curtain');
+  const viewLbl = document.getElementById('sailViewLbl'), fastBtn = document.getElementById('sailFast');
+  let sailFirst = false;             // the view picked last time
+  try { sailFirst = localStorage.getItem('cozyCove.sailView') === '1'; } catch (e) { /* fine */ }
+  // a soft white moment while the world changes over
+  function throughMist(fn) {
+    if (crossing) return;
+    crossing = true;
+    curtain.classList.add('on');
+    setTimeout(function () {
+      try { fn(); } finally { setTimeout(function () { curtain.classList.remove('on'); crossing = false; }, 120); }
+    }, 380);
+  }
+  function horn() { tone(196, 0.7, 'triangle', 0.12); tone(247, 0.7, 'triangle', 0.09); tone(196, 0.9, 'triangle', 0.12, 0.85); tone(247, 0.9, 'triangle', 0.09, 0.85); }
+  function setSail() {
+    if (!chart || !chart.sel || crossing) return;
+    const e = chart.sel;
+    horn();
+    throughMist(function () {
+      if (!entry(e.id)) return;
+      closeChart();
+      const onFoot = walking;
+      if (walking) stopWalk();
+      const f = far.get(e.id), u = farCells(f), b = f.berth;
+      const line = findWay(berth, { x: f.at.x + b.x, z: f.at.z + b.z });
+      sail = { to: e.id, line: line, len: line[line.length - 1].s, s: 0, v: 0, yaw: berth.yaw, lookYaw: 0, pitch: 0, el: 0.36, first: sailFirst, fast: false, foot: onFoot, puffT: 0,
+        cam: camNow(), a: airOf(styleN, weather), b: airOf(u ? u.style : 0, u ? u.weather : 0), n1: u ? u.night : 0, w1: u ? u.weather : 0, x: berth.x, z: berth.z, tip: 0 };
+      ferry.visible = true;
+      wake.visible = true;
+      cam.dist = cam.distT = 40 / fitK;
+      sailText.textContent = 'SAILING TO ' + e.name;
+      ui.classList.add('atsea'); sailUI.hidden = false;
+      fastBtn.classList.remove('on');
+      showSailView();
+      updateSail(0);
+    });
+  }
+  function showSailView() {
+    viewLbl.textContent = sail.first ? 'SEE BOAT' : 'ON BOARD';
+    rider.visible = !sail.first;
+    sail.lookYaw = 0; sail.pitch = 0; sail.el = 0.36;
+    setLens(sail.first ? 0.1 : 0.5);
+  }
+  function flipSailView() {
+    if (!sail || crossing) return;
+    sail.first = sailFirst = !sail.first;
+    try { localStorage.setItem('cozyCove.sailView', sailFirst ? '1' : '0'); } catch (e) { /* fine */ }
+    showSailView(); blipSfx();
+  }
+  function flipFast() { if (sail) { sail.fast = !sail.fast; fastBtn.classList.toggle('on', sail.fast); blipSfx(); } }
+  function endSail() {
+    const s = sail;
+    sail = null;
+    seaPtrs.clear(); seaGrip = null; lookKeys = {};
+    Object.assign(cam, s.cam);
+    rider.visible = wake.visible = false;
+    sailUI.hidden = true;
+    ui.classList.remove('atsea');
+    setLens(1);
+    return s;
+  }
+  function turnBack() {              // home again, to the island the boat came from
+    if (!sail || crossing) return;
+    softSfx();
+    throughMist(function () {
+      const s = endSail(), air = airOf(styleN, weather);
+      nightK = night;
+      setAir(air, air, 0); setWeatherFx(); moorBoat();
+      if (s.foot && berth.cell >= 0) tryWalkAt(berth.cell);
+    });
+  }
+  function landHo() {
+    horn();
+    throughMist(function () {
+      const s = endSail();
+      if (!entry(s.to)) { moorBoat(); return; }
+      openIsland(s.to);
+      if (s.foot && berth.cell >= 0) tryWalkAt(berth.cell);
+      toast('WELCOME TO ' + islandName() + '!'); pluck(5); pluck(7, 0.1); pluck(9, 0.2);
+    });
+  }
+  let lookKeys = {};
+  const _w0 = {}, _w1 = {};
+  function updateSail(dt) {
+    const s = sail, left = s.len - s.s;
+    const want = crossing && s.s > 1 ? Math.min(2, left) : Math.min(s.fast ? 26 : 10, 0.8 + left * 0.7);
+    s.v += Math.max(-30 * dt, Math.min((s.fast ? 9 : 4) * dt, want - s.v));
+    s.s = Math.min(s.len, s.s + s.v * dt);
+    along(s.line, s.s, _w0);
+    s.x = _w0.x; s.z = _w0.z;
+    along(s.line, Math.max(0, s.s - 1), _w0); along(s.line, Math.min(s.len, s.s + 3.5), _w1);
+    let turnBy = left > 1.5 ? Math.atan2(-(_w1.z - _w0.z), _w1.x - _w0.x) - s.yaw : 0;
+    turnBy = Math.atan2(Math.sin(turnBy), Math.cos(turnBy));
+    const by = turnBy * Math.min(1, dt * (0.6 + s.v * 0.22));
+    s.yaw += by;
+    s.tip += ((dt ? by / dt : 0) * 0.12 - s.tip) * Math.min(1, dt * 3);        // lean into the turns
+    ferry.position.x = s.x; ferry.position.z = s.z;
+    ferry.rotation.set(Math.sin(clock * 0.9) * 0.03 + Math.max(-0.12, Math.min(0.12, s.tip)), s.yaw, Math.sin(clock * 1.3) * 0.02 + Math.min(0.05, s.v * 0.004), 'YXZ');
+    wake.material.opacity = Math.min(0.45, s.v * 0.04);
+    wake.scale.x = 0.5 + Math.min(1.2, s.v * 0.06);
+    // look round: drag, the arrow keys or the right stick; let go and it slowly comes back to the front
+    let lx = (lookKeys.turnL || lookKeys.left ? 1 : 0) - (lookKeys.turnR || lookKeys.right ? 1 : 0), ly = (lookKeys.up ? 1 : 0) - (lookKeys.down ? 1 : 0);
+    if (window.Pad360 && Pad360.connected()) {
+      const ax = Pad360.axis(2) || 0, ay = Pad360.axis(3) || 0;
+      if (Math.abs(ax) > 0.2) lx -= ax;
+      if (Math.abs(ay) > 0.2) ly -= ay;
+    }
+    if (lx || ly) turnHead(lx * dt * 1.8, ly * dt * 1.2);
+    cam.tx = s.x; cam.tz = s.z; cam.yaw = cam.yawT = s.yaw - Math.PI / 2 + s.lookYaw;
+    // the sea and sky, day and night and the weather change over on the way
+    const k = mix01(s.s / s.len, 0.3, 0.7);
+    nightK = night + (s.n1 - night) * k;
+    setAir(s.a, s.b, k);
+    const wx1 = k > 0.5 ? s.w1 : weather;
+    if (wx1 !== wxNow) setWeatherFx(wx1);
+    // spray, and puffs from the funnel
+    s.puffT -= dt;
+    if (dt && s.puffT <= 0) {
+      s.puffT = 0.13;
+      const c = Math.cos(s.yaw), n = -Math.sin(s.yaw), side = Math.random() < 0.5 ? 0.8 : -0.8;
+      if (s.v > 3) spark(s.x + c * 1.4 - n * side, 0.1, s.z + n * 1.4 + c * side, -n * side * 1.2, 0.8 + Math.random() * 0.6, c * side * 1.2, K.white, 0.06 + Math.random() * 0.05, 0.6, 4);
+      if (Math.random() < 0.3) spark(s.x - c * 1.5, 1.6, s.z - n * 1.5, (Math.random() - 0.5) * 0.3, 0.9, (Math.random() - 0.5) * 0.3, K.white, 0.1, 1.6, 0, 1.6);
+    }
+    if (left < 0.06 && !crossing) landHo();
+  }
+  function turnHead(dx, dy) {
+    sail.lookYaw += dx;
+    if (sail.first) sail.pitch = Math.max(-0.9, Math.min(0.9, sail.pitch + dy));
+    else sail.el = Math.max(0.12, Math.min(1.2, sail.el - dy));
+  }
+  function placeSailCamera() {
+    const s = sail, h = s.yaw + s.lookYaw, fx = Math.cos(h), fz = -Math.sin(h);        // the way you're looking
+    const by = ferry.position.y;
+    if (s.first) {
+      const c = Math.cos(s.yaw), n = -Math.sin(s.yaw), x = s.x - c * 0.35, z = s.z - n * 0.35, y = by + 1.55, cp = Math.cos(s.pitch - 0.04);
+      camera.position.set(x, y, z);
+      camera.lookAt(x + fx * cp, y + Math.sin(s.pitch - 0.04), z + fz * cp);
+      return;
+    }
+    const d = 11 * (fitK > 1 ? 1.25 : 1), ce = Math.cos(s.el);
+    camera.position.set(s.x - fx * ce * d, by + 0.9 + Math.sin(s.el) * d, s.z - fz * ce * d);
+    camera.lookAt(s.x + fx * 1.5, by + 1.3, s.z + fz * 1.5);
+  }
+
+  // ---- fingers, keys and the controller, on the map and on the boat ----
+  const seaPtrs = new Map();
+  let seaGrip = null;
+  function seaState() {
+    const a = Array.from(seaPtrs.values());
+    return { x: (a[0].x + a[1].x) / 2, y: (a[0].y + a[1].y) / 2, d: Math.hypot(a[0].x - a[1].x, a[0].y - a[1].y) };
+  }
+  function seaDown(e) {
+    seaPtrs.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, tap: seaPtrs.size === 0 });
+    if (seaPtrs.size > 1) seaPtrs.forEach(function (p) { p.tap = false; });
+    seaGrip = seaPtrs.size === 2 ? seaState() : null;
+  }
+  function seaMove(e) {
+    const p = seaPtrs.get(e.pointerId);
+    if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    p.x = e.clientX; p.y = e.clientY;
+    if (Math.hypot(p.x - p.x0, p.y - p.y0) > 10) p.tap = false;
+    if (sail) { if (seaPtrs.size === 1) turnHead(dx * 0.006, dy * 0.005); return; }
+    if (seaPtrs.size === 1) { if (!p.tap) panBy(dx, dy); return; }
+    if (seaPtrs.size !== 2 || !seaGrip) return;
+    const g = seaState();
+    panBy(g.x - seaGrip.x, g.y - seaGrip.y);
+    if (g.d > 10 && seaGrip.d > 10) { zoomBy(seaGrip.d / g.d); cam.dist = cam.distT; }
+    seaGrip = g;
+  }
+  function seaUp(e) {
+    const p = seaPtrs.get(e.pointerId);
+    seaPtrs.delete(e.pointerId);
+    seaGrip = null;
+    if (!p || !p.tap || e.type !== 'pointerup') return;
+    if (sail) { greet(e.clientX, e.clientY); return; }
+    if (!chart) return;
+    const r = view.getBoundingClientRect();
+    ndc.set((p.x - r.left) / r.width * 2 - 1, -((p.y - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const o = raycaster.ray.origin, d = raycaster.ray.direction;
+    if (d.y > -0.01) return;
+    const x = o.x - d.x * o.y / d.y, z = o.z - d.z * o.y / d.y;
+    const t = chart.tags.find((q) => Math.hypot(q.x - x, q.z - z) < HEX * 0.52);
+    if (t) tapIsland(t.e); else chooseIsland(null);
+  }
+  function seaKey(k) {
+    if (chart) {
+      if (k === 'escape' || k === 'b') { closeChart(); softSfx(); }
+      else if (k === ' ' || k === 'enter') { if (chart.sel) setSail(); }
+      else if (k === 'arrowleft' || k === 'a') stepChart(-1, 0);
+      else if (k === 'arrowright' || k === 'd') stepChart(1, 0);
+      else if (k === 'arrowup' || k === 'w') stepChart(0, -1);
+      else if (k === 'arrowdown' || k === 's') stepChart(0, 1);
+      else if (k === '=' || k === '+') zoomBy(0.85);
+      else if (k === '-') zoomBy(1.18);
+      else return false;
+      return true;
+    }
+    if (WALKKEYS[k]) lookKeys[WALKKEYS[k]] = true;
+    else if (k === 'v') flipSailView();
+    else if (k === ' ') flipFast();
+    else if (k === 'escape') turnBack();
+    else if (k === 'm') toggleMusic();
+    else return false;
+    return true;
+  }
+  function seaPad(P, Bt, dt) {
+    if (sail) {
+      if (P.pressed(Bt.Y) || P.pressed(Bt.X)) flipSailView();
+      if (P.pressed(Bt.A)) flipFast();
+      if (P.pressed(Bt.B)) turnBack();
+      return;
+    }
+    const dx = P.dx(), dy = P.dy(), key = dx + ',' + dy;
+    if ((dx || dy) && key !== padLast) stepChart(dx, dy);
+    padLast = key;
+    if (P.pressed(Bt.A) && chart.sel) setSail();
+    else if (P.pressed(Bt.B)) { closeChart(); softSfx(); }
+    void dt;
+  }
+  document.getElementById('sailBtn').addEventListener('click', function () { unlockAudio(); openChart(); });
+  boardBtn.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  boardBtn.addEventListener('click', function () { unlockAudio(); openChart(); });
+  document.getElementById('chartClose').addEventListener('click', function () { closeChart(); softSfx(); });
+  goBtn.addEventListener('click', setSail);
+  document.getElementById('sailView').addEventListener('click', flipSailView);
+  fastBtn.addEventListener('click', flipFast);
+  document.getElementById('sailBack').addEventListener('click', turnBack);
+
   // ---------- Title ----------
   const titleEl = document.getElementById('title');
   let started = false;
@@ -3926,10 +4801,12 @@
       if (k === 'escape' || k === 'i') { if (islandsOpen()) backOut(); photoView.hidden = true; e.preventDefault(); }
       return;
     }
+    if (chart || sail) { if (seaKey(k)) e.preventDefault(); return; }
     if (movie) { if (k === 'n') toggleNight(); else if (k === 'm') toggleMusic(); else if (k === 't') toggleNames(); else stopMovie(); e.preventDefault(); return; }
     if (k === 'i' && started && !walking) { openIslands(); e.preventDefault(); return; }
     if (k === 'v' && started && !walking) { startMovie(); e.preventDefault(); return; }
     if (k === 't' && started && !walking) { toggleNames(); e.preventDefault(); return; }
+    if (k === 'b' && started && (!walking || nearBoat())) { openChart(); e.preventDefault(); return; }
     if (walking) {
       const dir = WALKKEYS[k];
       if (dir) walkKeys[dir] = true;
@@ -3978,7 +4855,7 @@
   window.addEventListener('keyup', function (e) {
     const k = e.key.toLowerCase();
     const dir = WALKKEYS[k];
-    if (dir) walkKeys[dir] = false;
+    if (dir) walkKeys[dir] = lookKeys[dir] = false;
     if (k === 'q') walkKeys.turnL = false;
     if (k === 'e') walkKeys.turnR = false;
     if (k === ' ' || k === 'enter' || k === 'x' || k === 'delete' || k === 'backspace') keyUpAct();
@@ -3994,11 +4871,13 @@
     }
     const P = Pad360, Bt = Pad360.BTN;
     if (!started) { if (P.pressed(Bt.A) || P.pressed(Bt.START)) start(); return; }
+    if (chart || sail) { seaPad(P, Bt, dt); return; }
     if (movie) { if (P.pressed(Bt.A) || P.pressed(Bt.B) || P.pressed(Bt.START) || P.pressed(Bt.BACK)) stopMovie(); return; }
     if (walking) {
       if (P.pressed(Bt.A)) jump();
       if (P.pressed(Bt.B) || P.pressed(Bt.BACK)) stopWalk();
       if (P.pressed(Bt.Y)) toggleNight();
+      if (P.pressed(Bt.X) && nearBoat()) openChart();
       return;
     }
     if (P.pressed(Bt.START)) { if (walkPick) cancelWalkPick(); else beginWalkPick(); return; }
@@ -4038,7 +4917,7 @@
     renderer.setSize(view.clientWidth, view.clientHeight, false);
     camera.aspect = view.clientWidth / view.clientHeight;
     const tall = camera.aspect < 1.2;
-    camera.fov = tall ? 42 : 30;
+    camera.fov = sail ? (sail.first ? 60 : 46) + (tall ? 8 : 0) : tall ? 42 : 30;
     fitK = tall ? 1.4 : 1;
     camera.updateProjectionMatrix();
     ui.classList.toggle('tall', tall);
@@ -4056,7 +4935,9 @@
     tickMusic();
 
     // camera easing (walking moves the camera itself)
-    if (walking) updateWalk(dt);
+    if (sail) updateSail(dt);
+    else if (chart) updateChart();
+    else if (walking) updateWalk(dt);
     else if (movie) updateMovie(dt);
     else {
       cam.yaw += (cam.yawT - cam.yaw) * Math.min(1, dt * 9);
@@ -4067,7 +4948,7 @@
     followCamera();
 
     // day / night
-    if (nightK !== night) { nightK += Math.sign(night - nightK) * Math.min(Math.abs(night - nightK), dt * 1.6); applyNight(); }
+    if (nightK !== night && !sail) { nightK += Math.sign(night - nightK) * Math.min(Math.abs(night - nightK), dt * 1.6); applyNight(); }
 
     // water
     const wp = waterGeo.attributes.position, wox = water.position.x, woz = water.position.z;
@@ -4166,12 +5047,17 @@
     for (let n = 0; n < boats.length; n++) {
       const b = boats[n];
       b.a += b.sp * dt;
-      b.m.position.set(Math.cos(b.a) * b.r, -0.06 + Math.sin(clock * 1.3 + n) * 0.05, Math.sin(b.a) * b.r);
-      b.m.rotation.set(Math.sin(clock * 1.1 + n) * 0.06, -b.a - (b.sp > 0 ? Math.PI / 2 : -Math.PI / 2), 0);
+      // round the open water between this island's hex and the next ones
+      const lane = (a) => b.r * HEX / Math.cos(((a % (Math.PI / 3)) + Math.PI / 2) % (Math.PI / 3) - Math.PI / 6);
+      const a1 = b.a + Math.sign(b.sp) * 0.12, r0 = lane(b.a + 100 * Math.PI), r1 = lane(a1 + 100 * Math.PI);
+      b.m.position.set(Math.cos(b.a) * r0, -0.06 + Math.sin(clock * 1.3 + n) * 0.05, Math.sin(b.a) * r0);
+      b.m.rotation.set(Math.sin(clock * 1.1 + n) * 0.06, -Math.atan2(Math.sin(a1) * r1 - Math.sin(b.a) * r0, Math.cos(a1) * r1 - Math.cos(b.a) * r0), 0);
     }
 
+    updateFar(dt);
+
     // cursor
-    if (cur >= 0 && started && !walking) {
+    if (cur >= 0 && started && !walking && !chart && !sail) {
       cursorMesh.visible = true;
       const s = 1 + Math.sin(clock * 6) * 0.04;
       cursorMesh.scale.set(s, s, s);
@@ -4194,6 +5080,7 @@
   // ---------- Go ----------
   readIndex();
   migrateSlots();
+  placeHexes();
   if (!curId) { try { curId = localStorage.getItem(CUR_KEY) || ''; } catch (e) { curId = ''; } }
   if (!entry(curId)) curId = islands.length ? islands[0].id : '';
   if (!curId) createIsland();
