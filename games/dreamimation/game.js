@@ -2095,7 +2095,7 @@
   let toastT = 0;
   function toast(html, ms) { const t = $('#toast'); t.innerHTML = html; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), ms || 1800); }
   function busy(on, txt) { const b = $('#busy'); b.textContent = txt || 'WORKING...'; b.classList.toggle('on', !!on); }
-  window.addEventListener('micklegallery', (e) => { if ($('#busy').classList.contains('on')) e.preventDefault(); else stopPlay(); });
+  window.addEventListener('micklegallery', (e) => { if ($('#busy').classList.contains('on')) e.preventDefault(); else { stopPlay(); saveNow(); } });
   let actx = null;
   function beep(f, d) {
     try {
@@ -2278,11 +2278,11 @@
       del: (id, done) => run('meta', 'readwrite', (s) => s.delete(id), () => run('data', 'readwrite', (s) => s.delete(id), done)),
     };
   })();
-  let saveT = 0;
-  function saveSoon() { clearTimeout(saveT); saveT = setTimeout(saveNow, 2500); }
+  let saveT = 0, unsaved = false;      // saves only when something changed, so an animation deleted in the Gallery stays gone
+  function saveSoon() { unsaved = true; clearTimeout(saveT); saveT = setTimeout(saveNow, 2500); }
   function saveNow() {
     clearTimeout(saveT);
-    if (!doc) return;
+    if (!doc || !unsaved) return;
     if (act || playing) { saveSoon(); return; }
     try {
       doc.ease = A.defaultEase;
@@ -2291,7 +2291,8 @@
       x.scale(th.width / doc.w, th.height / doc.h);
       A.drawFrame(x, doc, Math.min(cur.f, doc.len - 1), {});
       if (doc.paper === 'none') { x.globalCompositeOperation = 'destination-over'; x.fillStyle = '#fff'; x.fillRect(0, 0, doc.w, doc.h); }
-      DB.put({ id: doc.id, name: doc.name, date: Date.now(), thumb: th.toDataURL('image/jpeg', 0.8) }, data, () => {});
+      DB.put({ id: doc.id, name: doc.name, date: Date.now(), thumb: th.toDataURL('image/jpeg', 0.8) }, data, (ok) => { if (ok == null) unsaved = true; });
+      unsaved = false;
     } catch (e) { /* storage full or blocked: keep going */ }
   }
   window.addEventListener('pagehide', saveNow);
@@ -2310,6 +2311,7 @@
 
   // ================================================================ export
   function deliver(blob, name) {
+    const kept = MickleGallery.keep(blob, name);
     const file = (() => { try { return new File([blob], name, { type: blob.type }); } catch (e) { return null; } })();
     if (file && navigator.canShare && navigator.canShare({ files: [file] }) && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) {
       navigator.share({ files: [file], title: doc.name }).catch(() => {});
@@ -2318,6 +2320,7 @@
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
     toast('SAVED ' + esc(name), 2200);
+    kept.then((ok) => { if (ok) toast('SAVED ' + esc(name) + ' -- IT\'S IN THE GALLERY TOO', 3000); });
   }
   const fname = (ext) => (doc.name || 'animation').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') + ext;
   function renderFrameTo(x, f, w, h) {

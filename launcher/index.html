@@ -274,6 +274,10 @@
     user-select: text; -webkit-user-select: text; }
   .picker .close { margin-top: 16px; color: #b9b0e0; border-color: #3a2e6e; }
 
+  /* which version this is, small in the corner */
+  #version { position: fixed; right: max(14px, env(safe-area-inset-right)); bottom: 8px; z-index: 5; pointer-events: none;
+    font-size: .75rem; letter-spacing: .4px; color: rgba(255,255,255,.6); }
+
   /* While a game is open nothing under it is drawn, so a slow tablet spends nothing on it
      (visibility, not display: the cards keep their sizes). */
   body.playing > :not(.game-frame) { visibility: hidden; }
@@ -411,6 +415,10 @@
     </div>
   </div>
 
+  <!-- The version: raise the number with every update. The app's build (build.sh) wants the same number as the app's
+       own and adds data-kind and data-built; the website shows when this page was published. -->
+  <div id="version" data-number="0.22"></div>
+
   <div class="dbg" hidden>
     <canvas width="304" height="48"></canvas>
     <div class="key">last 2.5 s of scroll events: <span style="color:#7fd8ff">up/down</span> <span style="color:#ffb35c">sideways</span></div>
@@ -431,6 +439,12 @@
     </div>
   </div>
 
+<script>
+(function () {
+  const v = document.getElementById('version'), d = v.dataset, t = new Date(d.built ? +d.built : document.lastModified);
+  v.textContent = (d.kind || 'WEBSITE') + ' ' + d.number + (isNaN(t) ? '' : ' \u00b7 ' + t.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }));
+})();
+</script>
 <script src="../shared/fullscreen.js"></script>
 <script src="../shared/gamepad.js"></script>
 <script src="../shared/scores.js"></script>

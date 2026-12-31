@@ -1836,6 +1836,7 @@
     } catch (e) { return false; }
   }
   function saveFile(blob, name) {
+    MickleGallery.keep(blob, name).then(function (ok) { if (ok) toast('IT\'S IN THE GALLERY TOO', 3000); });
     if (!canShareFile(blob, name)) { download(blob, name); toast('SAVED AS ' + name.toUpperCase(), 3500); return; }
     navigator.share({ files: [new File([blob], name, { type: blob.type })] }).then(function () {
       toast('SAVED!', 2500);
